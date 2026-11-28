@@ -11,7 +11,7 @@ setTimeout(() => {
     const container = document.getElementById('app-container');
     if (splash) splash.classList.add('hidden');
     if (container) container.classList.add('visible');
-}, 1200);
+}, 2800);
 
 const API_BASE = "https://myshop-o4pl.onrender.com";
 const ADMIN_ID = 1494459013;
@@ -74,6 +74,115 @@ async function api(path, options = {}) {
     }
 }
 
+/* ------------------------------------------------------------ очередь и кэш (переживаем перезапуск Render) */
+function readJSON(key, fallback) {
+    try {
+        const value = JSON.parse(localStorage.getItem(key));
+        return value ?? fallback;
+    } catch (e) {
+        return fallback;
+    }
+}
+
+function writeJSON(key, value) {
+    try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) { /* переполнение — не критично */ }
+}
+
+function getOutbox() {
+    const box = readJSON('outbox', null);
+    return {
+        orders: Array.isArray(box?.orders) ? box.orders : [],
+        msgs: Array.isArray(box?.msgs) ? box.msgs : []
+    };
+}
+function saveOutbox(box) { writeJSON('outbox', box); }
+
+function queueOrder(order) {
+    const box = getOutbox();
+    if (!box.orders.some(o => String(o.txCode) === String(order.txCode))) box.orders.push(order);
+    saveOutbox(box);
+}
+
+function queueTicketText(ticketId, payload) {
+    const box = getOutbox();
+    box.msgs.push({ ticketId: String(ticketId), payload: payload });
+    saveOutbox(box);
+}
+
+let flushingOutbox = false;
+async function flushOutbox() {
+    if (flushingOutbox) return;
+    const box = getOutbox();
+    if (!box.orders.length && !box.msgs.length) return;
+    flushingOutbox = true;
+    try {
+        for (const order of [...box.orders]) {
+            try {
+                await api('/api/orders', { method: 'POST', body: order, timeout: 12000 });
+                const fresh = getOutbox();
+                fresh.orders = fresh.orders.filter(o => String(o.txCode) !== String(order.txCode));
+                saveOutbox(fresh);
+            } catch (e) { break; }
+        }
+        for (const item of [...getOutbox().msgs]) {
+            try {
+                await api(`/api/tickets/${item.ticketId}/messages`, { method: 'POST', body: item.payload, timeout: 12000 });
+                const fresh = getOutbox();
+                fresh.msgs = fresh.msgs.filter(m => !(String(m.ticketId) === String(item.ticketId) && m.payload.text === item.payload.text));
+                saveOutbox(fresh);
+                if (String(currentTicketId) === String(item.ticketId)) {
+                    const chatBox = document.getElementById('ticket-chat-box');
+                    if (chatBox) { chatBox.innerHTML = ''; renderedMessageIds = new Set(); }
+                    loadTicketHistory();
+                }
+            } catch (e) { break; }
+        }
+    } finally {
+        flushingOutbox = false;
+    }
+}
+setInterval(flushOutbox, 5000);
+
+/* копия данных админки на телефоне: если Render перезапустится — вернём на сервер */
+function cacheOrders() {
+    if (!isAdmin || !orders.length) return;
+    const cache = readJSON('adminOrdersCache', {});
+    orders.forEach(o => { if (o && o.txCode) cache[String(o.txCode)] = o; });
+    writeJSON('adminOrdersCache', cache);
+}
+
+function cacheTickets() {
+    if (!isAdmin) return;
+    const cache = readJSON('adminTicketsCache', {});
+    Object.values(tickets).forEach(t => {
+        if (t && t.ticket_id) cache[t.ticket_id] = { ...(cache[t.ticket_id] || {}), ...t };
+    });
+    writeJSON('adminTicketsCache', cache);
+}
+
+function cacheTicketMessages(ticketId, messages) {
+    if (!isAdmin || !ticketId) return;
+    const cache = readJSON('adminTicketsCache', {});
+    cache[ticketId] = { ...(cache[ticketId] || { ticket_id: String(ticketId) }), messages: messages || [] };
+    writeJSON('adminTicketsCache', cache);
+}
+
+async function restoreServerState() {
+    if (!isAdmin) return;
+    const ordersCache = Object.values(readJSON('adminOrdersCache', {}));
+    const ticketsCache = readJSON('adminTicketsCache', {});
+    if (!ordersCache.length && !Object.keys(ticketsCache).length) return;
+    try {
+        await api('/api/restore', {
+            method: 'POST',
+            body: { orders: ordersCache, tickets: ticketsCache },
+            timeout: 20000
+        });
+    } catch (e) {
+        console.warn('Восстановить состояние не удалось', e);
+    }
+}
+
 /* обновляет статус заказа в «Моих заказах» (localStorage), возвращает true если что-то поменялось */
 function syncMyOrderStatus(order) {
     if (!order || !order.txCode) return false;
@@ -100,8 +209,13 @@ function refreshNotifyDot() {
 
 // ------------------------------------------------------------------ сокеты
 socket.on('connect', () => {
-    if (isAdmin) socket.emit('join_admin');
+    if (isAdmin) {
+        socket.emit('join_admin');
+        loadAdminOrders();
+        loadAdminTickets();
+    }
     socket.emit('join_user', { user_id: currentUser.id });
+    flushOutbox();
     if (currentTicketId) {
         socket.emit('join', { ticket_id: currentTicketId, role: isAdmin ? 'admin' : 'user', user_id: currentUser.id });
     }
@@ -225,7 +339,13 @@ document.addEventListener('DOMContentLoaded', () => {
     const savedNews = localStorage.getItem('newsText');
     if (savedNews) document.getElementById('news-text').innerText = savedNews;
 
-    if (isAdmin) socket.emit('join_admin');
+    if (isAdmin) {
+        socket.emit('join_admin');
+        restoreServerState().then(() => {
+            loadAdminOrders();
+            loadAdminTickets();
+        });
+    }
 });
 
 // ------------------------------------------------------------------ навигация и модалки
@@ -362,8 +482,10 @@ async function confirmOrder() {
     try {
         await api('/api/orders', { method: 'POST', body: newOrder });
     } catch (e) {
-        console.warn('Заказ не ушёл на сервер, повтор через сокет', e);
+        console.warn('Заказ не ушёл на сервер, повтор позже', e);
         socket.emit('new_order', newOrder);
+        queueOrder(newOrder);
+        showToast('Заказ сохранён, досылаем на сервер');
     }
 }
 
@@ -513,6 +635,7 @@ function renderAdminOrders() {
                 ${body}
             </section>`;
     }).join('');
+    cacheOrders();
 }
 
 async function updateOrderStatus(txCode, status) {
@@ -633,17 +756,12 @@ async function createTicket() {
     tickets = stored;
 
     document.getElementById('support-message').value = '';
-    document.getElementById('notify-dot').classList.add('visible');
+    document.getElementById('notify-dot')?.classList.add('visible');
 
-    try {
-        await api(`/api/tickets/${ticketId}/messages`, { method: 'POST', body: payload });
-    } catch (e) {
-        socket.emit('send_ticket_msg', { ticket_id: ticketId, ...payload });
-        showToast('Сервер просыпается, сообщение отправится с минуты на минуту');
-    }
-
+    // тикет и текст показываются сразу, отправка идёт в фоне
     closeModal('support-modal');
     openTicket(ticketId);
+    sendTicketText(ticketId, payload);
 }
 
 function renderNotificationsList() {
@@ -668,6 +786,7 @@ function renderNotificationsList() {
             <p class="notify-item-last">${escapeHtml(t.last_text || '')}</p>`;
         container.appendChild(row);
     });
+    cacheTickets();
 }
 
 function openNotificationsModal() {
@@ -786,6 +905,7 @@ function renderTicketHistory(messages) {
     if (box.querySelector('.empty-hint')) box.innerHTML = '';
     (messages || []).forEach(msg => renderSingleMessage(msg));
     box.scrollTop = box.scrollHeight;
+    if (isAdmin && currentTicketId) cacheTicketMessages(String(currentTicketId), messages || []);
 }
 
 function renderSingleMessage(data) {
@@ -817,7 +937,27 @@ function renderSingleMessage(data) {
     return bubble;
 }
 
-async function sendTicketMsg() {
+/* отправка текста в тикет с очередью повторов */
+async function sendTicketText(ticketId, payload) {
+    const localId = 'local-' + Date.now() + Math.random().toString(36).slice(2, 6);
+    const optimistic = renderSingleMessage({ id: localId, from: payload.from, text: payload.text, pending: true });
+
+    try {
+        const res = await api(`/api/tickets/${ticketId}/messages`, { method: 'POST', body: payload, timeout: 12000 });
+        if (optimistic) {
+            renderedMessageIds.delete(localId);
+            optimistic.remove();
+        }
+        if (res?.message) renderSingleMessage(res.message);
+    } catch (e) {
+        socket.emit('send_ticket_msg', { ticket_id: ticketId, ...payload });
+        queueTicketText(ticketId, payload);
+        if (optimistic) optimistic.classList.remove('chat-bubble-pending');
+        showToast('Сервер просыпается — сообщение уйдёт само');
+    }
+}
+
+function sendTicketMsg() {
     const input = document.getElementById('ticket-chat-input');
     const text = input.value.trim();
     if (!text || !currentTicketId) return;
@@ -830,21 +970,7 @@ async function sendTicketMsg() {
     };
     input.value = '';
     haptic('light');
-
-    // сообщение появляется сразу, не ждём сервер
-    const localId = 'local-' + Date.now();
-    const optimistic = renderSingleMessage({ id: localId, from: payload.from, text: payload.text, pending: true });
-
-    try {
-        const res = await api(`/api/tickets/${currentTicketId}/messages`, { method: 'POST', body: payload });
-        if (optimistic) optimistic.remove();
-        renderedMessageIds.delete(localId);
-        if (res?.message) renderSingleMessage(res.message);
-    } catch (e) {
-        socket.emit('send_ticket_msg', { ticket_id: currentTicketId, ...payload });
-        if (optimistic) optimistic.classList.remove('chat-bubble-pending');
-        showToast('Сообщение отправится, как только сервер ответит');
-    }
+    sendTicketText(currentTicketId, payload);
 }
 
 async function userCloseTicket() {

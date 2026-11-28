@@ -9,6 +9,7 @@
 import json
 import os
 import time
+import urllib.error
 import urllib.request
 
 TOKEN = os.environ.get("BOT_TOKEN", "9272871777:AAGp-nfdwn-92-WW7Yza0NPK-5ChUiWBUzk")
@@ -24,6 +25,14 @@ def call(method, payload=None, timeout=30):
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             return json.loads(resp.read().decode("utf-8") or "{}")
+    except urllib.error.HTTPError as exc:
+        body = ""
+        try:
+            body = exc.read().decode("utf-8", "replace")[:300]
+        except Exception:  # noqa: BLE001
+            pass
+        print(f"[{method}] ошибка: HTTP {exc.code}: {body}", flush=True)
+        return None
     except Exception as exc:  # noqa: BLE001
         print(f"[{method}] ошибка: {exc}", flush=True)
         return None
@@ -68,7 +77,15 @@ def main():
         data = call("getUpdates", {"offset": offset, "timeout": 25}, timeout=40)
         if not data or not data.get("ok"):
             # 409 Conflict — апдейты забирает другой экземпляр или снова включён webhook
+            info = call("getWebhookInfo")
+            hook = ((info or {}).get("result") or {}).get("url") or ""
+            if hook:
+                print(f"Был активен webhook ({hook}) — снимаю.", flush=True)
             call("deleteWebhook", {"drop_pending_updates": False})
+            print(
+                "getUpdates занят. Если старый bot.py не запущен — сработает само через 10-20 сек.",
+                flush=True,
+            )
             time.sleep(5)
             continue
 

@@ -193,6 +193,8 @@ def add_ticket_message(ticket_id, text, author, user_id=None, user_name=None):
     socketio.emit('receive_ticket_msg', msg_obj, room=ticket_id)
 
     if author == 'Пользователь':
+        # админ видит сообщение сразу, даже если не "зашёл" в комнату тикета
+        socketio.emit('receive_ticket_msg', msg_obj, room='admins')
         socketio.emit('new_ticket' if is_new else 'ticket_update', summary, room='admins')
         notify_admin_tg(f"Тикет #{ticket_id[-4:]} от {msg_obj['user_name']}:\n{text}")
     else:
@@ -404,6 +406,87 @@ def api_order_new():
     if order is None:
         return jsonify({"ok": False, "error": "no_code"}), 400
     return jsonify({"ok": True, "order": order})
+
+
+@app.route('/api/restore', methods=['POST'])
+def api_restore():
+    """Восстановление состояния из кэша мини-аппа после перезапуска Render."""
+    data = request.get_json(force=True, silent=True) or {}
+    added_orders = 0
+    added_tickets = 0
+    restored_messages = 0
+
+    with state_lock:
+        for raw in data.get('orders') or []:
+            if not isinstance(raw, dict):
+                continue
+            key = order_key(raw)
+            if not key or key in orders_seen:
+                continue
+            orders_seen.add(key)
+            active_orders.append({
+                'id': raw.get('id') or int(time.time() * 1000),
+                'userName': raw.get('userName') or 'Гость',
+                'userId': raw.get('userId'),
+                'item': raw.get('item') or 'Товар',
+                'price': raw.get('price'),
+                'status': raw.get('status') or 'Ожидает проверки',
+                'date': raw.get('date') or time.strftime('%d.%m.%Y %H:%M'),
+                'txCode': raw.get('txCode'),
+            })
+            added_orders += 1
+
+        tickets_data = data.get('tickets') or {}
+        if isinstance(tickets_data, dict):
+            for ticket_id, stored in tickets_data.items():
+                if not isinstance(stored, dict):
+                    continue
+                ticket_id = str(ticket_id).strip()
+                if not ticket_id:
+                    continue
+
+                ticket = active_tickets.get(ticket_id)
+                if ticket is None:
+                    ticket = {
+                        'user_name': stored.get('user_name') or 'Гость',
+                        'user_id': stored.get('user_id'),
+                        'messages': [],
+                        'unread_admin': 0,
+                        'created': stored.get('created') or time.time(),
+                    }
+                    active_tickets[ticket_id] = ticket
+                    added_tickets += 1
+
+                existing_ids = {m.get('id') for m in ticket['messages']}
+                for msg in stored.get('messages') or []:
+                    if not isinstance(msg, dict) or not str(msg.get('text') or '').strip():
+                        continue
+                    msg_id = msg.get('id') or f"{ticket_id}-{len(ticket['messages'])}"
+                    if msg_id in existing_ids:
+                        continue
+                    ts = msg.get('ts') or time.time()
+                    ticket['messages'].append({
+                        'id': msg_id,
+                        'from': 'Админ' if msg.get('from') == 'Админ' else 'Пользователь',
+                        'text': str(msg['text']).strip(),
+                        'user_name': msg.get('user_name') or ticket.get('user_name') or 'Гость',
+                        'ticket_id': ticket_id,
+                        'ts': ts,
+                    })
+                    existing_ids.add(msg_id)
+                    restored_messages += 1
+
+                ticket['messages'].sort(key=lambda m: m.get('ts') or 0)
+
+    log.info("restore: +%s заказов, +%s тикетов, +%s сообщений",
+             added_orders, added_tickets, restored_messages)
+    return jsonify({
+        'ok': True,
+        'orders': len(active_orders),
+        'tickets': len(active_tickets),
+        'added_orders': added_orders,
+        'added_tickets': added_tickets,
+    })
 
 
 @app.route('/api/orders/status', methods=['POST'])
