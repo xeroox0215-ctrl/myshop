@@ -29,6 +29,7 @@ let promoCodes = JSON.parse(localStorage.getItem('promoCodes')) || [];
 let currentTicketId = null;
 let currentProduct = {};
 let userDiscount = parseInt(localStorage.getItem('userDiscount')) || 0;
+let userPromoCode = localStorage.getItem('userPromo') || '';
 let renderedMessageIds = new Set();
 let ticketPollTimer = null;
 let notifyPollTimer = null;
@@ -103,9 +104,9 @@ function queueOrder(order) {
     saveOutbox(box);
 }
 
-function queueTicketText(ticketId, payload) {
+function queueTicketText(ticketId, payload, localId) {
     const box = getOutbox();
-    box.msgs.push({ ticketId: String(ticketId), payload: payload });
+    box.msgs.push({ ticketId: String(ticketId), payload: payload, localId: localId || null });
     saveOutbox(box);
 }
 
@@ -126,13 +127,17 @@ async function flushOutbox() {
         }
         for (const item of [...getOutbox().msgs]) {
             try {
-                await api(`/api/tickets/${item.ticketId}/messages`, { method: 'POST', body: item.payload, timeout: 12000 });
+                const res = await api(`/api/tickets/${item.ticketId}/messages`, {
+                    method: 'POST',
+                    body: { ...item.payload, msg_id: item.localId || item.payload.msg_id },
+                    timeout: 12000
+                });
                 const fresh = getOutbox();
                 fresh.msgs = fresh.msgs.filter(m => !(String(m.ticketId) === String(item.ticketId) && m.payload.text === item.payload.text));
                 saveOutbox(fresh);
                 if (String(currentTicketId) === String(item.ticketId)) {
-                    const chatBox = document.getElementById('ticket-chat-box');
-                    if (chatBox) { chatBox.innerHTML = ''; renderedMessageIds = new Set(); }
+                    if (item.localId) dropPending(item.localId);
+                    if (res?.message) mergeServerMessage(res.message);
                     loadTicketHistory();
                 }
             } catch (e) { break; }
@@ -160,22 +165,45 @@ function cacheTickets() {
     writeJSON('adminTicketsCache', cache);
 }
 
+/* кэш сообщений тикета — на устройстве любого пользователя,
+   чтобы диалог вернулся на сервер после перезапуска Render */
 function cacheTicketMessages(ticketId, messages) {
-    if (!isAdmin || !ticketId) return;
-    const cache = readJSON('adminTicketsCache', {});
-    cache[ticketId] = { ...(cache[ticketId] || { ticket_id: String(ticketId) }), messages: messages || [] };
-    writeJSON('adminTicketsCache', cache);
+    if (!ticketId || !Array.isArray(messages) || !messages.length) return;
+    const cache = readJSON('ticketMsgCache', {});
+    const entry = cache[ticketId] || { ticket_id: String(ticketId), messages: [] };
+    const byId = new Map();
+    (entry.messages || []).forEach(m => { if (m && m.id) byId.set(String(m.id), m); });
+    messages.forEach(m => { if (m && m.id && String(m.text || '').trim()) byId.set(String(m.id), m); });
+    const merged = [...byId.values()]
+        .sort((a, b) => (a.ts || 0) - (b.ts || 0))
+        .slice(-300);
+    cache[ticketId] = {
+        ticket_id: String(ticketId),
+        user_id: currentUser.id,
+        user_name: currentUser.first_name,
+        messages: merged
+    };
+    writeJSON('ticketMsgCache', cache);
 }
 
 async function restoreServerState() {
-    if (!isAdmin) return;
-    const ordersCache = Object.values(readJSON('adminOrdersCache', {}));
-    const ticketsCache = readJSON('adminTicketsCache', {});
-    if (!ordersCache.length && !Object.keys(ticketsCache).length) return;
+    const ticketsPayload = {};
+    const addTicket = (t) => {
+        if (!t || !t.ticket_id) return;
+        ticketsPayload[t.ticket_id] = { ...(ticketsPayload[t.ticket_id] || {}), ...t };
+    };
+    Object.values(getStoredTickets()).forEach(addTicket);
+    Object.values(readJSON('adminTicketsCache', {})).forEach(addTicket);
+    Object.entries(readJSON('ticketMsgCache', {})).forEach(([id, entry]) => {
+        addTicket({ ...entry, ticket_id: id, messages: entry.messages || [] });
+    });
+
+    const ordersCache = isAdmin ? Object.values(readJSON('adminOrdersCache', {})) : [];
+    if (!ordersCache.length && !Object.keys(ticketsPayload).length) return;
     try {
         await api('/api/restore', {
             method: 'POST',
-            body: { orders: ordersCache, tickets: ticketsCache },
+            body: { orders: ordersCache, tickets: ticketsPayload },
             timeout: 20000
         });
     } catch (e) {
@@ -339,13 +367,13 @@ document.addEventListener('DOMContentLoaded', () => {
     const savedNews = localStorage.getItem('newsText');
     if (savedNews) document.getElementById('news-text').innerText = savedNews;
 
-    if (isAdmin) {
-        socket.emit('join_admin');
-        restoreServerState().then(() => {
+    if (isAdmin) socket.emit('join_admin');
+    restoreServerState().then(() => {
+        if (isAdmin) {
             loadAdminOrders();
             loadAdminTickets();
-        });
-    }
+        }
+    });
 });
 
 // ------------------------------------------------------------------ навигация и модалки
@@ -438,10 +466,82 @@ function startCarousel() {
     startAuto();
 }
 
+// ------------------------------------------------------------------ каталог товаров
+const SHOP_PRODUCTS = {
+    ware: {
+        title: 'Ware Client', tag: 'Конфиг', price: 100,
+        prices: '100⭐ · 100₽ · 65 грн',
+        desc: 'Чит-клиент Ware для Minecraft: бинды, ESP, KillAura, X-Ray и готовые конфиги под популярные сервера. Настраивается под свой стиль игры за пару минут.',
+        bullets: ['Minecraft 1.8 — 1.21', 'Готовые конфиги в комплекте', 'Инструкция по установке']
+    },
+    protohack: {
+        title: 'ProtoHack', tag: 'Конфиг', price: 50,
+        prices: '50⭐ · 50₽ · 65 грн',
+        desc: 'Лёгкий чит для PvP: авто-клик, крит-хит и бинды на расходку. Не лагает и ставится за пять минут.',
+        bullets: ['Бинды на расходку', 'Крит-хит и авто-клик', 'Мало весит — не лагает']
+    },
+    nerkapb: {
+        title: 'Нерка + ПБ', tag: 'Кит', price: 200,
+        prices: '200⭐ · 200₽ · 100 грн',
+        desc: 'Кит для PvP: Нерка и ПБ с полным набором расходников на выбор. Всё собрано под реальный бой, без лишнего.',
+        bullets: ['Нерка + ПБ', 'Фулл расходы на выбор', 'Сбор под свой стиль']
+    },
+    vlastka: {
+        title: 'Властка + Viva', tag: 'Кит', price: 75,
+        prices: '75⭐ · 50₽ · 35 грн',
+        desc: 'Кит для PvP: обычная Властка и Viva плюс фулл расходы. Быстрый старт в бою без долгого фарма.',
+        bullets: ['Властка + Viva', 'Фулл расходы', 'Готов к бою сразу']
+    }
+};
+
+function updateBuyButtonLabel(btn, base) {
+    if (!btn) return;
+    const price = parseInt(base) || 0;
+    const final = userDiscount > 0 ? Math.floor(price - price * (userDiscount / 100)) : price;
+    btn.innerText = `Купить — ${final}⭐`;
+}
+
+function openProductModal(id) {
+    const product = SHOP_PRODUCTS[id];
+    if (!product) return;
+    currentProduct = { name: product.title, price: product.price };
+    document.getElementById('product-title').innerText = product.title;
+    document.getElementById('product-tag').innerText = product.tag;
+    document.getElementById('product-desc').innerText = product.desc;
+    document.getElementById('product-features').innerHTML = product.bullets
+        .map(b => `<li>${escapeHtml(b)}</li>`).join('');
+    document.getElementById('product-price').innerText = product.prices;
+    const buyBtn = document.getElementById('product-buy-btn');
+    buyBtn.setAttribute('data-product', id);
+    updateBuyButtonLabel(buyBtn, product.price);
+    openModal('product-modal');
+}
+
+function buyCurrentProduct() {
+    const id = document.getElementById('product-buy-btn').getAttribute('data-product');
+    const product = SHOP_PRODUCTS[id];
+    if (!product) return;
+    openBuyMenu(product.title, product.price);
+}
+
 // ------------------------------------------------------------------ покупка
 function openBuyMenu(name, price) {
     currentProduct = { name, price };
     document.getElementById('buy-title').innerText = name;
+
+    const base = parseInt(price) || 0;
+    const final = userDiscount > 0 ? Math.floor(base - base * (userDiscount / 100)) : base;
+    const priceEl = document.getElementById('buy-price');
+    if (priceEl) {
+        priceEl.innerHTML = `К оплате: <b>${final}${starIcon()}</b>` +
+            (userDiscount > 0 ? ` <span class="price-old">${base}${starIcon()}</span>` : '');
+    }
+    const promoEl = document.getElementById('buy-promo');
+    if (promoEl) {
+        promoEl.innerText = userPromoCode
+            ? `Промокод ${userPromoCode}: скидка ${userDiscount}%`
+            : 'Промокод не активирован';
+    }
     openModal('buy-modal');
 }
 function showConfirmModal() { closeModal('buy-modal'); openModal('confirm-modal'); }
@@ -450,14 +550,23 @@ async function confirmOrder() {
     document.querySelectorAll('.modal-overlay').forEach(modal => modal.classList.remove('active'));
 
     const basePrice = parseInt(currentProduct.price) || 0;
-    const finalPrice = userDiscount > 0
-        ? Math.floor(basePrice - basePrice * (userDiscount / 100))
+    const discount = userDiscount;
+    const finalPrice = discount > 0
+        ? Math.floor(basePrice - basePrice * (discount / 100))
         : basePrice;
+    const promoCode = userPromoCode;
 
     if (userDiscount > 0) {
         userDiscount = 0;
         localStorage.removeItem('userDiscount');
     }
+    if (userPromoCode) {
+        userPromoCode = '';
+        localStorage.removeItem('userPromo');
+    }
+    const promoStatus = document.getElementById('promo-status');
+    if (promoStatus) { promoStatus.style.display = 'none'; promoStatus.innerText = ''; }
+    applyDiscountToPrices();
 
     const txCode = 'XR-' + Math.random().toString(36).substring(2, 8).toUpperCase();
     const newOrder = {
@@ -466,6 +575,9 @@ async function confirmOrder() {
         userId: currentUser.id,
         item: currentProduct.name,
         price: finalPrice,
+        basePrice: basePrice,
+        promo: promoCode || null,
+        discount: promoCode ? discount : 0,
         status: 'Ожидает проверки',
         date: new Date().toLocaleString('ru-RU'),
         txCode: txCode
@@ -697,7 +809,9 @@ function applyPromo() {
     if (promo.uses <= 0) { showToast('Промокод закончился'); return; }
 
     userDiscount = promo.discount;
+    userPromoCode = promo.code;
     localStorage.setItem('userDiscount', userDiscount);
+    localStorage.setItem('userPromo', userPromoCode);
     promoCodes[promoIndex].uses -= 1;
     localStorage.setItem('promoCodes', JSON.stringify(promoCodes));
     statusText.style.display = 'block';
@@ -707,22 +821,25 @@ function applyPromo() {
 }
 
 function applyDiscountToPrices() {
-    if (userDiscount === 0) return;
-    document.querySelectorAll('.ads-price-item').forEach(item => {
+    document.querySelectorAll('[data-base]').forEach(item => {
         const basePrice = parseInt(item.getAttribute('data-base'));
         const priceVal = item.querySelector('.price-val');
-        if (basePrice && priceVal) {
-            const newPrice = Math.floor(basePrice - (basePrice * (userDiscount / 100)));
-            priceVal.innerHTML = `<span class="price-old">${basePrice}${starIcon()}</span> ${newPrice}${starIcon()}<br><span class="price-discount">Скидка ${userDiscount}%</span>`;
+        if (!basePrice || !priceVal) return;
+        if (!userDiscount) {
+            priceVal.innerHTML = `${basePrice}${starIcon()}`;
+            return;
         }
+        const newPrice = Math.floor(basePrice - (basePrice * (userDiscount / 100)));
+        priceVal.innerHTML = `<span class="price-old">${basePrice}${starIcon()}</span> ${newPrice}${starIcon()}` +
+            (item.classList.contains('ads-price-item')
+                ? `<br><span class="price-discount">Скидка ${userDiscount}%</span>`
+                : '');
     });
-    const privatePriceEl = document.getElementById('private-price');
-    if (privatePriceEl) {
-        const base = parseInt(privatePriceEl.getAttribute('data-base'));
-        if (base) {
-            const newPrice = Math.floor(base - (base * (userDiscount / 100)));
-            privatePriceEl.innerHTML = `<span class="price-old">${base}${starIcon()}</span> ${newPrice}${starIcon()}<br><span class="price-discount">Скидка ${userDiscount}%</span>`;
-        }
+
+    const buyBtn = document.getElementById('product-buy-btn');
+    const productId = buyBtn?.getAttribute('data-product');
+    if (buyBtn && productId && SHOP_PRODUCTS[productId]) {
+        updateBuyButtonLabel(buyBtn, SHOP_PRODUCTS[productId].price);
     }
 }
 
@@ -850,6 +967,9 @@ async function openTicket(id) {
     document.getElementById('ticket-title').innerText = `Тикет #${currentTicketId.slice(-4)}`;
     document.getElementById('ticket-chat-box').innerHTML = '';
     renderedMessageIds = new Set();
+    lastServerMessages = [];
+    lastHistorySignature = '';
+    pendingMsgs = pendingMsgs.filter(m => String(m.ticketId) !== String(currentTicketId));
 
     socket.emit('join', {
         ticket_id: currentTicketId,
@@ -899,13 +1019,59 @@ function stopTicketPolling() {
     ticketPollTimer = null;
 }
 
-function renderTicketHistory(messages) {
+/* --- состояние чата: серверная история + ещё не отправленные сообщения --- */
+let lastServerMessages = [];
+let lastHistorySignature = '';
+let pendingMsgs = [];
+
+function renderTicketView(serverMessages) {
     const box = document.getElementById('ticket-chat-box');
     if (!box) return;
-    if (box.querySelector('.empty-hint')) box.innerHTML = '';
-    (messages || []).forEach(msg => renderSingleMessage(msg));
+
+    if (Array.isArray(serverMessages)) {
+        lastServerMessages = serverMessages.filter(m => m && String(m.text || '').trim());
+        lastHistorySignature = lastServerMessages.map(m => String(m.id)).join('|');
+    }
+
+    box.innerHTML = '';
+    renderedMessageIds = new Set();
+    lastServerMessages.forEach(m => renderSingleMessage(m));
+
+    // сообщения, которые ещё летят на сервер, не теряем при обновлении истории
+    pendingMsgs
+        .filter(m => String(m.ticketId) === String(currentTicketId))
+        .forEach(m => {
+            const bubble = renderSingleMessage({ id: m.localId, from: m.from, text: m.text });
+            if (bubble) bubble.classList.add('chat-bubble-pending');
+        });
+
     box.scrollTop = box.scrollHeight;
-    if (isAdmin && currentTicketId) cacheTicketMessages(String(currentTicketId), messages || []);
+    if (currentTicketId) cacheTicketMessages(String(currentTicketId), lastServerMessages);
+}
+
+function renderTicketHistory(messages) {
+    const list = (messages || []).filter(m => m && String(m.text || '').trim());
+    const signature = list.map(m => String(m.id)).join('|');
+    if (signature === lastHistorySignature) return;
+    renderTicketView(list);
+}
+
+function mergeServerMessage(message) {
+    if (!message || !message.id) return;
+    if (!lastServerMessages.some(m => String(m.id) === String(message.id))) {
+        lastServerMessages = [...lastServerMessages, message]
+            .sort((a, b) => (a.ts || 0) - (b.ts || 0));
+    }
+    lastHistorySignature = lastServerMessages.map(m => String(m.id)).join('|');
+    renderSingleMessage(message);
+    if (currentTicketId) cacheTicketMessages(String(currentTicketId), lastServerMessages);
+}
+
+function dropPending(localId) {
+    pendingMsgs = pendingMsgs.filter(m => m.localId !== localId);
+    renderedMessageIds.delete(localId);
+    const bubble = document.querySelector(`#ticket-chat-box [data-msg-id="${localId}"]`);
+    if (bubble) bubble.remove();
 }
 
 function renderSingleMessage(data) {
@@ -939,20 +1105,20 @@ function renderSingleMessage(data) {
 
 /* отправка текста в тикет с очередью повторов */
 async function sendTicketText(ticketId, payload) {
-    const localId = 'local-' + Date.now() + Math.random().toString(36).slice(2, 6);
-    const optimistic = renderSingleMessage({ id: localId, from: payload.from, text: payload.text, pending: true });
+    const localId = 'local-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7);
+    pendingMsgs.push({ localId, ticketId: String(ticketId), text: payload.text, from: payload.from });
+    if (String(currentTicketId) === String(ticketId)) renderTicketView();
 
     try {
-        const res = await api(`/api/tickets/${ticketId}/messages`, { method: 'POST', body: payload, timeout: 12000 });
-        if (optimistic) {
-            renderedMessageIds.delete(localId);
-            optimistic.remove();
-        }
-        if (res?.message) renderSingleMessage(res.message);
+        const res = await api(`/api/tickets/${ticketId}/messages`, {
+            method: 'POST',
+            body: { ...payload, msg_id: localId },
+            timeout: 12000
+        });
+        dropPending(localId);
+        if (res?.message) mergeServerMessage(res.message);
     } catch (e) {
-        socket.emit('send_ticket_msg', { ticket_id: ticketId, ...payload });
-        queueTicketText(ticketId, payload);
-        if (optimistic) optimistic.classList.remove('chat-bubble-pending');
+        queueTicketText(ticketId, payload, localId);
         showToast('Сервер просыпается — сообщение уйдёт само');
     }
 }

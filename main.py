@@ -1,6 +1,7 @@
 import os
 import json
 import time
+import uuid
 import logging
 import threading
 import urllib.request
@@ -152,13 +153,16 @@ def ticket_summary(ticket_id, ticket):
 
 
 # ---------------------------------------------------------------- тикеты: логика
-def add_ticket_message(ticket_id, text, author, user_id=None, user_name=None):
+def add_ticket_message(ticket_id, text, author, user_id=None, user_name=None, msg_id=None):
     ticket_id = str(ticket_id or "").strip()
     text = str(text or "").strip()
     if not ticket_id or not text:
         return None
 
     author = 'Админ' if str(author) == 'Админ' else 'Пользователь'
+    # id должен быть уникальным навсегда: раньше он считался по длине истории
+    # и после перезапуска/восстановления совпадал со старым — сообщения «пропадали»
+    msg_key = str(msg_id or '').strip() or f"{ticket_id}-{int(time.time() * 1000)}-{uuid.uuid4().hex[:6]}"
     with state_lock:
         is_new = ticket_id not in active_tickets
         if is_new:
@@ -168,6 +172,7 @@ def add_ticket_message(ticket_id, text, author, user_id=None, user_name=None):
                 "messages": [],
                 "unread_admin": 0,
                 "created": time.time(),
+                "closed": False,
             }
 
         ticket = active_tickets[ticket_id]
@@ -176,8 +181,12 @@ def add_ticket_message(ticket_id, text, author, user_id=None, user_name=None):
         if user_id:
             ticket["user_id"] = user_id
 
+        for existing in ticket['messages']:
+            if existing.get('id') == msg_key:
+                return existing  # повторная доставка того же сообщения — отдаём уже сохранённое
+
         msg_obj = {
-            'id': f"{ticket_id}-{len(ticket['messages'])}",
+            'id': msg_key,
             'from': author,
             'text': text,
             'user_name': ticket.get("user_name") or 'Гость',
@@ -236,16 +245,36 @@ def create_order(data):
             'status': data.get('status') or 'Ожидает проверки',
             'date': data.get('date') or time.strftime('%d.%m.%Y %H:%M'),
             'txCode': data.get('txCode'),
+            'promo': data.get('promo') or None,
+            'discount': data.get('discount') or 0,
+            'basePrice': data.get('basePrice'),
         }
         active_orders.append(order)
 
     socketio.emit('receive_order', order, room='admins')
-    notify_admin_tg(
-        "Новый заказ от {name}\nТовар: {item}\nКод: {code}".format(
-            name=order['userName'], item=order['item'], code=order['txCode']
-        )
-    )
+    notify_admin_tg(order_notification(order))
     return order
+
+
+def order_notification(order):
+    """Сообщение админу в Telegram: кто, что, код заказа и статус промокода."""
+    promo = str(order.get('promo') or '').strip()
+    discount = order.get('discount') or 0
+    if promo:
+        promo_line = f"Промокод: {promo} — активирован, скидка {discount}%"
+    else:
+        promo_line = "Промокод: не активирован"
+
+    price = order.get('price')
+    price_line = f"{price}⭐" if price not in (None, '') else '—'
+    return (
+        "🛒 Новый заказ\n"
+        f"Кто: {order.get('userName') or 'Гость'} (ID {order.get('userId') or '—'})\n"
+        f"Что: {order.get('item') or 'Товар'}\n"
+        f"К оплате: {price_line}\n"
+        f"Код заказа: {order.get('txCode') or '—'}\n"
+        f"{promo_line}"
+    )
 
 
 def set_order_status(tx_code, status):
@@ -382,9 +411,10 @@ def api_ticket_send(ticket_id):
         data.get('from'),
         data.get('user_id'),
         data.get('user_name'),
+        data.get('msg_id'),
     )
     if msg is None:
-        return jsonify({"ok": False, "error": "bad_request"}), 400
+        return jsonify({"ok": False, "error": "bad_request_or_duplicate"}), 400
     return jsonify({"ok": True, "message": msg})
 
 
@@ -433,6 +463,9 @@ def api_restore():
                 'status': raw.get('status') or 'Ожидает проверки',
                 'date': raw.get('date') or time.strftime('%d.%m.%Y %H:%M'),
                 'txCode': raw.get('txCode'),
+                'promo': raw.get('promo') or None,
+                'discount': raw.get('discount') or 0,
+                'basePrice': raw.get('basePrice'),
             })
             added_orders += 1
 
@@ -453,15 +486,16 @@ def api_restore():
                         'messages': [],
                         'unread_admin': 0,
                         'created': stored.get('created') or time.time(),
+                        'closed': stored.get('closed', False),
                     }
                     active_tickets[ticket_id] = ticket
                     added_tickets += 1
 
-                existing_ids = {m.get('id') for m in ticket['messages']}
+                existing_ids = {m.get('id') for m in ticket['messages'] if m.get('id')}
                 for msg in stored.get('messages') or []:
                     if not isinstance(msg, dict) or not str(msg.get('text') or '').strip():
                         continue
-                    msg_id = msg.get('id') or f"{ticket_id}-{len(ticket['messages'])}"
+                    msg_id = msg.get('id') or f"{ticket_id}-{int(time.time() * 1000)}-{uuid.uuid4().hex[:6]}"
                     if msg_id in existing_ids:
                         continue
                     ts = msg.get('ts') or time.time()
