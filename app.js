@@ -1,32 +1,39 @@
-const tg = window.Telegram.WebApp;
+const tg = window.Telegram?.WebApp;
 
 function safeTg(fn) {
     try { fn(); } catch (e) { console.warn('Telegram WebApp недоступен:', e); }
 }
 
-safeTg(() => { tg.expand(); tg.setHeaderColor?.('#060b1a'); tg.setBackgroundColor?.('#060b1a'); });
+safeTg(() => { tg.expand(); tg.setHeaderColor?.('#050c1c'); tg.setBackgroundColor?.('#050c1c'); });
 
 setTimeout(() => {
     const splash = document.getElementById('splash-screen');
     const container = document.getElementById('app-container');
     if (splash) splash.classList.add('hidden');
     if (container) container.classList.add('visible');
-}, 1500);
+}, 1200);
 
-const user = tg?.initDataUnsafe?.user;
+const API_BASE = "https://myshop-o4pl.onrender.com";
 const ADMIN_ID = 1494459013;
-const socket = io("https://myshop-o4pl.onrender.com");
+const ADMIN_USERNAME = 'xeroox9';
 
-let currentUser = user || { id: 123456789, first_name: "Гость", username: "guest", photo_url: "" };
+const tgUser = tg?.initDataUnsafe?.user;
+const socket = io(API_BASE, { transports: ['websocket', 'polling'] });
+
+let currentUser = tgUser || { id: 123456789, first_name: "Гость", username: "guest", photo_url: "" };
 const isAdmin = (currentUser.id === ADMIN_ID);
 
 let orders = [];
-let tickets = {};                 // ticket_id -> summary (админ) / {id, status, unread} (игрок)
+let tickets = {};
 let promoCodes = JSON.parse(localStorage.getItem('promoCodes')) || [];
 let currentTicketId = null;
 let currentProduct = {};
 let userDiscount = parseInt(localStorage.getItem('userDiscount')) || 0;
 let renderedMessageIds = new Set();
+let ticketPollTimer = null;
+let notifyPollTimer = null;
+let adminPollTimer = null;
+let lastOrderCode = '';
 
 // ------------------------------------------------------------------ утилиты
 function escapeHtml(str) {
@@ -35,7 +42,38 @@ function escapeHtml(str) {
         .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
-/* КРАСНАЯ ТОЧКА НА КОЛОКОЛЬЧИКЕ */
+function haptic(type) {
+    safeTg(() => tg.HapticFeedback?.impactOccurred(type || 'light'));
+}
+
+let toastTimer = null;
+function showToast(text) {
+    const el = document.getElementById('toast');
+    if (!el) return;
+    el.textContent = text;
+    el.classList.add('visible');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('visible'), 2600);
+}
+
+/* HTTP-запрос к серверу — работает даже если сокет отвалился */
+async function api(path, options = {}) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), options.timeout || 25000);
+    try {
+        const res = await fetch(API_BASE + path, {
+            method: options.method || 'GET',
+            headers: options.body ? { 'Content-Type': 'application/json' } : undefined,
+            body: options.body ? JSON.stringify(options.body) : undefined,
+            signal: controller.signal
+        });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return await res.json();
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
 function setNotifyDot(show) {
     const dot = document.getElementById('notify-dot');
     if (!dot) return;
@@ -52,6 +90,9 @@ function refreshNotifyDot() {
 socket.on('connect', () => {
     if (isAdmin) socket.emit('join_admin');
     socket.emit('join_user', { user_id: currentUser.id });
+    if (currentTicketId) {
+        socket.emit('join', { ticket_id: currentTicketId, role: isAdmin ? 'admin' : 'user', user_id: currentUser.id });
+    }
 });
 
 socket.on('receive_order', (data) => {
@@ -85,6 +126,7 @@ socket.on('order_status_updated', (order) => {
             localStorage.setItem('myOrders', JSON.stringify(localOrders));
             renderProfileOrders();
             setNotifyDot(true);
+            showToast(`Статус заказа ${order.txCode}: ${order.status}`);
         }
     }
 });
@@ -131,7 +173,6 @@ socket.on('receive_ticket_msg', (data) => {
         renderSingleMessage(data);
         return;
     }
-    // сообщение по тикету, который сейчас не открыт -> точка
     if (isAdmin) {
         if (data.from === 'Пользователь') setNotifyDot(true);
     } else if (data.from === 'Админ') {
@@ -146,15 +187,10 @@ socket.on('receive_ticket_msg', (data) => {
 });
 
 socket.on('ticket_history', (messages) => {
-    const box = document.getElementById('ticket-chat-box');
-    if (!box) return;
-    box.innerHTML = '';
-    renderedMessageIds = new Set();
-    (messages || []).forEach(msg => renderSingleMessage(msg, { silent: true }));
-    box.scrollTop = box.scrollHeight;
+    renderTicketHistory(messages);
 });
 
-socket.on('connect_error', () => console.warn('Socket недоступен, работаем офлайн'));
+socket.on('connect_error', () => console.warn('Socket недоступен, работаем через HTTP'));
 
 // ------------------------------------------------------------------ инициализация
 document.addEventListener('DOMContentLoaded', () => {
@@ -164,10 +200,12 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('profile-page-id').innerText = `ID: ${currentUser.id}`;
 
     if (currentUser.photo_url) {
-        document.getElementById('user-avatar').style.backgroundImage = `url(${currentUser.photo_url})`;
-        document.getElementById('user-avatar').innerText = '';
-        document.getElementById('profile-page-avatar').style.backgroundImage = `url(${currentUser.photo_url})`;
-        document.getElementById('profile-page-avatar').innerText = '';
+        const av = document.getElementById('user-avatar');
+        av.style.backgroundImage = `url(${currentUser.photo_url})`;
+        av.innerHTML = '';
+        const pav = document.getElementById('profile-page-avatar');
+        pav.style.backgroundImage = `url(${currentUser.photo_url})`;
+        pav.innerHTML = '';
     }
 
     document.getElementById('btn-admin-main').style.display = isAdmin ? 'flex' : 'none';
@@ -198,10 +236,15 @@ function openModal(id) {
     const el = document.getElementById(id);
     if (el) el.classList.add('active');
 }
+
 function closeModal(id) {
     const el = document.getElementById(id);
     if (el) el.classList.remove('active');
+    if (id === 'ticket-modal') stopTicketPolling();
+    if (id === 'notify-modal') stopNotifyPolling();
+    if (id === 'admin-modal') stopAdminPolling();
 }
+
 function toggleFaq(element) {
     const item = element.classList.contains('faq-item') ? element : element.closest('.faq-item');
     if (item) item.classList.toggle('active');
@@ -215,40 +258,57 @@ let currentSlide = 0;
 let carouselInterval;
 let startX = 0;
 let isDragging = false;
+let carouselBound = false;
 
 function startCarousel() {
     const track = document.getElementById('carousel-track');
     const dots = document.querySelectorAll('.dot');
     const container = document.getElementById('carousel');
     if (!track || !container) return;
-    const totalSlides = dots.length || 1;
+    const totalSlides = track.children.length || 1;
 
     function updateCarousel() {
-        track.style.transform = `translateX(-${currentSlide * (100 / totalSlides)}%)`;
+        track.style.transform = `translateX(-${currentSlide * 100}%)`;
         dots.forEach((dot, index) => dot.classList.toggle('active', index === currentSlide));
     }
 
-    clearInterval(carouselInterval);
-    carouselInterval = setInterval(() => {
+    function next() {
         currentSlide = (currentSlide + 1) % totalSlides;
         updateCarousel();
-    }, 5000);
+    }
 
-    container.addEventListener('touchstart', (e) => {
-        startX = e.touches[0].clientX;
-        isDragging = true;
+    function startAuto() {
         clearInterval(carouselInterval);
-    }, { passive: true });
+        carouselInterval = setInterval(next, 5000);
+    }
 
-    container.addEventListener('touchend', (e) => {
-        if (!isDragging) return;
-        isDragging = false;
-        const diff = startX - e.changedTouches[0].clientX;
-        if (diff > 40) currentSlide = (currentSlide + 1) % totalSlides;
-        else if (diff < -40) currentSlide = (currentSlide - 1 + totalSlides) % totalSlides;
-        updateCarousel();
-        startCarousel();
-    });
+    if (!carouselBound) {
+        carouselBound = true;
+
+        container.addEventListener('touchstart', (e) => {
+            startX = e.touches[0].clientX;
+            isDragging = true;
+            clearInterval(carouselInterval);
+        }, { passive: true });
+
+        container.addEventListener('touchend', (e) => {
+            if (!isDragging) return;
+            isDragging = false;
+            const diff = startX - e.changedTouches[0].clientX;
+            if (diff > 40) currentSlide = (currentSlide + 1) % totalSlides;
+            else if (diff < -40) currentSlide = (currentSlide - 1 + totalSlides) % totalSlides;
+            updateCarousel();
+            startAuto();
+        });
+
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden) clearInterval(carouselInterval);
+            else startAuto();
+        });
+    }
+
+    updateCarousel();
+    startAuto();
 }
 
 // ------------------------------------------------------------------ покупка
@@ -259,7 +319,7 @@ function openBuyMenu(name, price) {
 }
 function showConfirmModal() { closeModal('buy-modal'); openModal('confirm-modal'); }
 
-function confirmOrder() {
+async function confirmOrder() {
     document.querySelectorAll('.modal-overlay').forEach(modal => modal.classList.remove('active'));
 
     const basePrice = parseInt(currentProduct.price) || 0;
@@ -270,7 +330,6 @@ function confirmOrder() {
     if (userDiscount > 0) {
         userDiscount = 0;
         localStorage.removeItem('userDiscount');
-        alert('Промокод сгорел, так как заказ был оформлен.');
     }
 
     const txCode = 'XR-' + Math.random().toString(36).substring(2, 8).toUpperCase();
@@ -288,11 +347,60 @@ function confirmOrder() {
     const localOrders = JSON.parse(localStorage.getItem('myOrders')) || [];
     localOrders.unshift(newOrder);
     localStorage.setItem('myOrders', JSON.stringify(localOrders));
-
-    socket.emit('new_order', newOrder);
-
-    alert(`Заказ отправлен!\nВАШ КОД: ${txCode}\nОтправьте чек и код в ЛС @xeroox9.`);
     renderProfileOrders();
+
+    showOrderSuccess(txCode);
+    haptic('medium');
+
+    try {
+        await api('/api/orders', { method: 'POST', body: newOrder });
+    } catch (e) {
+        console.warn('Заказ не ушёл на сервер, повтор через сокет', e);
+        socket.emit('new_order', newOrder);
+    }
+}
+
+function showOrderSuccess(code) {
+    lastOrderCode = code;
+    document.getElementById('success-code').innerText = code;
+    const btn = document.getElementById('copy-code-btn');
+    if (btn) btn.innerText = 'Скопировать код';
+    openModal('success-modal');
+}
+
+function copyOrderCode() {
+    const code = lastOrderCode || document.getElementById('success-code').innerText;
+    const done = () => {
+        const btn = document.getElementById('copy-code-btn');
+        if (btn) btn.innerText = 'Скопировано';
+        showToast('Код скопирован');
+        haptic('light');
+    };
+    if (navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(code).then(done).catch(() => fallbackCopy(code, done));
+    } else {
+        fallbackCopy(code, done);
+    }
+}
+
+function fallbackCopy(text, done) {
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.style.position = 'fixed';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.select();
+    try { document.execCommand('copy'); done(); } catch (e) { showToast('Код: ' + text); }
+    document.body.removeChild(area);
+}
+
+function openAdminDM() {
+    const text = encodeURIComponent(`Оплатил заказ ${lastOrderCode}`);
+    const url = `https://t.me/${ADMIN_USERNAME}?text=${text}`;
+    safeTg(() => {
+        if (tg.openTelegramLink) tg.openTelegramLink(url);
+        else window.open(url, '_blank');
+    });
 }
 
 function statusClass(status) {
@@ -333,13 +441,35 @@ function openAdminPanel() {
     refreshNotifyDot();
     renderAdminOrders();
     openModal('admin-modal');
+    loadAdminOrders();
+    startAdminPolling();
+}
+
+async function loadAdminOrders() {
+    try {
+        const data = await api('/api/orders');
+        if (!Array.isArray(data)) return;
+        orders = data.map(o => ({ ...o, _seen: true }));
+        renderAdminOrders();
+        refreshNotifyDot();
+    } catch (e) { /* сервер просыпается */ }
+}
+
+function startAdminPolling() {
+    stopAdminPolling();
+    adminPollTimer = setInterval(loadAdminOrders, 6000);
+}
+function stopAdminPolling() {
+    clearInterval(adminPollTimer);
+    adminPollTimer = null;
 }
 
 function orderCard(o, withActions) {
+    const code = escapeHtml(o.txCode || '');
     const actions = withActions ? `
         <div class="admin-order-actions">
-            <button class="admin-btn admin-btn-approve" onclick="updateOrderStatus('${escapeHtml(o.txCode)}', 'Оплачено')">Одобрено (Оплачено)</button>
-            <button class="admin-btn admin-btn-reject" onclick="updateOrderStatus('${escapeHtml(o.txCode)}', 'Отказано')">Отказано</button>
+            <button class="admin-btn admin-btn-approve" onclick="updateOrderStatus('${code}', 'Оплачено')">Одобрено (Оплачено)</button>
+            <button class="admin-btn admin-btn-reject" onclick="updateOrderStatus('${code}', 'Отказано')">Отказано</button>
         </div>` : '';
     return `
         <div class="admin-order">
@@ -348,7 +478,7 @@ function orderCard(o, withActions) {
                 <span class="status-badge ${statusClass(o.status)}">${escapeHtml(o.status)}</span>
             </div>
             <p class="admin-order-meta">Клиент: ${escapeHtml(o.userName)} · ${escapeHtml(o.date || '')}</p>
-            <p class="order-code">Код: ${escapeHtml(o.txCode || 'N/A')}</p>
+            <p class="order-code">Код: ${code || 'N/A'}</p>
             ${actions}
         </div>`;
 }
@@ -378,24 +508,31 @@ function renderAdminOrders() {
     }).join('');
 }
 
-function updateOrderStatus(txCode, status) {
+async function updateOrderStatus(txCode, status) {
     const idx = orders.findIndex(o => String(o.txCode) === String(txCode));
     if (idx !== -1) {
         orders[idx].status = status;
         renderAdminOrders();
     }
+    haptic('light');
     socket.emit('update_order_status', { txCode: txCode, status: status });
+    try {
+        await api('/api/orders/status', { method: 'POST', body: { txCode, status } });
+        showToast('Статус обновлён: ' + status);
+    } catch (e) {
+        showToast('Не удалось обновить статус, попробуйте ещё раз');
+    }
 }
 
 // ------------------------------------------------------------------ новости и промокоды
 function createNews() {
     const text = document.getElementById('admin-news-text').value;
-    if (!text.trim()) { alert('Напишите текст!'); return; }
+    if (!text.trim()) { showToast('Напишите текст'); return; }
     localStorage.setItem('newsText', text);
     document.getElementById('news-text').innerText = text;
-    alert('Новость опубликована!');
     document.getElementById('admin-news-text').value = '';
     closeModal('admin-modal');
+    showToast('Новость опубликована');
 }
 
 function createPromoCode() {
@@ -405,11 +542,15 @@ function createPromoCode() {
     const name = nameInput.value.toUpperCase().trim();
     const uses = parseInt(usesInput.value);
     const disc = parseInt(discInput.value);
-    if (!name || isNaN(uses) || isNaN(disc)) { alert('Заполните все поля!'); return; }
+    if (!name || isNaN(uses) || isNaN(disc)) { showToast('Заполните все поля'); return; }
     promoCodes.push({ code: name, uses: uses, discount: disc });
     localStorage.setItem('promoCodes', JSON.stringify(promoCodes));
-    alert(`Промокод ${name} создан!`);
+    showToast(`Промокод ${name} создан`);
     nameInput.value = ''; usesInput.value = ''; discInput.value = '';
+}
+
+function starIcon() {
+    return '<i class="ico-star"></i>';
 }
 
 function applyPromo() {
@@ -417,17 +558,17 @@ function applyPromo() {
     const statusText = document.getElementById('promo-status');
     if (!input) return;
     const promoIndex = promoCodes.findIndex(p => p.code === input);
-    if (promoIndex === -1) { alert('Такого промокода нет!'); return; }
+    if (promoIndex === -1) { showToast('Такого промокода нет'); return; }
 
     const promo = promoCodes[promoIndex];
-    if (promo.uses <= 0) { alert('Промокод закончился!'); return; }
+    if (promo.uses <= 0) { showToast('Промокод закончился'); return; }
 
     userDiscount = promo.discount;
     localStorage.setItem('userDiscount', userDiscount);
     promoCodes[promoIndex].uses -= 1;
     localStorage.setItem('promoCodes', JSON.stringify(promoCodes));
     statusText.style.display = 'block';
-    statusText.innerText = `Промокод активирован! Скидка ${promo.discount}%.`;
+    statusText.innerText = `Промокод активирован. Скидка ${promo.discount}%.`;
     document.getElementById('promo-input').value = '';
     applyDiscountToPrices();
 }
@@ -439,7 +580,7 @@ function applyDiscountToPrices() {
         const priceVal = item.querySelector('.price-val');
         if (basePrice && priceVal) {
             const newPrice = Math.floor(basePrice - (basePrice * (userDiscount / 100)));
-            priceVal.innerHTML = `<span class="price-old">${basePrice} ⭐</span> ${newPrice} ⭐<br><span class="price-discount">Скидка ${userDiscount}%</span>`;
+            priceVal.innerHTML = `<span class="price-old">${basePrice}${starIcon()}</span> ${newPrice}${starIcon()}<br><span class="price-discount">Скидка ${userDiscount}%</span>`;
         }
     });
     const privatePriceEl = document.getElementById('private-price');
@@ -447,7 +588,7 @@ function applyDiscountToPrices() {
         const base = parseInt(privatePriceEl.getAttribute('data-base'));
         if (base) {
             const newPrice = Math.floor(base - (base * (userDiscount / 100)));
-            privatePriceEl.innerHTML = `<span class="price-old">${base} ⭐</span> ${newPrice} ⭐<br><span class="price-discount">Скидка ${userDiscount}%</span>`;
+            privatePriceEl.innerHTML = `<span class="price-old">${base}${starIcon()}</span> ${newPrice}${starIcon()}<br><span class="price-discount">Скидка ${userDiscount}%</span>`;
         }
     }
 }
@@ -464,27 +605,35 @@ function saveStoredTickets(data) {
     localStorage.setItem('tickets', JSON.stringify(data));
 }
 
-function createTicket() {
+async function createTicket() {
     const text = document.getElementById('support-message').value.trim();
-    if (!text) { alert('Напишите текст!'); return; }
+    if (!text) { showToast('Напишите текст'); return; }
 
-    currentTicketId = String(Date.now());
-    socket.emit('send_ticket_msg', {
-        ticket_id: currentTicketId,
+    const ticketId = String(Date.now());
+    const payload = {
         text: text,
         from: 'Пользователь',
         user_name: currentUser.first_name,
         user_id: currentUser.id
-    });
+    };
 
     const stored = getStoredTickets();
-    stored[currentTicketId] = { id: currentTicketId, status: 'Открыт', unread: 0, last: text };
+    stored[ticketId] = { id: ticketId, status: 'Открыт', unread: 0, last: text };
     saveStoredTickets(stored);
     tickets = stored;
 
     document.getElementById('support-message').value = '';
+    document.getElementById('notify-dot').classList.add('visible');
+
+    try {
+        await api(`/api/tickets/${ticketId}/messages`, { method: 'POST', body: payload });
+    } catch (e) {
+        socket.emit('send_ticket_msg', { ticket_id: ticketId, ...payload });
+        showToast('Сервер просыпается, сообщение отправится с минуты на минуту');
+    }
+
     closeModal('support-modal');
-    alert('Сообщение отправлено! Зайдите в колокольчик.');
+    openTicket(ticketId);
 }
 
 function renderNotificationsList() {
@@ -519,26 +668,15 @@ function openNotificationsModal() {
 
     if (isAdmin) {
         renderNotificationsList();
-        fetch('https://myshop-o4pl.onrender.com/get_tickets')
-            .then(res => res.json())
-            .then(data => {
-                Object.keys(data).forEach(id => {
-                    tickets[id] = { ...(tickets[id] || {}), ...(data[id] || {}), ticket_id: id };
-                });
-                renderNotificationsList();
-            })
-            .catch(() => {
-                if (!Object.keys(tickets).length) {
-                    container.innerHTML = '<p class="empty-hint">Сервер просыпается…<br>Подождите 30 секунд и нажмите ещё раз.</p>';
-                }
-            });
+        loadAdminTickets();
+        startNotifyPolling();
         return;
     }
 
     const stored = getStoredTickets();
     tickets = stored;
     const list = Object.values(stored);
-    container.innerHTML = list.length ? '' : '<p class="empty-hint">Пусто.</p>';
+    container.innerHTML = list.length ? '' : '<p class="empty-hint">Обращений пока нет.</p>';
     list.sort((a, b) => String(b.id).localeCompare(String(a.id)));
     list.forEach(t => {
         const row = document.createElement('div');
@@ -547,14 +685,38 @@ function openNotificationsModal() {
         row.innerHTML = `
             <div class="notify-item-top">
                 <span class="notify-item-title">Тикет #${escapeHtml(String(t.id).slice(-4))}</span>
-                ${t.unread ? '<span class="unread-pill">!</span>' : ''}
+                ${t.unread ? '<span class="unread-pill">1</span>' : ''}
             </div>
             <p class="notify-item-last">${escapeHtml(t.last || '')}</p>`;
         container.appendChild(row);
     });
 }
 
-function openTicket(id) {
+async function loadAdminTickets() {
+    try {
+        const data = await api('/api/tickets');
+        if (!Array.isArray(data)) return;
+        data.forEach(t => { tickets[t.ticket_id] = { ...(tickets[t.ticket_id] || {}), ...t }; });
+        renderNotificationsList();
+        refreshNotifyDot();
+    } catch (e) {
+        const container = document.getElementById('notifications-list');
+        if (!Object.keys(tickets).length && container) {
+            container.innerHTML = '<p class="empty-hint">Сервер просыпается, подождите 30 секунд.</p>';
+        }
+    }
+}
+
+function startNotifyPolling() {
+    stopNotifyPolling();
+    notifyPollTimer = setInterval(loadAdminTickets, 6000);
+}
+function stopNotifyPolling() {
+    clearInterval(notifyPollTimer);
+    notifyPollTimer = null;
+}
+
+async function openTicket(id) {
     currentTicketId = String(id);
     document.getElementById('ticket-title').innerText = `Тикет #${currentTicketId.slice(-4)}`;
     document.getElementById('ticket-chat-box').innerHTML = '';
@@ -581,6 +743,39 @@ function openTicket(id) {
     document.getElementById('btn-user-close-ticket').style.display = isAdmin ? 'none' : 'block';
     closeModal('notify-modal');
     openModal('ticket-modal');
+
+    await loadTicketHistory();
+    startTicketPolling();
+}
+
+async function loadTicketHistory() {
+    if (!currentTicketId) return;
+    try {
+        const data = await api(`/api/tickets/${currentTicketId}`);
+        renderTicketHistory(data?.messages || []);
+    } catch (e) {
+        const box = document.getElementById('ticket-chat-box');
+        if (box && !box.children.length) {
+            box.innerHTML = '<p class="empty-hint">Загрузка сообщений…</p>';
+        }
+    }
+}
+
+function startTicketPolling() {
+    stopTicketPolling();
+    ticketPollTimer = setInterval(loadTicketHistory, 4000);
+}
+function stopTicketPolling() {
+    clearInterval(ticketPollTimer);
+    ticketPollTimer = null;
+}
+
+function renderTicketHistory(messages) {
+    const box = document.getElementById('ticket-chat-box');
+    if (!box) return;
+    if (box.querySelector('.empty-hint')) box.innerHTML = '';
+    (messages || []).forEach(msg => renderSingleMessage(msg));
+    box.scrollTop = box.scrollHeight;
 }
 
 function renderSingleMessage(data) {
@@ -609,29 +804,40 @@ function renderSingleMessage(data) {
     box.scrollTop = box.scrollHeight;
 }
 
-function sendTicketMsg() {
+async function sendTicketMsg() {
     const input = document.getElementById('ticket-chat-input');
     const text = input.value.trim();
     if (!text || !currentTicketId) return;
 
-    socket.emit('send_ticket_msg', {
-        ticket_id: currentTicketId,
+    const payload = {
         text: text,
         from: isAdmin ? 'Админ' : 'Пользователь',
         user_name: currentUser.first_name,
         user_id: currentUser.id
-    });
+    };
     input.value = '';
+    haptic('light');
+
+    try {
+        const res = await api(`/api/tickets/${currentTicketId}/messages`, { method: 'POST', body: payload });
+        if (res?.message) renderSingleMessage(res.message);
+    } catch (e) {
+        socket.emit('send_ticket_msg', { ticket_id: currentTicketId, ...payload });
+        showToast('Сообщение отправится, как только сервер ответит');
+    }
 }
 
-function userCloseTicket() {
-    socket.emit('close_ticket', { ticket_id: currentTicketId });
-    alert('Тикет закрыт');
+async function userCloseTicket() {
+    const ticketId = currentTicketId;
+    socket.emit('close_ticket', { ticket_id: ticketId });
+    try { await api(`/api/tickets/${ticketId}/close`, { method: 'POST' }); } catch (e) { /* не критично */ }
+    showToast('Тикет закрыт');
     closeModal('ticket-modal');
 }
 
 function adminDeleteTicket() {
     socket.emit('close_ticket', { ticket_id: currentTicketId });
+    api(`/api/tickets/${currentTicketId}/close`, { method: 'POST' }).catch(() => {});
     if (tickets[currentTicketId]) delete tickets[currentTicketId];
     renderNotificationsList();
     closeModal('ticket-modal');
@@ -643,39 +849,42 @@ function initSnow() {
     if (!canvas) return;
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
 
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas.getContext('2d', { alpha: true });
+    if (!ctx) return;
+
     let width = 0, height = 0, dpr = 1;
     let flakes = [];
     let rafId = null;
 
     function resize() {
-        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        dpr = Math.min(window.devicePixelRatio || 1, 1.6);
         width = window.innerWidth;
         height = window.innerHeight;
         canvas.width = Math.floor(width * dpr);
         canvas.height = Math.floor(height * dpr);
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-        const count = Math.min(140, Math.round((width * height) / 9000));
+        // лёгкий снег: мало частиц, без теней и блюра
+        const count = Math.max(16, Math.min(42, Math.round((width * height) / 17000)));
         flakes = Array.from({ length: count }, () => ({
             x: Math.random() * width,
             y: Math.random() * height,
-            r: Math.random() * 2 + 0.8,
-            vy: Math.random() * 0.6 + 0.25,
-            vx: Math.random() * 0.4 - 0.2,
-            alpha: Math.random() * 0.5 + 0.25,
+            r: Math.random() * 1.4 + 0.7,
+            vy: Math.random() * 0.45 + 0.2,
+            vx: Math.random() * 0.3 - 0.15,
+            alpha: Math.random() * 0.4 + 0.35,
             phase: Math.random() * Math.PI * 2
         }));
     }
 
     let t = 0;
     function frame() {
-        t += 0.01;
+        t += 0.012;
         ctx.clearRect(0, 0, width, height);
         ctx.fillStyle = '#ffffff';
         for (const f of flakes) {
             f.y += f.vy;
-            f.x += f.vx + Math.sin(t + f.phase) * 0.35;
+            f.x += f.vx + Math.sin(t + f.phase) * 0.3;
             if (f.y - f.r > height) { f.y = -f.r * 2; f.x = Math.random() * width; }
             if (f.x < -10) f.x = width + 10;
             if (f.x > width + 10) f.x = -10;
@@ -692,12 +901,8 @@ function initSnow() {
     resize();
     window.addEventListener('resize', resize);
     document.addEventListener('visibilitychange', () => {
-        if (document.hidden) {
-            cancelAnimationFrame(rafId);
-        } else {
-            cancelAnimationFrame(rafId);
-            frame();
-        }
+        cancelAnimationFrame(rafId);
+        if (!document.hidden) frame();
     });
     frame();
 }

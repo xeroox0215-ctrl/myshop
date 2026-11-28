@@ -1,16 +1,13 @@
 import os
 import json
 import time
-import asyncio
 import logging
 import threading
 import urllib.request
+import urllib.error
 
 from flask import Flask, request, jsonify
 from flask_socketio import SocketIO, emit, join_room
-
-from telegram import Update, WebAppInfo, InlineKeyboardButton, InlineKeyboardMarkup
-from telegram.ext import Application, CommandHandler, ContextTypes
 
 logging.basicConfig(
     format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
@@ -21,38 +18,108 @@ log = logging.getLogger("xero")
 TOKEN = os.environ.get("BOT_TOKEN", "9272871777:AAGp-nfdwn-92-WW7Yza0NPK-5ChUiWBUzk")
 WEBAPP_URL = os.environ.get("WEBAPP_URL", "https://xeroox0215-ctrl.github.io/myshop/")
 ADMIN_ID = int(os.environ.get("ADMIN_ID", "1494459013"))
+API = f"https://api.telegram.org/bot{TOKEN}"
 
 app = Flask(__name__)
 app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY', 'xero_secret_key')
 socketio = SocketIO(app, cors_allowed_origins="*", async_mode="threading")
 
-application = Application.builder().token(TOKEN).updater(None).build()
-
 # ---------------------------------------------------------------- состояние
 active_tickets = {}      # ticket_id -> {user_name, user_id, messages, unread_admin, created}
 active_orders = []       # список заказов
 orders_seen = set()      # txCode / id уже принятых заказов (дедуп)
+state_lock = threading.Lock()
 
 
-# ---------------------------------------------------------------- утилиты
+# ---------------------------------------------------------------- Telegram API
+def tg_call(method, payload=None, timeout=10):
+    """Прямой вызов Bot API. Без PTB и event loop — работает на любом тарифе Render."""
+    url = f"{API}/{method}"
+    data = json.dumps(payload or {}).encode("utf-8")
+    req = urllib.request.Request(
+        url, data=data, headers={"Content-Type": "application/json"}
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8") or "{}")
+    except urllib.error.HTTPError as exc:
+        body = ""
+        try:
+            body = exc.read().decode("utf-8", "replace")[:300]
+        except Exception:  # noqa: BLE001
+            pass
+        log.warning("Telegram %s -> HTTP %s: %s", method, exc.code, body)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("Telegram %s недоступен: %s", method, exc)
+    return None
+
+
 def notify_admin_tg(text):
-    """Отправляет сообщение админу в Telegram, не блокируя сокет-поток и не ломаясь на eventlet."""
+    """Уведомление админу в Telegram, не блокируя обработчик."""
 
     def worker():
-        url = f"https://api.telegram.org/bot{TOKEN}/sendMessage"
-        payload = json.dumps({"chat_id": ADMIN_ID, "text": text}).encode("utf-8")
-        req = urllib.request.Request(
-            url, data=payload, headers={"Content-Type": "application/json"}
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=10) as resp:
-                resp.read()
-        except Exception as exc:  # noqa: BLE001 - уведомление не должно ронять обработчик
-            log.warning("Ошибка Telegram-уведомления: %s", exc)
+        tg_call("sendMessage", {"chat_id": ADMIN_ID, "text": text})
 
     threading.Thread(target=worker, daemon=True).start()
 
 
+def main_keyboard():
+    return {
+        "inline_keyboard": [
+            [{"text": "Открыть магазин", "web_app": {"url": WEBAPP_URL}}],
+            [{"text": "Поддержка", "callback_data": "support"}],
+        ]
+    }
+
+
+def handle_update(update):
+    """Единственный хендлер: /start, любое сообщение и нажатия кнопок."""
+    try:
+        message = update.get("message") or update.get("edited_message") or {}
+        callback = update.get("callback_query") or {}
+
+        chat_id = None
+        text = ""
+
+        if message:
+            chat_id = (message.get("chat") or {}).get("id")
+            text = (message.get("text") or "").strip()
+        elif callback:
+            chat_id = ((callback.get("message") or {}).get("chat") or {}).get("id")
+            text = "/start"
+            tg_call("answerCallbackQuery", {"callback_query_id": callback.get("id")})
+
+        if not chat_id:
+            log.info("Update без chat_id, пропускаем")
+            return
+
+        if text.startswith("/start"):
+            greeting = (
+                "Привет! Это Xero Shop.\n\n"
+                "Внутри: реклама, приватка, промокоды и поддержка 24/7.\n"
+                "Жми кнопку ниже, чтобы открыть магазин."
+            )
+        else:
+            greeting = "Магазин открывается кнопкой ниже. Если что-то не работает — напиши сюда."
+
+        result = tg_call(
+            "sendMessage",
+            {
+                "chat_id": chat_id,
+                "text": greeting,
+                "reply_markup": main_keyboard(),
+                "disable_web_page_preview": True,
+            },
+        )
+        if result and result.get("ok"):
+            log.info("/start отвечен для chat_id=%s", chat_id)
+        else:
+            log.warning("/start НЕ отправлен для chat_id=%s: %s", chat_id, result)
+    except Exception as exc:  # noqa: BLE001
+        log.exception("Ошибка обработки update: %s", exc)
+
+
+# ---------------------------------------------------------------- утилиты
 def order_key(data):
     """Стабильный ключ заказа для дедупликации."""
     if data.get("txCode"):
@@ -80,13 +147,128 @@ def ticket_summary(ticket_id, ticket):
         "messages_count": len(messages),
         "unread_admin": ticket.get("unread_admin", 0),
         "created": ticket.get("created"),
+        "closed": ticket.get("closed", False),
     }
 
 
-# ---------------------------------------------------------------- тикеты
+# ---------------------------------------------------------------- тикеты: логика
+def add_ticket_message(ticket_id, text, author, user_id=None, user_name=None):
+    ticket_id = str(ticket_id or "").strip()
+    text = str(text or "").strip()
+    if not ticket_id or not text:
+        return None
+
+    author = 'Админ' if str(author) == 'Админ' else 'Пользователь'
+    with state_lock:
+        is_new = ticket_id not in active_tickets
+        if is_new:
+            active_tickets[ticket_id] = {
+                "user_name": user_name or 'Гость',
+                "user_id": user_id,
+                "messages": [],
+                "unread_admin": 0,
+                "created": time.time(),
+            }
+
+        ticket = active_tickets[ticket_id]
+        if user_name:
+            ticket["user_name"] = user_name
+        if user_id:
+            ticket["user_id"] = user_id
+
+        msg_obj = {
+            'id': f"{ticket_id}-{len(ticket['messages'])}",
+            'from': author,
+            'text': text,
+            'user_name': ticket.get("user_name") or 'Гость',
+            'ticket_id': ticket_id,
+            'ts': time.time(),
+        }
+        ticket['messages'].append(msg_obj)
+
+        if author == 'Пользователь':
+            ticket['unread_admin'] = ticket.get('unread_admin', 0) + 1
+        summary = ticket_summary(ticket_id, ticket)
+
+    socketio.emit('receive_ticket_msg', msg_obj, room=ticket_id)
+
+    if author == 'Пользователь':
+        socketio.emit('new_ticket' if is_new else 'ticket_update', summary, room='admins')
+        notify_admin_tg(f"Тикет #{ticket_id[-4:]} от {msg_obj['user_name']}:\n{text}")
+    else:
+        if summary.get("user_id"):
+            socketio.emit('ticket_update_user', summary, room=f"user_{summary['user_id']}")
+
+    return msg_obj
+
+
+def close_ticket(ticket_id):
+    ticket_id = str(ticket_id or "").strip()
+    with state_lock:
+        ticket = active_tickets.get(ticket_id)
+        if not ticket:
+            return None
+        ticket['closed'] = True
+        summary = ticket_summary(ticket_id, ticket)
+    socketio.emit('ticket_update', summary, room='admins')
+    return summary
+
+
+def create_order(data):
+    key = order_key(data)
+    if not key:
+        return None
+
+    with state_lock:
+        if key in orders_seen:
+            existing = find_order(data.get('txCode')) or find_order(key)
+            return existing or data
+
+        orders_seen.add(key)
+        order = {
+            'id': data.get('id') or int(time.time() * 1000),
+            'userName': data.get('userName') or 'Гость',
+            'userId': data.get('userId'),
+            'item': data.get('item') or 'Товар',
+            'price': data.get('price'),
+            'status': data.get('status') or 'Ожидает проверки',
+            'date': data.get('date') or time.strftime('%d.%m.%Y %H:%M'),
+            'txCode': data.get('txCode'),
+        }
+        active_orders.append(order)
+
+    socketio.emit('receive_order', order, room='admins')
+    notify_admin_tg(
+        "Новый заказ от {name}\nТовар: {item}\nКод: {code}".format(
+            name=order['userName'], item=order['item'], code=order['txCode']
+        )
+    )
+    return order
+
+
+def set_order_status(tx_code, status):
+    tx_code = str(tx_code or '').strip()
+    status = str(status or '').strip()
+    if status not in ('Ожидает проверки', 'Оплачено', 'Отказано'):
+        return None
+
+    with state_lock:
+        order = find_order(tx_code)
+        if order is None:
+            return None
+        order['status'] = status
+
+    socketio.emit('order_status_updated', order, room='admins')
+    if order.get('userId'):
+        socketio.emit('order_status_updated', order, room=f"user_{order['userId']}")
+    return order
+
+
+# ---------------------------------------------------------------- сокеты
 @socketio.on('join')
 def on_join(data):
     """Игрок или админ открывает тикет — подписываем сокет на комнату тикета."""
+    data = data or {}
     ticket_id = str(data.get('ticket_id', '')).strip()
     if not ticket_id:
         return
@@ -99,7 +281,6 @@ def on_join(data):
 
     emit('ticket_history', ticket['messages'], room=request.sid)
 
-    # админ открыл тикет — снимаем непрочитанные
     if str(data.get('role')) == 'admin' or str(data.get('user_id')) == str(ADMIN_ID):
         ticket['unread_admin'] = 0
         emit('ticket_update', ticket_summary(ticket_id, ticket), room='admins')
@@ -108,7 +289,7 @@ def on_join(data):
 @socketio.on('join_user')
 def on_join_user(data):
     """Личная комната игрока: сюда приходят статусы его заказов."""
-    user_id = str(data.get('user_id', '')).strip()
+    user_id = str((data or {}).get('user_id', '')).strip()
     if not user_id:
         return
     join_room(f"user_{user_id}")
@@ -116,65 +297,21 @@ def on_join_user(data):
 
 @socketio.on('send_ticket_msg')
 def handle_ticket_msg(data):
-    ticket_id = str(data.get('ticket_id', '')).strip()
-    text = str(data.get('text', '')).strip()
-    if not ticket_id or not text:
-        return
-
-    author = 'Админ' if str(data.get('from')) == 'Админ' else 'Пользователь'
-    user_id = data.get('user_id')
-    user_name = data.get('user_name') or 'Гость'
-
-    is_new = ticket_id not in active_tickets
-    if is_new:
-        active_tickets[ticket_id] = {
-            "user_name": user_name,
-            "user_id": user_id,
-            "messages": [],
-            "unread_admin": 0,
-            "created": time.time(),
-        }
-
-    ticket = active_tickets[ticket_id]
-    msg_obj = {
-        'id': f"{ticket_id}-{len(ticket['messages'])}",
-        'from': author,
-        'text': text,
-        'user_name': user_name,
-        'ticket_id': ticket_id,
-        'ts': time.time(),
-    }
-    ticket['messages'].append(msg_obj)
-
-    # всем, кто сейчас в чате этого тикета
-    emit('receive_ticket_msg', msg_obj, room=ticket_id)
-
-    if author == 'Пользователь':
-        ticket['unread_admin'] = ticket.get('unread_admin', 0) + 1
-        summary = ticket_summary(ticket_id, ticket)
-        # админка: новый тикет отдельным событием, дальше — обновление списка
-        emit('new_ticket' if is_new else 'ticket_update', summary, room='admins')
-
-        notify_admin_tg(
-            f"💬 Тикет #{ticket_id[-4:]} от {user_name}:\n{text}"
-        )
-    else:
-        # ответ админа дублируем в личную комнату игрока (на случай свёрнутого чата)
-        if user_id:
-            emit('ticket_update_user', ticket_summary(ticket_id, ticket),
-                 room=f"user_{user_id}")
+    data = data or {}
+    add_ticket_message(
+        data.get('ticket_id'),
+        data.get('text'),
+        data.get('from'),
+        data.get('user_id'),
+        data.get('user_name'),
+    )
 
 
 @socketio.on('close_ticket')
 def handle_close_ticket(data):
-    ticket_id = str(data.get('ticket_id', '')).strip()
-    ticket = active_tickets.get(ticket_id)
-    if ticket:
-        ticket['closed'] = True
-        emit('ticket_update', ticket_summary(ticket_id, ticket), room='admins')
+    close_ticket((data or {}).get('ticket_id'))
 
 
-# ---------------------------------------------------------------- заказы
 @socketio.on('join_admin')
 def on_join_admin():
     join_room('admins')
@@ -185,57 +322,31 @@ def on_join_admin():
 
 @socketio.on('new_order')
 def handle_new_order(data):
-    key = order_key(data)
-    if not key:
-        return
-
-    # дедуп: один и тот же заказ не должен попадать в список дважды
-    if key in orders_seen:
-        existing = find_order(data.get('txCode'))
-        emit('receive_order', existing or data, room='admins')
-        return
-
-    orders_seen.add(key)
-    order = {
-        'id': data.get('id') or int(time.time() * 1000),
-        'userName': data.get('userName') or 'Гость',
-        'userId': data.get('userId'),
-        'item': data.get('item') or 'Товар',
-        'price': data.get('price'),
-        'status': data.get('status') or 'Ожидает проверки',
-        'date': data.get('date') or time.strftime('%d.%m.%Y %H:%M'),
-        'txCode': data.get('txCode'),
-    }
-    active_orders.append(order)
-
-    emit('receive_order', order, room='admins')
-
-    notify_admin_tg(
-        "🛒 Новый заказ от {name}\nТовар: {item}\nКод: {code}".format(
-            name=order['userName'], item=order['item'], code=order['txCode']
-        )
-    )
+    create_order(data or {})
 
 
 @socketio.on('update_order_status')
 def handle_update_order_status(data):
-    tx_code = str(data.get('txCode', '')).strip()
-    status = str(data.get('status', '')).strip()
-    if not tx_code or status not in ('Ожидает проверки', 'Оплачено', 'Отказано'):
-        return
-
-    order = find_order(tx_code)
-    if order is None:
-        return
-
-    order['status'] = status
-
-    emit('order_status_updated', order, room='admins')
-    if order.get('userId'):
-        emit('order_status_updated', order, room=f"user_{order['userId']}")
+    data = data or {}
+    set_order_status(data.get('txCode'), data.get('status'))
 
 
 # ---------------------------------------------------------------- REST
+@app.after_request
+def add_cors(response):
+    response.headers['Access-Control-Allow-Origin'] = '*'
+    response.headers['Access-Control-Allow-Headers'] = 'Content-Type'
+    response.headers['Access-Control-Allow-Methods'] = 'GET, POST, OPTIONS'
+    return response
+
+
+@app.route('/api/<path:_any>', methods=['OPTIONS'])
+@app.route('/get_orders', methods=['OPTIONS'])
+@app.route('/get_tickets', methods=['OPTIONS'])
+def cors_preflight(_any=None):
+    return ('', 204)
+
+
 @app.route('/get_tickets', methods=['GET'])
 def get_tickets():
     return jsonify(active_tickets)
@@ -246,45 +357,76 @@ def get_orders():
     return jsonify(active_orders)
 
 
-# ---------------------------------------------------------------- бот
-async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    keyboard = [[InlineKeyboardButton("🛒 Открыть магазин", web_app=WebAppInfo(url=WEBAPP_URL))]]
-    reply_markup = InlineKeyboardMarkup(keyboard)
-    await update.message.reply_text("Привет! Жми кнопку.", reply_markup=reply_markup)
+@app.route('/api/tickets', methods=['GET'])
+def api_tickets():
+    return jsonify([ticket_summary(tid, t) for tid, t in active_tickets.items()])
 
 
-application.add_handler(CommandHandler("start", start))
+@app.route('/api/tickets/<ticket_id>', methods=['GET'])
+def api_ticket_history(ticket_id):
+    ticket = active_tickets.get(str(ticket_id))
+    if not ticket:
+        return jsonify({"messages": [], "found": False})
+    return jsonify({"messages": ticket['messages'], "found": True,
+                    "summary": ticket_summary(ticket_id, ticket)})
 
 
-# ---------------------------------------------------------------- цикл бота
-# PTB v20+ требует initialize() перед process_update() и один общий event loop.
-# Раньше здесь был asyncio.run() на каждом запросе — приложение не было
-# инициализировано, ошибка глоталась, и бот молча не отвечал на /start.
-tg_loop = asyncio.new_event_loop()
-tg_ready = threading.Event()
-tg_init_error = None
+@app.route('/api/tickets/<ticket_id>/messages', methods=['POST'])
+def api_ticket_send(ticket_id):
+    data = request.get_json(force=True, silent=True) or {}
+    msg = add_ticket_message(
+        ticket_id,
+        data.get('text'),
+        data.get('from'),
+        data.get('user_id'),
+        data.get('user_name'),
+    )
+    if msg is None:
+        return jsonify({"ok": False, "error": "bad_request"}), 400
+    return jsonify({"ok": True, "message": msg})
 
 
-def _tg_loop_worker():
-    global tg_init_error
-    asyncio.set_event_loop(tg_loop)
-    try:
-        tg_loop.run_until_complete(application.initialize())
-        log.info("Telegram-приложение инициализировано")
-    except Exception as exc:  # noqa: BLE001
-        tg_init_error = exc
-        log.error("Не удалось инициализировать Telegram-приложение: %s", exc)
-    finally:
-        tg_ready.set()
-    tg_loop.run_forever()
+@app.route('/api/tickets/<ticket_id>/close', methods=['POST'])
+def api_ticket_close(ticket_id):
+    summary = close_ticket(ticket_id)
+    return jsonify({"ok": bool(summary), "summary": summary})
 
 
-threading.Thread(target=_tg_loop_worker, daemon=True, name="tg-loop").start()
+@app.route('/api/orders', methods=['GET'])
+def api_orders():
+    return jsonify(active_orders)
 
 
+@app.route('/api/orders', methods=['POST'])
+def api_order_new():
+    data = request.get_json(force=True, silent=True) or {}
+    order = create_order(data)
+    if order is None:
+        return jsonify({"ok": False, "error": "no_code"}), 400
+    return jsonify({"ok": True, "order": order})
+
+
+@app.route('/api/orders/status', methods=['POST'])
+def api_order_status():
+    data = request.get_json(force=True, silent=True) or {}
+    order = set_order_status(data.get('txCode'), data.get('status'))
+    if order is None:
+        return jsonify({"ok": False, "error": "not_found_or_bad_status"}), 400
+    return jsonify({"ok": True, "order": order})
+
+
+# ---------------------------------------------------------------- webhook
 @app.route('/')
 def health():
     return "Bot is running!", 200
+
+
+@app.route('/set_webhook')
+def setup_webhook():
+    """Ручная установка webhook (открыть в браузере один раз)."""
+    host = request.host_url.rstrip('/')
+    result = tg_call("setWebhook", {"url": f"{host}/{TOKEN}", "drop_pending_updates": True})
+    return jsonify(result)
 
 
 @app.route(f'/{TOKEN}', methods=['POST'])
@@ -294,25 +436,11 @@ def webhook():
         # не update от Telegram (health-check, бот и т.п.) — отвечаем ok, не падаем
         return "ok", 200
 
-    update = Update.de_json(data=data, bot=application.bot)
-
-    if not tg_ready.wait(timeout=15):
-        log.warning("Telegram-приложение ещё не инициализировано")
-        return "ok", 200
-    if tg_init_error is not None:
-        log.warning("Telegram-приложение не инициализировано: %s", tg_init_error)
-        return "ok", 200
-
-    try:
-        future = asyncio.run_coroutine_threadsafe(
-            application.process_update(update), tg_loop
-        )
-        future.result(timeout=20)
-    except Exception as exc:  # noqa: BLE001
-        log.warning("Ошибка обработки update: %s", exc)
+    # Отвечаем Telegram сразу (укладываемся в таймаут), обработка — в отдельном потоке
+    threading.Thread(target=handle_update, args=(data,), daemon=True).start()
     return "ok", 200
 
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 10000))
-    socketio.run(app, host="0.0.0.0", port=port)
+    socketio.run(app, host="0.0.0.0", port=port, allow_unsafe_werkzeug=True)
