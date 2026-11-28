@@ -494,6 +494,103 @@ const SHOP_PRODUCTS = {
     }
 };
 
+// ------------------------------------------------------------------ корзина
+let cart = [];
+try { cart = JSON.parse(localStorage.getItem('shopCart')) || []; } catch (e) { cart = []; }
+let cartCheckout = false;
+
+function cartCount() {
+    return cart.reduce((n, it) => n + (it.qty || 1), 0);
+}
+function cartTotal() {
+    return cart.reduce((sum, it) => {
+        const product = SHOP_PRODUCTS[it.id];
+        return sum + (product ? product.price * (it.qty || 1) : 0);
+    }, 0);
+}
+function cartFinalTotal() {
+    const total = cartTotal();
+    return userDiscount > 0 ? Math.floor(total - total * (userDiscount / 100)) : total;
+}
+function saveCart() {
+    localStorage.setItem('shopCart', JSON.stringify(cart));
+    renderCartBar();
+}
+function addToCart(id) {
+    const product = SHOP_PRODUCTS[id];
+    if (!product) return;
+    const found = cart.find(it => it.id === id);
+    if (found) found.qty = (found.qty || 1) + 1;
+    else cart.push({ id, qty: 1 });
+    saveCart();
+    haptic('light');
+    showToast(`${product.title} в корзине`);
+}
+function removeFromCart(id) {
+    const index = cart.findIndex(it => it.id === id);
+    if (index === -1) return;
+    if ((cart[index].qty || 1) > 1) cart[index].qty -= 1;
+    else cart.splice(index, 1);
+    saveCart();
+    renderCart();
+    if (!cart.length) closeModal('cart-modal');
+}
+function renderCartBar() {
+    const bar = document.getElementById('cart-bar');
+    if (!bar) return;
+    const count = cartCount();
+    bar.classList.toggle('visible', count > 0);
+    const countEl = document.getElementById('cart-bar-count');
+    if (countEl) countEl.innerText = count;
+    const totalEl = document.getElementById('cart-bar-total');
+    if (totalEl) totalEl.innerHTML = `${cartFinalTotal()}${starIcon()}`;
+}
+function openCart() {
+    if (!cart.length) { showToast('Корзина пуста'); return; }
+    renderCart();
+    openModal('cart-modal');
+}
+function renderCart() {
+    const list = document.getElementById('cart-list');
+    if (!list) return;
+    list.innerHTML = cart.map(it => {
+        const product = SHOP_PRODUCTS[it.id];
+        if (!product) return '';
+        const qty = it.qty || 1;
+        return `<div class="cart-item">
+            <div class="cart-item-info">
+                <span class="cart-item-title">${escapeHtml(product.title)}</span>
+                <span class="cart-item-sub">${qty} × ${product.price}${starIcon()}</span>
+            </div>
+            <button class="cart-item-del" onclick="removeFromCart('${it.id}')" aria-label="Убрать">−</button>
+        </div>`;
+    }).join('');
+
+    const totalEl = document.getElementById('cart-total');
+    if (totalEl) {
+        const base = cartTotal();
+        const final = cartFinalTotal();
+        totalEl.innerHTML = final < base
+            ? `<span class="price-old">${base}${starIcon()}</span> ${final}${starIcon()}`
+            : `${final}${starIcon()}`;
+    }
+    renderCartBar();
+}
+function checkoutCart() {
+    if (!cart.length) return;
+    const names = cart.map(it => {
+        const product = SHOP_PRODUCTS[it.id];
+        if (!product) return '';
+        const qty = it.qty || 1;
+        return qty > 1 ? `${product.title} ×${qty}` : product.title;
+    }).filter(Boolean);
+    cartCheckout = true;
+    closeModal('cart-modal');
+    openBuyMenu(names.join(' + '), cartTotal());
+}
+
+document.addEventListener('DOMContentLoaded', renderCartBar);
+
 function updateBuyButtonLabel(btn, base) {
     if (!btn) return;
     const price = parseInt(base) || 0;
@@ -567,6 +664,12 @@ async function confirmOrder() {
     const promoStatus = document.getElementById('promo-status');
     if (promoStatus) { promoStatus.style.display = 'none'; promoStatus.innerText = ''; }
     applyDiscountToPrices();
+
+    if (cartCheckout) {
+        cartCheckout = false;
+        cart = [];
+        saveCart();
+    }
 
     const txCode = 'XR-' + Math.random().toString(36).substring(2, 8).toUpperCase();
     const newOrder = {
@@ -841,6 +944,7 @@ function applyDiscountToPrices() {
     if (buyBtn && productId && SHOP_PRODUCTS[productId]) {
         updateBuyButtonLabel(buyBtn, SHOP_PRODUCTS[productId].price);
     }
+    renderCartBar();
 }
 
 // ------------------------------------------------------------------ тикеты

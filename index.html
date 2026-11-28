@@ -10,20 +10,23 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&family=Rubik:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=5">
+    <link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
 
     <div id="splash-screen">
         <div class="splash-aurora splash-aurora-1"></div>
         <div class="splash-aurora splash-aurora-2"></div>
-        <img src="tree.jpg" alt="Ёлка" class="splash-logo">
+        <img src="tree.png" alt="Ёлка" class="splash-logo">
     </div>
 
     <div class="winter-bg">
         <div class="sky-stars"></div>
         <div class="aurora aurora-1"></div>
         <div class="aurora aurora-2"></div>
+        <div class="live-glow live-glow-1"></div>
+        <div class="live-glow live-glow-2"></div>
+        <div class="live-glow live-glow-3"></div>
         <div class="snow-hills"></div>
     </div>
     <canvas id="snow-canvas" aria-hidden="true"></canvas>
@@ -158,46 +161,78 @@
             <section class="glass-panel panel-pad shop-section">
                 <h3 class="section-label">Конфиги</h3>
                 <div class="shop-list">
-                    <button class="shop-card" onclick="openProductModal('ware')">
-                        <div class="shop-card-top">
-                            <span class="shop-card-title">Ware Client</span>
-                            <span class="shop-tag">Конфиг</span>
+                    <div class="shop-row" onclick="openProductModal('ware')">
+                        <div class="shop-ico is-config">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l-5 6 5 6"></path><path d="M15 6l5 6-5 6"></path></svg>
                         </div>
-                        <p class="shop-card-sub">Чит-клиент с готовыми конфигами</p>
-                        <p class="shop-price" data-base="100"><b class="price-val">100<i class="ico-star"></i></b><span class="shop-alt">100₽ · 65 грн</span></p>
-                    </button>
-                    <button class="shop-card" onclick="openProductModal('protohack')">
-                        <div class="shop-card-top">
-                            <span class="shop-card-title">ProtoHack</span>
-                            <span class="shop-tag">Конфиг</span>
+                        <div class="shop-row-main">
+                            <div class="shop-row-head">
+                                <span class="shop-row-title">Ware Client</span>
+                                <span class="shop-tag">Конфиг</span>
+                            </div>
+                            <p class="shop-price" data-base="100"><b class="price-val">100<i class="ico-star"></i></b><span class="shop-alt">100₽ · 65 грн</span></p>
                         </div>
-                        <p class="shop-card-sub">Лёгкий чит для PvP</p>
-                        <p class="shop-price" data-base="50"><b class="price-val">50<i class="ico-star"></i></b><span class="shop-alt">50₽ · 65 грн</span></p>
-                    </button>
+                        <button class="buy-small-btn" onclick="event.stopPropagation(); addToCart('ware')">Купить</button>
+                    </div>
+                    <div class="shop-row" onclick="openProductModal('protohack')">
+                        <div class="shop-ico is-config">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 12h8"></path><path d="M8 8h8"></path><path d="M8 16h5"></path><rect x="3.5" y="3.5" width="17" height="17" rx="4"></rect></svg>
+                        </div>
+                        <div class="shop-row-main">
+                            <div class="shop-row-head">
+                                <span class="shop-row-title">ProtoHack</span>
+                                <span class="shop-tag">Конфиг</span>
+                            </div>
+                            <p class="shop-price" data-base="50"><b class="price-val">50<i class="ico-star"></i></b><span class="shop-alt">50₽ · 65 грн</span></p>
+                        </div>
+                        <button class="buy-small-btn" onclick="event.stopPropagation(); addToCart('protohack')">Купить</button>
+                    </div>
                 </div>
             </section>
 
             <section class="glass-panel panel-pad shop-section">
                 <h3 class="section-label">Киты для PvP</h3>
                 <div class="shop-list">
-                    <button class="shop-card" onclick="openProductModal('nerkapb')">
-                        <div class="shop-card-top">
-                            <span class="shop-card-title">Нерка + ПБ</span>
-                            <span class="shop-tag">Кит</span>
+                    <div class="shop-row" onclick="openProductModal('nerkapb')">
+                        <div class="shop-ico is-kit">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v6c0 4.4-3 8.3-7 9-4-.7-7-4.6-7-9V6z"></path><path d="M9.5 12l1.8 1.8 3.4-3.6"></path></svg>
                         </div>
-                        <p class="shop-card-sub">Фулл расходы · на выбор</p>
-                        <p class="shop-price" data-base="200"><b class="price-val">200<i class="ico-star"></i></b><span class="shop-alt">200₽ · 100 грн</span></p>
-                    </button>
-                    <button class="shop-card" onclick="openProductModal('vlastka')">
-                        <div class="shop-card-top">
-                            <span class="shop-card-title">Властка + Viva</span>
-                            <span class="shop-tag">Кит</span>
+                        <div class="shop-row-main">
+                            <div class="shop-row-head">
+                                <span class="shop-row-title">Нерка + ПБ</span>
+                                <span class="shop-tag is-kit">Кит</span>
+                            </div>
+                            <p class="shop-price" data-base="200"><b class="price-val">200<i class="ico-star"></i></b><span class="shop-alt">200₽ · 100 грн</span></p>
                         </div>
-                        <p class="shop-card-sub">Фулл расходы</p>
-                        <p class="shop-price" data-base="75"><b class="price-val">75<i class="ico-star"></i></b><span class="shop-alt">50₽ · 35 грн</span></p>
-                    </button>
+                        <button class="buy-small-btn" onclick="event.stopPropagation(); addToCart('nerkapb')">Купить</button>
+                    </div>
+                    <div class="shop-row" onclick="openProductModal('vlastka')">
+                        <div class="shop-ico is-kit">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l6.5-6.5"></path><path d="M13.5 3.5l7 7-2.5 2.5-7-7z"></path><path d="M11 6l7 7"></path></svg>
+                        </div>
+                        <div class="shop-row-main">
+                            <div class="shop-row-head">
+                                <span class="shop-row-title">Властка + Viva</span>
+                                <span class="shop-tag is-kit">Кит</span>
+                            </div>
+                            <p class="shop-price" data-base="75"><b class="price-val">75<i class="ico-star"></i></b><span class="shop-alt">50₽ · 35 грн</span></p>
+                        </div>
+                        <button class="buy-small-btn" onclick="event.stopPropagation(); addToCart('vlastka')">Купить</button>
+                    </div>
                 </div>
             </section>
+
+            <div class="shop-strip">
+                <span class="shop-strip-glow"></span>
+                <span class="shop-strip-text">Оплата звёздами Telegram · выдача 5–30 минут</span>
+            </div>
+
+            <div class="cart-bar" id="cart-bar" onclick="openCart()">
+                <span class="cart-bar-badge" id="cart-bar-count">0</span>
+                <span class="cart-bar-label">Корзина</span>
+                <span class="cart-bar-total" id="cart-bar-total"></span>
+                <span class="cart-bar-go">Оформить</span>
+            </div>
         </main>
 
         <main class="content-area tab-content" id="tab-promo">
@@ -420,8 +455,22 @@
         </div>
     </div>
 
+    <!-- КОРЗИНА -->
+    <div class="modal-overlay" id="cart-modal">
+        <div class="modal-content glass-panel animated-border">
+            <h2 class="modal-title">Корзина</h2>
+            <div class="cart-list" id="cart-list"></div>
+            <div class="cart-total-row">
+                <span>Итого</span>
+                <b id="cart-total">0</b>
+            </div>
+            <button class="send-btn" onclick="checkoutCart()">Оформить заказ</button>
+            <button class="close-btn close-btn-muted" onclick="closeModal('cart-modal')">Закрыть</button>
+        </div>
+    </div>
+
     <div id="toast" class="toast" role="status"></div>
 
-    <script src="app.js?v=5"></script>
+    <script src="app.js?v=6"></script>
 </body>
 </html>
