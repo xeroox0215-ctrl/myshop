@@ -1,0 +1,91 @@
+"""Бот для запуска в Termux (хост на телефоне). Без зависимостей — только python3.
+
+Логика (заказы, промокоды, тикеты) остаётся на Render, мини-апп берёт её оттуда.
+Этот файл только отвечает в Telegram на /start и кнопку магазина.
+
+Запуск:  python bot.py
+"""
+
+import json
+import os
+import time
+import urllib.request
+
+TOKEN = os.environ.get("BOT_TOKEN", "9272871777:AAGp-nfdwn-92-WW7Yza0NPK-5ChUiWBUzk")
+WEBAPP_URL = os.environ.get("WEBAPP_URL", "https://xeroox0215-ctrl.github.io/myshop/")
+API = f"https://api.telegram.org/bot{TOKEN}"
+
+
+def call(method, payload=None, timeout=30):
+    data = json.dumps(payload or {}).encode("utf-8")
+    req = urllib.request.Request(
+        f"{API}/{method}", data=data, headers={"Content-Type": "application/json"}
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8") or "{}")
+    except Exception as exc:  # noqa: BLE001
+        print(f"[{method}] ошибка: {exc}", flush=True)
+        return None
+
+
+KEYBOARD = {
+    "inline_keyboard": [
+        [{"text": "Открыть магазин", "web_app": {"url": WEBAPP_URL}}],
+    ]
+}
+
+GREETING = (
+    "Привет! Это Xero Shop.\n\n"
+    "Внутри: реклама, приватка, промокоды и поддержка 24/7.\n"
+    "Жми кнопку ниже, чтобы открыть магазин."
+)
+
+
+def answer(message):
+    chat_id = (message.get("chat") or {}).get("id")
+    if not chat_id:
+        return
+    result = call("sendMessage", {
+        "chat_id": chat_id,
+        "text": GREETING,
+        "reply_markup": KEYBOARD,
+        "disable_web_page_preview": True,
+    })
+    ok = bool(result and result.get("ok"))
+    print(f"-> /start чат {chat_id}: {'отправлено' if ok else 'НЕ отправлено'}", flush=True)
+
+
+def main():
+    # polling и webhook несовместимы: снимаем webhook, иначе Telegram не отдаст updates
+    call("deleteWebhook", {"drop_pending_updates": False})
+    me = call("getMe")
+    username = (me or {}).get("result", {}).get("username", "?")
+    print(f"Бот @{username} запущен в режиме polling. Ctrl+C — остановить.", flush=True)
+
+    offset = 0
+    while True:
+        data = call("getUpdates", {"offset": offset, "timeout": 25}, timeout=40)
+        if not data or not data.get("ok"):
+            time.sleep(3)
+            continue
+
+        for update in data.get("result", []):
+            offset = update["update_id"] + 1
+            message = update.get("message") or update.get("edited_message") or {}
+            callback = update.get("callback_query") or {}
+
+            if message:
+                answer(message)
+            elif callback:
+                call("answerCallbackQuery", {"callback_query_id": callback.get("id")})
+                msg = callback.get("message") or {}
+                if (msg.get("chat") or {}).get("id"):
+                    answer({"chat": msg["chat"]})
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        print("\nОстановлено.", flush=True)
