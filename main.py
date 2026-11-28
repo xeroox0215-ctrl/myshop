@@ -1,6 +1,7 @@
 import os
 import json
 import time
+import asyncio
 import logging
 import threading
 import urllib.request
@@ -255,6 +256,32 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
 application.add_handler(CommandHandler("start", start))
 
 
+# ---------------------------------------------------------------- цикл бота
+# PTB v20+ требует initialize() перед process_update() и один общий event loop.
+# Раньше здесь был asyncio.run() на каждом запросе — приложение не было
+# инициализировано, ошибка глоталась, и бот молча не отвечал на /start.
+tg_loop = asyncio.new_event_loop()
+tg_ready = threading.Event()
+tg_init_error = None
+
+
+def _tg_loop_worker():
+    global tg_init_error
+    asyncio.set_event_loop(tg_loop)
+    try:
+        tg_loop.run_until_complete(application.initialize())
+        log.info("Telegram-приложение инициализировано")
+    except Exception as exc:  # noqa: BLE001
+        tg_init_error = exc
+        log.error("Не удалось инициализировать Telegram-приложение: %s", exc)
+    finally:
+        tg_ready.set()
+    tg_loop.run_forever()
+
+
+threading.Thread(target=_tg_loop_worker, daemon=True, name="tg-loop").start()
+
+
 @app.route('/')
 def health():
     return "Bot is running!", 200
@@ -262,14 +289,24 @@ def health():
 
 @app.route(f'/{TOKEN}', methods=['POST'])
 def webhook():
-    if request.method == "POST":
-        update = Update.de_json(data=request.get_json(force=True), bot=application.bot)
-        try:
-            import asyncio
-            asyncio.run(application.process_update(update))
-        except Exception as exc:  # noqa: BLE001
-            log.warning("Ошибка обработки update: %s", exc)
+    data = request.get_json(force=True, silent=True) or {}
+    update = Update.de_json(data=data, bot=application.bot)
+
+    if not tg_ready.wait(timeout=15):
+        log.warning("Telegram-приложение ещё не инициализировано")
         return "ok", 200
+    if tg_init_error is not None:
+        log.warning("Telegram-приложение не инициализировано: %s", tg_init_error)
+        return "ok", 200
+
+    try:
+        future = asyncio.run_coroutine_threadsafe(
+            application.process_update(update), tg_loop
+        )
+        future.result(timeout=20)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("Ошибка обработки update: %s", exc)
+    return "ok", 200
 
 
 if __name__ == "__main__":
