@@ -67,7 +67,9 @@ def main():
     while True:
         data = call("getUpdates", {"offset": offset, "timeout": 25}, timeout=40)
         if not data or not data.get("ok"):
-            time.sleep(3)
+            # 409 Conflict — апдейты забирает другой экземпляр или снова включён webhook
+            call("deleteWebhook", {"drop_pending_updates": False})
+            time.sleep(5)
             continue
 
         for update in data.get("result", []):

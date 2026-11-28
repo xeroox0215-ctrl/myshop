@@ -74,6 +74,18 @@ async function api(path, options = {}) {
     }
 }
 
+/* обновляет статус заказа в «Моих заказах» (localStorage), возвращает true если что-то поменялось */
+function syncMyOrderStatus(order) {
+    if (!order || !order.txCode) return false;
+    const localOrders = JSON.parse(localStorage.getItem('myOrders')) || [];
+    const idx = localOrders.findIndex(o => String(o.txCode) === String(order.txCode));
+    if (idx === -1 || localOrders[idx].status === order.status) return false;
+    localOrders[idx].status = order.status;
+    localStorage.setItem('myOrders', JSON.stringify(localOrders));
+    renderProfileOrders();
+    return true;
+}
+
 function setNotifyDot(show) {
     const dot = document.getElementById('notify-dot');
     if (!dot) return;
@@ -118,16 +130,11 @@ socket.on('order_status_updated', (order) => {
         if (idx !== -1) orders[idx] = { ...orders[idx], ...order, _seen: true };
         else orders.unshift({ ...order, _seen: true });
         renderAdminOrders();
-    } else {
-        const localOrders = JSON.parse(localStorage.getItem('myOrders')) || [];
-        const idx = localOrders.findIndex(o => String(o.txCode) === String(order.txCode));
-        if (idx !== -1) {
-            localOrders[idx].status = order.status;
-            localStorage.setItem('myOrders', JSON.stringify(localOrders));
-            renderProfileOrders();
-            setNotifyDot(true);
-            showToast(`Статус заказа ${order.txCode}: ${order.status}`);
-        }
+    }
+    // админ часто и есть покупатель: статус нужен и в «Моих заказах»
+    if (syncMyOrderStatus(order)) {
+        setNotifyDot(true);
+        showToast(`Статус заказа ${order.txCode}: ${order.status}`);
     }
 });
 
@@ -457,7 +464,7 @@ async function loadAdminOrders() {
 
 function startAdminPolling() {
     stopAdminPolling();
-    adminPollTimer = setInterval(loadAdminOrders, 6000);
+    adminPollTimer = setInterval(loadAdminOrders, 2500);
 }
 function stopAdminPolling() {
     clearInterval(adminPollTimer);
@@ -514,6 +521,8 @@ async function updateOrderStatus(txCode, status) {
         orders[idx].status = status;
         renderAdminOrders();
     }
+    // сразу показываем новый статус и в профиле покупателя
+    syncMyOrderStatus({ txCode, status });
     haptic('light');
     socket.emit('update_order_status', { txCode: txCode, status: status });
     try {
@@ -522,6 +531,7 @@ async function updateOrderStatus(txCode, status) {
     } catch (e) {
         showToast('Не удалось обновить статус, попробуйте ещё раз');
     }
+    renderProfileOrders();
 }
 
 // ------------------------------------------------------------------ новости и промокоды
@@ -709,7 +719,7 @@ async function loadAdminTickets() {
 
 function startNotifyPolling() {
     stopNotifyPolling();
-    notifyPollTimer = setInterval(loadAdminTickets, 6000);
+    notifyPollTimer = setInterval(loadAdminTickets, 2500);
 }
 function stopNotifyPolling() {
     clearInterval(notifyPollTimer);
@@ -763,7 +773,7 @@ async function loadTicketHistory() {
 
 function startTicketPolling() {
     stopTicketPolling();
-    ticketPollTimer = setInterval(loadTicketHistory, 4000);
+    ticketPollTimer = setInterval(loadTicketHistory, 1500);
 }
 function stopTicketPolling() {
     clearInterval(ticketPollTimer);
@@ -800,8 +810,11 @@ function renderSingleMessage(data) {
 
     bubble.appendChild(author);
     bubble.appendChild(text);
+    if (data.pending) bubble.classList.add('chat-bubble-pending');
     box.appendChild(bubble);
     box.scrollTop = box.scrollHeight;
+    if (data.id) bubble.dataset.msgId = String(data.id);
+    return bubble;
 }
 
 async function sendTicketMsg() {
@@ -818,11 +831,18 @@ async function sendTicketMsg() {
     input.value = '';
     haptic('light');
 
+    // сообщение появляется сразу, не ждём сервер
+    const localId = 'local-' + Date.now();
+    const optimistic = renderSingleMessage({ id: localId, from: payload.from, text: payload.text, pending: true });
+
     try {
         const res = await api(`/api/tickets/${currentTicketId}/messages`, { method: 'POST', body: payload });
+        if (optimistic) optimistic.remove();
+        renderedMessageIds.delete(localId);
         if (res?.message) renderSingleMessage(res.message);
     } catch (e) {
         socket.emit('send_ticket_msg', { ticket_id: currentTicketId, ...payload });
+        if (optimistic) optimistic.classList.remove('chat-bubble-pending');
         showToast('Сообщение отправится, как только сервер ответит');
     }
 }
@@ -864,35 +884,52 @@ function initSnow() {
         canvas.height = Math.floor(height * dpr);
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-        // лёгкий снег: мало частиц, без теней и блюра
-        const count = Math.max(16, Math.min(42, Math.round((width * height) / 17000)));
-        flakes = Array.from({ length: count }, () => ({
-            x: Math.random() * width,
-            y: Math.random() * height,
-            r: Math.random() * 1.4 + 0.7,
-            vy: Math.random() * 0.45 + 0.2,
-            vx: Math.random() * 0.3 - 0.15,
-            alpha: Math.random() * 0.4 + 0.35,
-            phase: Math.random() * Math.PI * 2
-        }));
+        // снег в стиле Minecraft: пиксельные снежинки, квадратики и редкие крупные хлопья
+        const count = Math.max(18, Math.min(46, Math.round((width * height) / 16000)));
+        flakes = Array.from({ length: count }, () => {
+            const roll = Math.random();
+            const kind = roll < 0.35 ? 'flake' : roll < 0.8 ? 'square' : 'dot';
+            return {
+                kind: kind,
+                x: Math.random() * width,
+                y: Math.random() * height,
+                size: kind === 'flake' ? 5 : kind === 'dot' ? 3 : 2,
+                vy: Math.random() * 0.5 + 0.25,
+                vx: Math.random() * 0.3 - 0.15,
+                alpha: Math.random() * 0.4 + 0.4,
+                phase: Math.random() * Math.PI * 2
+            };
+        });
     }
 
     let t = 0;
     function frame() {
         t += 0.012;
         ctx.clearRect(0, 0, width, height);
-        ctx.fillStyle = '#ffffff';
         for (const f of flakes) {
             f.y += f.vy;
             f.x += f.vx + Math.sin(t + f.phase) * 0.3;
-            if (f.y - f.r > height) { f.y = -f.r * 2; f.x = Math.random() * width; }
+            if (f.y - 8 > height) { f.y = -8; f.x = Math.random() * width; }
             if (f.x < -10) f.x = width + 10;
             if (f.x > width + 10) f.x = -10;
 
+            const px = Math.round(f.x), py = Math.round(f.y), s = f.size;
             ctx.globalAlpha = f.alpha;
-            ctx.beginPath();
-            ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
-            ctx.fill();
+            ctx.fillStyle = '#eaf6ff';
+
+            if (f.kind === 'flake') {
+                // пиксельная снежинка: центр + 4 луча
+                ctx.fillRect(px, py, s, s);
+                ctx.fillRect(px - s, py + s / 2, s, s);
+                ctx.fillRect(px + s, py + s / 2, s, s);
+                ctx.fillRect(px + s / 2, py - s, s, s);
+                ctx.fillRect(px + s / 2, py + s, s, s);
+            } else if (f.kind === 'square') {
+                ctx.fillRect(px, py, s + 1, s + 1);
+            } else {
+                ctx.globalAlpha = f.alpha * 0.7;
+                ctx.fillRect(px, py, s, s);
+            }
         }
         ctx.globalAlpha = 1;
         rafId = requestAnimationFrame(frame);
