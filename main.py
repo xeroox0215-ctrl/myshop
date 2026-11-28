@@ -289,7 +289,11 @@ def health():
 
 @app.route(f'/{TOKEN}', methods=['POST'])
 def webhook():
-    data = request.get_json(force=True, silent=True) or {}
+    data = request.get_json(force=True, silent=True)
+    if not isinstance(data, dict) or not data.get("update_id"):
+        # не update от Telegram (health-check, бот и т.п.) — отвечаем ok, не падаем
+        return "ok", 200
+
     update = Update.de_json(data=data, bot=application.bot)
 
     if not tg_ready.wait(timeout=15):
