@@ -14,6 +14,7 @@ import urllib.request
 
 TOKEN = os.environ.get("BOT_TOKEN", "9272871777:AAGp-nfdwn-92-WW7Yza0NPK-5ChUiWBUzk")
 WEBAPP_URL = os.environ.get("WEBAPP_URL", "https://xeroox0215-ctrl.github.io/myshop/")
+API_BASE = os.environ.get("API_BASE", "https://myshop-o4pl.onrender.com")
 API = f"https://api.telegram.org/bot{TOKEN}"
 
 
@@ -48,6 +49,41 @@ GREETING = (
     "Приветствую в магазине Xeroox Store Shop!\n\n"
     "Чтобы перейти в магазин, нажми на нижнюю кнопку."
 )
+
+
+def unban_on_server(user_id):
+    """Снимаем бан в бэкенде на Render (там живёт список забаненных)."""
+    body = json.dumps({"user_id": str(user_id)}).encode("utf-8")
+    req = urllib.request.Request(
+        f"{API_BASE}/api/moderation/unban",
+        data=body,
+        headers={"Content-Type": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            data = json.loads(resp.read().decode("utf-8") or "{}")
+        return bool(data.get("ok"))
+    except Exception as exc:  # noqa: BLE001
+        print(f"[unban] ошибка: {exc}", flush=True)
+        return False
+
+
+def handle_unban(callback):
+    data = str(callback.get("data") or "")
+    uid = data.split(":", 1)[1] if ":" in data else ""
+    chat_id = ((callback.get("message") or {}).get("chat") or {}).get("id")
+    ok = unban_on_server(uid) if uid else False
+    call("answerCallbackQuery", {
+        "callback_query_id": callback.get("id"),
+        "text": "✅ Разбанен" if ok else "Не удалось (возможно, уже не забанен)",
+    })
+    if chat_id:
+        call("sendMessage", {
+            "chat_id": chat_id,
+            "text": f"✅ Юзер {uid} разбанен.\nЕсли это была ошибка антифрода — он снова может писать.",
+        })
+    stamp = time.strftime("%H:%M:%S")
+    print(f"[{stamp}] unban {uid}: {'ok' if ok else 'fail'}", flush=True)
 
 
 def answer(message):
@@ -102,6 +138,9 @@ def main():
             if message:
                 answer(message)
             elif callback:
+                if str(callback.get("data") or "").startswith("unban:"):
+                    handle_unban(callback)
+                    continue
                 call("answerCallbackQuery", {"callback_query_id": callback.get("id")})
                 msg = callback.get("message") or {}
                 if (msg.get("chat") or {}).get("id"):

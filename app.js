@@ -74,7 +74,11 @@ async function api(path, options = {}) {
             body: options.body ? JSON.stringify(options.body) : undefined,
             signal: controller.signal
         });
-        if (!res.ok) throw new Error('HTTP ' + res.status);
+        if (!res.ok) {
+            const err = new Error('HTTP ' + res.status);
+            err.status = res.status;
+            throw err;
+        }
         return await res.json();
     } finally {
         clearTimeout(timer);
@@ -1218,12 +1222,13 @@ function renderSingleMessage(data) {
     if (!box) return;
 
     const isAdm = data.from === 'Админ';
+    const isAi = data.from === 'ИИ';
     const bubble = document.createElement('div');
-    bubble.className = 'chat-bubble ' + (isAdm ? 'chat-bubble-admin' : 'chat-bubble-user');
+    bubble.className = 'chat-bubble ' + (isAdm ? 'chat-bubble-admin' : isAi ? 'chat-bubble-ai' : 'chat-bubble-user');
 
     const author = document.createElement('span');
     author.className = 'chat-author';
-    author.textContent = isAdm ? 'Админ' : 'Пользователь';
+    author.textContent = isAdm ? 'Админ' : isAi ? tr('ИИ-помощник', 'AI assistant', 'ИИ-көмекші') : 'Пользователь';
 
     const text = document.createElement('p');
     text.className = 'chat-text';
@@ -1272,6 +1277,120 @@ function sendTicketMsg() {
     input.value = '';
     haptic('light');
     sendTicketText(currentTicketId, payload);
+}
+
+/* ---------------------------------------------- ИИ-поддержка в чате */
+const AI_QUESTIONS = {
+    buy: {
+        ru: 'Как купить товар?',
+        en: 'How do I buy a product?',
+        kk: 'Тауарды қалай сатып алуға болады?'
+    },
+    pay: {
+        ru: 'Как оплатить заказ?',
+        en: 'How do I pay for an order?',
+        kk: 'Тапсырысты қалай төлеуге болады?'
+    },
+    order: {
+        ru: 'Где мой заказ и когда будет выдача?',
+        en: 'Where is my order and when will it be delivered?',
+        kk: 'Менің тапсырысым қайда және қашан беріледі?'
+    },
+    terms: {
+        ru: 'Какие сроки выдачи и есть ли гарантия?',
+        en: 'What are the delivery times and is there a warranty?',
+        kk: 'Беру мерзімі қандай және кепілдік бар ма?'
+    }
+};
+
+function ensureTicket(firstText) {
+    if (currentTicketId) return String(currentTicketId);
+    const ticketId = String(Date.now());
+    const stored = getStoredTickets();
+    stored[ticketId] = { id: ticketId, status: 'Открыт', unread: 0, last: firstText };
+    saveStoredTickets(stored);
+    tickets = stored;
+    openTicket(ticketId);
+    return ticketId;
+}
+
+function showAiTyping(on) {
+    const box = document.getElementById('ticket-chat-box');
+    if (!box) return;
+    let el = document.getElementById('ai-typing');
+    if (on) {
+        if (el) return;
+        el = document.createElement('div');
+        el.id = 'ai-typing';
+        el.className = 'chat-bubble chat-bubble-ai is-typing';
+        const who = document.createElement('span');
+        who.className = 'chat-author';
+        who.textContent = tr('ИИ-помощник', 'AI assistant', 'ИИ-көмекші');
+        const line = document.createElement('p');
+        line.className = 'chat-text';
+        line.textContent = tr('ИИ печатает…', 'AI is typing…', 'ИИ жазып жатыр…');
+        el.appendChild(who);
+        el.appendChild(line);
+        box.appendChild(el);
+        box.scrollTop = box.scrollHeight;
+    } else if (el) {
+        el.remove();
+    }
+}
+
+async function askAi(key) {
+    const q = AI_QUESTIONS[key] || AI_QUESTIONS.buy;
+    const question = q[LANG] || q.ru;
+    haptic('light');
+    const ticketId = ensureTicket(question);
+    showAiTyping(true);
+    try {
+        const res = await api('/api/ai/support', {
+            method: 'POST',
+            body: {
+                ticket_id: ticketId,
+                question: question,
+                user_name: currentUser.first_name,
+                user_id: currentUser.id
+            },
+            timeout: 30000
+        });
+        showAiTyping(false);
+        (res.messages || []).forEach(m => mergeServerMessage(m));
+        if (res.answer && !(res.messages || []).length) {
+            mergeServerMessage({ id: 'ai-' + Date.now(), from: 'ИИ', text: res.answer });
+        }
+    } catch (e) {
+        showAiTyping(false);
+        showToast(e.status === 403
+            ? tr('Доступ ограничен', 'Access restricted', 'Қолжетімділік шектелген')
+            : tr('ИИ не отвечает — попробуйте позже', 'AI is unavailable — try later', 'ИИ жауап бермейді'));
+    }
+}
+
+function openAiChat() {
+    haptic('light');
+    const id = ensureTicket(tr('Чат с ИИ-помощником', 'AI assistant chat', 'ИИ-көмекшімен чат'));
+    closeModal('support-modal');
+    if (String(currentTicketId) !== String(id)) openTicket(id);
+}
+
+async function callAdmin() {
+    haptic('medium');
+    const ticketId = ensureTicket(tr('Нужна помощь администратора', 'Need admin help', 'Әкімші көмегі керек'));
+    try {
+        const res = await api(`/api/tickets/${ticketId}/escalate`, {
+            method: 'POST',
+            body: { user_name: currentUser.first_name, user_id: currentUser.id },
+            timeout: 20000
+        });
+        if (res.message) mergeServerMessage(res.message);
+        showToast(tr('Админ уже получил вызов', 'Admin has been notified', 'Әкімшіге хабарланды'));
+    } catch (e) {
+        showToast(e.status === 403
+            ? tr('Доступ ограничен', 'Access restricted', 'Қолжетімділік шектелген')
+            : tr('Не удалось вызвать админа', 'Could not call admin', 'Әкімшіні шақыру мүмкін болмады'));
+    }
 }
 
 async function userCloseTicket() {
@@ -1372,22 +1491,139 @@ const I18N = {
     'Первый день доступен сразу, каждый следующий — через 24 часа.': 'Day one is available right away, each next one — in 24 hours.'
 };
 
-const I18N_REVERSE = {};
-Object.keys(I18N).forEach(key => {
-    if (!(I18N[key] in I18N_REVERSE)) I18N_REVERSE[I18N[key]] = key;
+/* быстрые кнопки ИИ-поддержки */
+Object.assign(I18N, {
+    'Как купить?': 'How to buy?',
+    'Оплата': 'Payment',
+    'Мой заказ': 'My order',
+    'Сроки': 'Timing',
+    'Позвать админа': 'Call admin',
+    'ИИ-помощник': 'AI assistant',
+    'ИИ печатает…': 'AI is typing…',
+    'Новостей пока нет.': 'No news yet.',
+    'Удалить последнюю новость': 'Delete latest news',
+    'В главное меню': 'Back to menu',
+    'Спросить ИИ-помощника': 'Ask the AI assistant'
 });
 
-let LANG = localStorage.getItem('appLang') === 'en' ? 'en' : 'ru';
+/* казахский: ключ — русский текст из разметки */
+const I18N_KK = {
+    'Главная': 'Басты бет',
+    'Новости': 'Жаңалықтар',
+    'Реклама': 'Жарнама',
+    'Магазин': 'Дүкен',
+    'Промокод': 'Промокод',
+    'Профиль': 'Профиль',
+    'Наши Соц Сети': 'Әлеуметтік желілер',
+    'Зимняя акция': 'Қысқы акция',
+    'Новый год скоро!': 'Жаңа жыл жақын!',
+    'Скидка 15% на все товары': 'Барлық тауарларға 15% жеңілдік',
+    '25 активаций': '25 активация',
+    'Поддержка 24/7': 'Қолдау 24/7',
+    'Ответим в чате': 'Чатта жауап береміз',
+    'О нас': 'Біз туралы',
+    'Кто мы и зачем': 'Біз кімбіз',
+    'Правила': 'Ережелер',
+    'Честно и прозрачно': 'Адал және ашық',
+    'Админ-Панель': 'Әкімші панелі',
+    'Заказы и тикеты': 'Тапсырыстар мен тикеттер',
+    'Мы обновили магазин!': 'Біз дүкенді жаңарттық!',
+    'Реклама в ТГК': 'ТГК-дағы жарнама',
+    '24 часа': '24 сағат',
+    '48 часов': '48 сағат',
+    '72 часа': '72 сағат',
+    '7 дней': '7 күн',
+    'пост в канале': 'каналдағы пост',
+    'закреп в канале': 'каналдағы бекіту',
+    'Купить': 'Сатып алу',
+    'Конфиги': 'Конфигтер',
+    'Киты для PvP': 'PvP киттері',
+    'Конфиг': 'Конфиг',
+    'Кит': 'Кит',
+    'Оплата звёздами Telegram · выдача 5–30 минут': 'Telegram жұлдыздарымен төлем · беру 5–30 минут',
+    'Оформить': 'Рәсімдеу',
+    'Корзина': 'Себет',
+    'Введите промокод...': 'Промокодты енгізіңіз...',
+    'Активировать': 'Іске қосу',
+    'Мои заказы': 'Менің тапсырыстарым',
+    'Заказов нет.': 'Тапсырыс жоқ.',
+    'Создать промокод': 'Промокод жасау',
+    'Активаций': 'Активация',
+    'Скидка (%)': 'Жеңілдік (%)',
+    'Создать': 'Жасау',
+    'Создать новость': 'Жаңалық жасау',
+    'Текст новости...': 'Жаңалық мәтіні...',
+    'Опубликовать': 'Жариялау',
+    'Заказы': 'Тапсырыстар',
+    'Закрыть': 'Жабу',
+    'Уведомления': 'Хабарламалар',
+    'Чат': 'Чат',
+    'Написать...': 'Жазу...',
+    'Спасибо, закрыть': 'Рақмет, жабу',
+    'Удалить': 'Жою',
+    'Свернуть': 'Жию',
+    'Покупка': 'Сатып алу',
+    'Я оплатил': 'Мен төледім',
+    'Отмена': 'Болдырмау',
+    'Подтверждение': 'Растау',
+    'Да, я уверен': 'Иә, сенімдімін',
+    'Заказ отправлен': 'Тапсырыс жіберілді',
+    'Остался один шаг — отправьте чек в личные сообщения.': 'Бір қадам қалды — чекті жеке хабарламаға жіберіңіз.',
+    'Код заказа': 'Тапсырыс коды',
+    'Скопировать код': 'Кодты көшіру',
+    'Написать @xeroox9': '@xeroox9-ға жазу',
+    'Готово': 'Дайын',
+    'Товар': 'Тауар',
+    'Цена': 'Баға',
+    'Опишите проблему ниже. После отправки зайдите в колокольчик.': 'Мәселені төменде сипаттаңыз. Жібергеннен кейін қоңырауға кіріңіз.',
+    'Ваш текст...': 'Мәтініңіз...',
+    'Отправить': 'Жіберу',
+    'Итого': 'Барлығы',
+    'Оформить заказ': 'Тапсырыс беру',
+    'Ежедневная награда': 'Күнделікті сыйлық',
+    '−5% · −8% · KillAura': '−5% · −8% · KillAura',
+    'Забрать': 'Алу',
+    'Промокоды забирайте в ежедневной награде — они начисляются автоматически, сразу на аккаунт. В разделе «Магазин» вы увидите, что скидка уже применена.': 'Промокодтарды күнделікті сыйлықтан алыңыз — олар аккаунтқа автоматты түрде қосылады. «Дүкен» бөлімінде жеңілдік қолданылғанын көресіз.',
+    'Первый день доступен сразу, каждый следующий — через 24 часа.': 'Бірінші күн бірден қолжетімді, әрбір келесісі — 24 сағаттан кейін.',
+    'Как купить?': 'Қалай сатып алу?',
+    'Оплата': 'Төлем',
+    'Мой заказ': 'Менің тапсырысым',
+    'Сроки': 'Мерзімдер',
+    'Позвать админа': 'Әкімшіні шақыру',
+    'ИИ-помощник': 'ИИ-көмекші',
+    'ИИ печатает…': 'ИИ жазып жатыр…',
+    'Новостей пока нет.': 'Әзірге жаңалық жоқ.',
+    'Удалить последнюю новость': 'Соңғы жаңалықты жою',
+    'В главное меню': 'Басты мәзірге',
+    'Спросить ИИ-помощника': 'ИИ-көмекшіден сұрау'
+};
 
-function tr(ru, en) { return LANG === 'en' ? en : ru; }
+const LANGS = ['ru', 'en', 'kk'];
+let LANG = localStorage.getItem('appLang') || 'ru';
+if (!LANGS.includes(LANG)) LANG = 'ru';
+
+/* запоминаем исходный русский текст, чтобы язык можно было переключать сколько угодно раз */
+const NODE_RU = new WeakMap();
+
+function tr(ru, en, kk) {
+    if (LANG === 'en') return en;
+    if (LANG === 'kk') return kk || ru;
+    return ru;
+}
+
+function pickText(ruText) {
+    if (LANG === 'ru') return ruText;
+    const map = LANG === 'en' ? I18N : I18N_KK;
+    return map[ruText] || ruText;
+}
 
 function swapNodeText(node) {
-    const raw = node.nodeValue;
+    if (!NODE_RU.has(node)) NODE_RU.set(node, node.nodeValue);
+    const raw = NODE_RU.get(node) || '';
     const text = raw.trim();
     if (!text) return;
-    const map = LANG === 'en' ? I18N : I18N_REVERSE;
-    const hit = map[text];
-    if (!hit) return;
+    const hit = pickText(text);
+    if (hit === text) return;
     node.nodeValue = raw.replace(text, hit);
 }
 
@@ -1409,9 +1645,8 @@ function applyLanguage() {
 
     document.querySelectorAll('[placeholder]').forEach(el => {
         if (el.closest('[data-i18n-skip]')) return;
-        const map = LANG === 'en' ? I18N : I18N_REVERSE;
-        const hit = map[el.getAttribute('placeholder')];
-        if (hit) el.setAttribute('placeholder', hit);
+        if (!el.dataset.phRu) el.dataset.phRu = el.getAttribute('placeholder') || '';
+        el.setAttribute('placeholder', pickText(el.dataset.phRu));
     });
 
     document.querySelectorAll('.lang-btn').forEach(btn => {
@@ -1421,7 +1656,7 @@ function applyLanguage() {
 }
 
 function setLang(lang) {
-    LANG = lang === 'en' ? 'en' : 'ru';
+    LANG = LANGS.includes(lang) ? lang : 'ru';
     localStorage.setItem('appLang', LANG);
     haptic('light');
     applyLanguage();
@@ -1456,6 +1691,7 @@ function dailyWaitLabel() {
     const h = Math.floor(minutes / 60);
     const m = minutes % 60;
     if (LANG === 'en') return h > 0 ? `in ${h}h ${m}m` : `in ${m}m`;
+    if (LANG === 'kk') return h > 0 ? `${h}с ${m}м кейін` : `${m}м кейін`;
     return h > 0 ? `через ${h}ч ${m}м` : `через ${m}м`;
 }
 
@@ -1467,7 +1703,7 @@ function renderDaily() {
         const claimed = i < dailyState.day;
         const ready = !claimed && dailyCanClaim(i);
         const state = claimed ? 'claimed' : ready ? 'ready' : 'locked';
-        const label = claimed ? tr('Получено', 'Claimed') : ready ? tr('Забрать', 'Claim') : dailyWaitLabel();
+        const label = claimed ? tr('Получено', 'Claimed', 'Алынды') : ready ? tr('Забрать', 'Claim', 'Алу') : dailyWaitLabel();
         const name = LANG === 'en' ? prize.en : prize.ru;
         return `<button type="button" class="day-card is-${state}" onclick="claimDaily(${i})">
             <span class="day-num">${tr('День', 'Day')} ${i + 1}</span>

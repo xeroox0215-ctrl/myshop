@@ -1301,6 +1301,42 @@ body {
 .chat-bubble-admin .chat-author { color: var(--ok); }
 .chat-text { font-size: 13px; line-height: 1.45; color: #f1faff; word-break: break-word; overflow-wrap: anywhere; }
 .chat-input-row { display: flex; gap: 8px; align-items: center; }
+
+/* быстрые кнопки ИИ-поддержки */
+.ai-quick {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 2px;
+}
+.ai-quick-btn {
+    padding: 8px 11px;
+    border-radius: 12px;
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 700;
+    color: #d9ecff;
+    background: rgba(143, 216, 255, 0.1);
+    border: 1px solid rgba(143, 216, 255, 0.28);
+    cursor: pointer;
+    transition: transform 0.15s var(--ease), background 0.15s var(--ease);
+}
+.ai-quick-btn:active { transform: scale(0.96); background: rgba(143, 216, 255, 0.2); }
+.ai-quick-admin {
+    color: #ffe0b8;
+    border-color: rgba(255, 196, 120, 0.4);
+    background: rgba(255, 184, 90, 0.12);
+}
+.ai-quick-admin:active { background: rgba(255, 184, 90, 0.24); }
+
+/* пузырь ИИ-помощника */
+.chat-bubble-ai {
+    align-self: flex-start;
+    background: rgba(143, 216, 255, 0.14);
+    border: 1px solid rgba(143, 216, 255, 0.32);
+}
+.chat-bubble-ai .chat-author { color: #8fd8ff; }
+.chat-bubble-ai.is-typing .chat-text { opacity: 0.65; }
 .chat-input-row .promo-input { text-align: left; }
 .icon-send {
     width: 48px;

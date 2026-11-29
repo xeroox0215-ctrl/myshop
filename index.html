@@ -10,7 +10,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&family=Rubik:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=11">
+    <link rel="stylesheet" href="style.css?v=12">
 </head>
 <body>
 
@@ -50,6 +50,7 @@
                 <div class="lang-switch" data-i18n-skip role="group" aria-label="Язык">
                     <button type="button" class="lang-btn active" data-lang="ru" onclick="setLang('ru')">RU</button>
                     <button type="button" class="lang-btn" data-lang="en" onclick="setLang('en')">EN</button>
+                    <button type="button" class="lang-btn" data-lang="kk" onclick="setLang('kk')">KZ</button>
                 </div>
                 <button class="notify-btn" onclick="openNotificationsModal()" aria-label="Уведомления">
                     <svg width="19" height="19" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -335,7 +336,7 @@
             <h2 class="tab-title">Ежедневная награда</h2>
             <div class="glass-panel panel-pad daily-panel">
                 <p class="daily-head">Промокоды забирайте в ежедневной награде — они начисляются автоматически, сразу на аккаунт. В разделе «Магазин» вы увидите, что скидка уже применена.</p>
-                <div class="daily-days" id="daily-days"></div>
+                <div class="daily-days" id="daily-days" data-i18n-skip></div>
                 <p class="daily-hint" id="daily-hint">Первый день доступен сразу, каждый следующий — через 24 часа.</p>
                 <button class="daily-admin" id="daily-admin-btn" onclick="toggleDailyAdmin()" style="display: none;">Админ-режим: выкл</button>
             </div>
@@ -435,6 +436,13 @@
         <div class="modal-content glass-panel animated-border ticket-modal-content">
             <h2 class="modal-title" id="ticket-title">Чат</h2>
             <div id="ticket-chat-box" class="ticket-chat-box"></div>
+            <div class="ai-quick" id="ai-quick-row">
+                <button class="ai-quick-btn" data-ai-q="buy" onclick="askAi('buy')">Как купить?</button>
+                <button class="ai-quick-btn" data-ai-q="pay" onclick="askAi('pay')">Оплата</button>
+                <button class="ai-quick-btn" data-ai-q="order" onclick="askAi('order')">Мой заказ</button>
+                <button class="ai-quick-btn" data-ai-q="terms" onclick="askAi('terms')">Сроки</button>
+                <button class="ai-quick-btn ai-quick-admin" onclick="callAdmin()">Позвать админа</button>
+            </div>
             <div class="chat-input-row">
                 <input type="text" id="ticket-chat-input" class="promo-input" placeholder="Написать...">
                 <button class="send-btn icon-send" onclick="sendTicketMsg()" aria-label="Отправить">
@@ -523,6 +531,7 @@
                     <div class="faq-answer">Выдача происходит вручную. Обычно это занимает от 5 до 30 минут.</div>
                 </div>
             </div>
+            <button class="send-btn" onclick="openAiChat()">Спросить ИИ-помощника</button>
             <p class="modal-hint">Опишите проблему ниже. После отправки зайдите в колокольчик.</p>
             <textarea id="support-message" class="promo-input textarea" placeholder="Ваш текст..."></textarea>
             <button class="send-btn" onclick="createTicket()">Отправить</button>
@@ -573,6 +582,6 @@
 
     <div id="toast" class="toast" role="status"></div>
 
-    <script src="app.js?v=10"></script>
+    <script src="app.js?v=11"></script>
 </body>
 </html>
