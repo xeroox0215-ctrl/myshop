@@ -10,7 +10,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&family=Rubik:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=7">
+    <link rel="stylesheet" href="style.css?v=8">
 </head>
 <body>
 
@@ -27,8 +27,8 @@
         <div class="live-glow live-glow-1"></div>
         <div class="live-glow live-glow-2"></div>
         <div class="live-glow live-glow-3"></div>
-        <div class="garland garland-left" aria-hidden="true"><i class="garland-string"></i><i class="garland-lights l1"></i><i class="garland-lights l2"></i><i class="garland-lights l3"></i></div>
-        <div class="garland garland-right" aria-hidden="true"><i class="garland-string"></i><i class="garland-lights l1"></i><i class="garland-lights l2"></i><i class="garland-lights l3"></i></div>
+        <div class="garland garland-left" aria-hidden="true"><i class="garland-wire"></i><i class="garland-glow"></i><i class="garland-lights l1"></i><i class="garland-lights l2"></i><i class="garland-lights l3"></i></div>
+        <div class="garland garland-right" aria-hidden="true"><i class="garland-wire"></i><i class="garland-glow"></i><i class="garland-lights l1"></i><i class="garland-lights l2"></i><i class="garland-lights l3"></i></div>
         <div class="snow-hills"></div>
     </div>
     <canvas id="snow-canvas" aria-hidden="true"></canvas>
@@ -88,11 +88,18 @@
                             </div>
                         </div>
                     </div>
-                    <div class="carousel-slide">
+                    <div class="carousel-slide slide-newyear">
                         <div class="slide-overlay"></div>
-                        <div class="slide-content">
-                            <div class="capsule"><span>Never Time</span></div>
-                            <p class="sub-text">ip: mc.nevertime.su</p>
+                        <img class="ny-tree" src="tree.png" alt="" aria-hidden="true">
+                        <div class="ny-snow" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+                        <div class="slide-content ny-wrap">
+                            <span class="ny-eyebrow">Зимняя акция</span>
+                            <h3 class="ny-title">Новый год скоро!</h3>
+                            <p class="ny-sub">Скидка 15% на все товары</p>
+                            <div class="ny-promo">
+                                <span class="ny-code">WINTERS</span>
+                                <span class="ny-left">25 активаций</span>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -532,6 +539,6 @@
 
     <div id="toast" class="toast" role="status"></div>
 
-    <script src="app.js?v=6"></script>
+    <script src="app.js?v=7"></script>
 </body>
 </html>

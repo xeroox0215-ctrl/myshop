@@ -26,6 +26,12 @@ const isAdmin = (currentUser.id === ADMIN_ID);
 let orders = [];
 let tickets = {};
 let promoCodes = JSON.parse(localStorage.getItem('promoCodes')) || [];
+if (!Array.isArray(promoCodes)) promoCodes = [];
+// новогодний промокод с баннера: 15% на все товары, 25 активаций
+if (!promoCodes.some(p => String(p && p.code).toUpperCase() === 'WINTERS')) {
+    promoCodes.push({ code: 'WINTERS', uses: 25, discount: 15 });
+    localStorage.setItem('promoCodes', JSON.stringify(promoCodes));
+}
 let currentTicketId = null;
 let currentProduct = {};
 let userDiscount = parseInt(localStorage.getItem('userDiscount')) || 0;
