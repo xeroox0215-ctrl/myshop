@@ -368,7 +368,10 @@ document.addEventListener('DOMContentLoaded', () => {
     renderProfileOrders();
     applyDiscountToPrices();
     startCarousel();
+    initGarland();
     initSnow();
+    renderDaily();
+    if (LANG === 'en') applyLanguage();
 
     const savedNews = localStorage.getItem('newsText');
     if (savedNews) document.getElementById('news-text').innerText = savedNews;
@@ -388,6 +391,8 @@ function switchTab(tabName, btnElement) {
     document.getElementById('tab-' + tabName).classList.add('active');
     document.querySelectorAll('.nav-item').forEach(btn => btn.classList.remove('active'));
     if (btnElement) btnElement.classList.add('active');
+    // экран ежедневной награды открывается с главной — оставляем «Главная» активной
+    else if (tabName === 'daily') document.querySelector('.nav-item')?.classList.add('active');
 }
 
 function openModal(id) {
@@ -1263,6 +1268,323 @@ function adminDeleteTicket() {
     if (tickets[currentTicketId]) delete tickets[currentTicketId];
     renderNotificationsList();
     closeModal('ticket-modal');
+}
+
+// ------------------------------------------------------------------ язык RU / EN
+const I18N = {
+    'Главная': 'Home',
+    'Новости': 'News',
+    'Реклама': 'Ads',
+    'Магазин': 'Shop',
+    'Промокод': 'Promo code',
+    'Профиль': 'Profile',
+    'Поддержка 24/7 · лёд и снег': 'Support 24/7 · ice & snow',
+    'Наши Соц Сети': 'Our socials',
+    'Зимняя акция': 'Winter sale',
+    'Новый год скоро!': 'New Year is coming!',
+    'Скидка 15% на все товары': '15% off everything',
+    '25 активаций': '25 activations',
+    'Поддержка 24/7': 'Support 24/7',
+    'Ответим в чате': 'We reply in chat',
+    'О нас': 'About us',
+    'Кто мы и зачем': 'Who we are',
+    'Правила': 'Rules',
+    'Честно и прозрачно': 'Fair and clear',
+    'Админ-Панель': 'Admin panel',
+    'Заказы и тикеты': 'Orders and tickets',
+    'Мы обновили магазин!': 'We updated the shop!',
+    'Реклама в ТГК': 'Ads in the channel',
+    '24 часа': '24 hours',
+    '48 часов': '48 hours',
+    '72 часа': '72 hours',
+    '7 дней': '7 days',
+    'пост в канале': 'channel post',
+    'закреп в канале': 'pinned post',
+    'Купить': 'Buy',
+    'Конфиги': 'Configs',
+    'Киты для PvP': 'PvP kits',
+    'Конфиг': 'Config',
+    'Кит': 'Kit',
+    'Оплата звёздами Telegram · выдача 5–30 минут': 'Pay with Telegram Stars · delivery 5–30 min',
+    'Оформить': 'Checkout',
+    'Корзина': 'Cart',
+    'Введите промокод...': 'Enter promo code...',
+    'Активировать': 'Activate',
+    'Мои заказы': 'My orders',
+    'Заказов нет.': 'No orders yet.',
+    'Создать промокод': 'Create promo code',
+    'Активаций': 'Uses',
+    'Скидка (%)': 'Discount (%)',
+    'Создать': 'Create',
+    'Создать новость': 'Create news',
+    'Текст новости...': 'News text...',
+    'Опубликовать': 'Publish',
+    'Заказы': 'Orders',
+    'Закрыть': 'Close',
+    'Уведомления': 'Notifications',
+    'Чат': 'Chat',
+    'Написать...': 'Message...',
+    'Спасибо, закрыть': 'Thanks, close',
+    'Удалить': 'Delete',
+    'Свернуть': 'Minimize',
+    'Покупка': 'Purchase',
+    'Я оплатил': 'I paid',
+    'Отмена': 'Cancel',
+    'Подтверждение': 'Confirm',
+    'Да, я уверен': 'Yes, I am sure',
+    'Заказ отправлен': 'Order sent',
+    'Остался один шаг — отправьте чек в личные сообщения.': 'One step left — send the receipt in DM.',
+    'Код заказа': 'Order code',
+    'Скопировать код': 'Copy code',
+    'Написать @xeroox9': 'Message @xeroox9',
+    'Готово': 'Done',
+    'Товар': 'Item',
+    'Цена': 'Price',
+    'Опишите проблему ниже. После отправки зайдите в колокольчик.': 'Describe the issue below. After sending, open the bell icon.',
+    'Ваш текст...': 'Your text...',
+    'Отправить': 'Send',
+    'Итого': 'Total',
+    'Оформить заказ': 'Place order',
+    'Ежедневная награда': 'Daily reward',
+    '−5% · −8% · KillAura': '−5% · −8% · KillAura',
+    'Забрать': 'Claim',
+    'Промокоды забирайте в ежедневной награде — они начисляются автоматически, сразу на аккаунт. В разделе «Магазин» вы увидите, что скидка уже применена.': 'Collect promo codes in the daily reward — they are credited automatically to your account. In the Shop tab you will see the discount already applied.',
+    'Первый день доступен сразу, каждый следующий — через 24 часа.': 'Day one is available right away, each next one — in 24 hours.'
+};
+
+const I18N_REVERSE = {};
+Object.keys(I18N).forEach(key => {
+    if (!(I18N[key] in I18N_REVERSE)) I18N_REVERSE[I18N[key]] = key;
+});
+
+let LANG = localStorage.getItem('appLang') === 'en' ? 'en' : 'ru';
+
+function tr(ru, en) { return LANG === 'en' ? en : ru; }
+
+function swapNodeText(node) {
+    const raw = node.nodeValue;
+    const text = raw.trim();
+    if (!text) return;
+    const map = LANG === 'en' ? I18N : I18N_REVERSE;
+    const hit = map[text];
+    if (!hit) return;
+    node.nodeValue = raw.replace(text, hit);
+}
+
+function applyLanguage() {
+    document.documentElement.lang = LANG;
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
+        acceptNode(node) {
+            const parent = node.parentElement;
+            if (!parent) return NodeFilter.FILTER_REJECT;
+            const tag = parent.tagName;
+            if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'TEXTAREA') return NodeFilter.FILTER_REJECT;
+            if (parent.closest('[data-i18n-skip]')) return NodeFilter.FILTER_REJECT;
+            return NodeFilter.FILTER_ACCEPT;
+        }
+    });
+    const nodes = [];
+    while (walker.nextNode()) nodes.push(walker.currentNode);
+    nodes.forEach(swapNodeText);
+
+    document.querySelectorAll('[placeholder]').forEach(el => {
+        if (el.closest('[data-i18n-skip]')) return;
+        const map = LANG === 'en' ? I18N : I18N_REVERSE;
+        const hit = map[el.getAttribute('placeholder')];
+        if (hit) el.setAttribute('placeholder', hit);
+    });
+
+    document.querySelectorAll('.lang-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.lang === LANG);
+    });
+    renderDaily();
+}
+
+function setLang(lang) {
+    LANG = lang === 'en' ? 'en' : 'ru';
+    localStorage.setItem('appLang', LANG);
+    haptic('light');
+    applyLanguage();
+}
+
+// ------------------------------------------------------------------ ежедневная награда
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+const DAILY_PRIZES = [
+    { tag: '−5%', pct: 5, ru: 'Скидка 5% на всё', en: '5% off everything' },
+    { tag: '−8%', pct: 8, ru: 'Скидка 8% на всё', en: '8% off everything' },
+    { tag: 'KA', pct: 0, ru: 'Ручная настройка KillAura', en: 'Manual KillAura setup' }
+];
+
+let dailyState = readJSON('dailyState', null);
+if (!dailyState || typeof dailyState !== 'object') dailyState = { day: 0, lastAt: 0, total: 0 };
+if (typeof dailyState.day !== 'number' || dailyState.day < 0 || dailyState.day > 2) dailyState.day = 0;
+if (typeof dailyState.lastAt !== 'number') dailyState.lastAt = 0;
+let dailyAdminMode = readJSON('dailyAdminMode', false) === true;
+
+function dailyCanClaim(index) {
+    if (!DAILY_PRIZES[index]) return false;
+    if (isAdmin && dailyAdminMode) return true;
+    if (index !== dailyState.day) return false;
+    if (!dailyState.lastAt) return index === 0;
+    return Date.now() >= dailyState.lastAt + DAY_MS;
+}
+
+function dailyWaitLabel() {
+    const left = Math.max(0, dailyState.lastAt + DAY_MS - Date.now());
+    const minutes = Math.max(1, Math.ceil(left / 60000));
+    const h = Math.floor(minutes / 60);
+    const m = minutes % 60;
+    if (LANG === 'en') return h > 0 ? `in ${h}h ${m}m` : `in ${m}m`;
+    return h > 0 ? `через ${h}ч ${m}м` : `через ${m}м`;
+}
+
+function renderDaily() {
+    const box = document.getElementById('daily-days');
+    if (!box) return;
+
+    box.innerHTML = DAILY_PRIZES.map((prize, i) => {
+        const claimed = i < dailyState.day;
+        const ready = !claimed && dailyCanClaim(i);
+        const state = claimed ? 'claimed' : ready ? 'ready' : 'locked';
+        const label = claimed ? tr('Получено', 'Claimed') : ready ? tr('Забрать', 'Claim') : dailyWaitLabel();
+        const name = LANG === 'en' ? prize.en : prize.ru;
+        return `<button type="button" class="day-card is-${state}" onclick="claimDaily(${i})">
+            <span class="day-num">${tr('День', 'Day')} ${i + 1}</span>
+            <span class="day-value">${prize.tag}</span>
+            <span class="day-name">${escapeHtml(name)}</span>
+            <span class="day-state">${escapeHtml(label)}</span>
+        </button>`;
+    }).join('');
+
+    const strip = document.getElementById('daily-strip');
+    if (strip) strip.classList.toggle('is-ready', dailyCanClaim(dailyState.day));
+
+    const adminBtn = document.getElementById('daily-admin-btn');
+    if (adminBtn) {
+        adminBtn.style.display = isAdmin ? 'inline-block' : 'none';
+        adminBtn.classList.toggle('on', dailyAdminMode);
+        adminBtn.textContent = dailyAdminMode
+            ? tr('Админ-режим: вкл', 'Admin mode: on')
+            : tr('Админ-режим: выкл', 'Admin mode: off');
+    }
+
+    const hint = document.getElementById('daily-hint');
+    if (hint) {
+        hint.textContent = dailyAdminMode
+            ? tr('Админ-режим: забирайте награды без ожидания, для теста.', 'Admin mode: claim without waiting, for testing.')
+            : tr('Первый день доступен сразу, каждый следующий — через 24 часа.', 'Day one is available right away, each next one — in 24 hours.');
+    }
+}
+
+function grantDailyDiscount(percent) {
+    const code = 'DAY' + percent + '-' + Math.random().toString(36).slice(2, 6).toUpperCase();
+    promoCodes.push({ code: code, uses: 1, discount: percent });
+    localStorage.setItem('promoCodes', JSON.stringify(promoCodes));
+    userDiscount = percent;
+    userPromoCode = code;
+    localStorage.setItem('userDiscount', userDiscount);
+    localStorage.setItem('userPromo', userPromoCode);
+    applyDiscountToPrices();
+    return code;
+}
+
+function openDailyDM() {
+    const text = encodeURIComponent(LANG === 'en'
+        ? 'Daily reward, day 3 — please help me set up KillAura in ProtoHack'
+        : 'Забрал награду 3-й день — помогите настроить KillAura в ProtoHack');
+    const url = `https://t.me/${ADMIN_USERNAME}?text=${text}`;
+    safeTg(() => {
+        if (tg.openTelegramLink) tg.openTelegramLink(url);
+        else window.open(url, '_blank');
+    });
+}
+
+function reportDailyClaim(index, reward) {
+    api('/api/reward', {
+        method: 'POST',
+        body: {
+            user_id: currentUser.id,
+            user_name: currentUser.first_name || '',
+            username: currentUser.username || '',
+            day: index + 1,
+            reward: reward,
+            admin: (isAdmin && dailyAdminMode) ? 'да' : 'нет',
+            ts: new Date().toLocaleString('ru-RU')
+        },
+        timeout: 12000
+    }).catch(() => { /* сервер проснётся позже — награда уже выдана */ });
+}
+
+function claimDaily(index) {
+    const prize = DAILY_PRIZES[index];
+    if (!prize) return;
+    if (!dailyCanClaim(index)) {
+        haptic('light');
+        showToast(index < dailyState.day
+            ? tr('Эта награда уже забрана', 'This reward is already claimed')
+            : tr('Ещё не время — зайдите позже', 'Not yet — come back later'));
+        return;
+    }
+
+    let rewardText;
+    if (prize.pct > 0) {
+        const code = grantDailyDiscount(prize.pct);
+        rewardText = `${prize.pct}% (${code})`;
+        showToast(tr(`Промокод ${code} — скидка ${prize.pct}% уже в магазине`,
+            `Promo ${code} — ${prize.pct}% off is already live`));
+    } else {
+        rewardText = 'KillAura setup (ProtoHack)';
+        openDailyDM();
+        showToast(tr('Награда забрана — напишите @xeroox9', 'Claimed — message @xeroox9'));
+    }
+
+    dailyState.day = index >= 2 ? 0 : index + 1;
+    dailyState.lastAt = Date.now();
+    dailyState.total = (dailyState.total || 0) + 1;
+    writeJSON('dailyState', dailyState);
+
+    haptic('medium');
+    renderDaily();
+    reportDailyClaim(index, rewardText);
+}
+
+function toggleDailyAdmin() {
+    if (!isAdmin) return;
+    dailyAdminMode = !dailyAdminMode;
+    writeJSON('dailyAdminMode', dailyAdminMode);
+    if (dailyAdminMode) {
+        dailyState = { day: 0, lastAt: 0, total: dailyState.total || 0 };
+        writeJSON('dailyState', dailyState);
+    }
+    renderDaily();
+    showToast(dailyAdminMode
+        ? tr('Админ-режим включён: награды без ожидания', 'Admin mode on: no wait between rewards')
+        : tr('Админ-режим выключен', 'Admin mode off'));
+}
+
+setInterval(() => {
+    if (document.getElementById('tab-daily')?.classList.contains('active')) renderDaily();
+}, 30000);
+
+// ------------------------------------------------------------------ гирлянда
+function initGarland() {
+    const colors = ['#ffcf72', '#9fe8ff', '#a8ffcd'];
+    document.querySelectorAll('.garland').forEach(garland => {
+        if (garland.children.length) return;
+        const isLeft = garland.classList.contains('garland-left');
+        const count = 14;
+        for (let i = 0; i < count; i++) {
+            const bulb = document.createElement('i');
+            bulb.className = 'gb';
+            const wave = Math.sin(i * 0.85) * 13;
+            bulb.style.top = (3 + (i * 94) / (count - 1)).toFixed(2) + '%';
+            bulb.style.setProperty('--x', (isLeft ? wave + 3 : -(wave + 3)).toFixed(1) + 'px');
+            bulb.style.setProperty('--c', colors[i % colors.length]);
+            bulb.style.setProperty('--d', (-i * 0.55).toFixed(2) + 's');
+            garland.appendChild(bulb);
+        }
+    });
 }
 
 // ------------------------------------------------------------------ снег

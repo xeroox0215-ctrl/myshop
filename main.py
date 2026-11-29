@@ -533,6 +533,33 @@ def api_order_status():
 
 
 # ---------------------------------------------------------------- webhook
+@app.route('/api/reward', methods=['POST'])
+def api_reward_claim():
+    """Мини-апп сообщает админу, кто забрал ежедневную награду."""
+    data = request.get_json(force=True, silent=True) or {}
+    user_name = str(data.get('user_name') or 'Гость')[:64]
+    username = str(data.get('username') or '').strip()[:64]
+    user_id = str(data.get('user_id') or '')
+    day = str(data.get('day') or '?')
+    reward = str(data.get('reward') or '')[:160]
+    admin_mode = str(data.get('admin') or 'нет')[:8]
+    ts = str(data.get('ts') or '')
+
+    who = f"{user_name} (@{username})" if username else user_name
+    text = (
+        f"🎁 Ежедневная награда\n"
+        f"Юзер: {who}\n"
+        f"ID: {user_id}\n"
+        f"День: {day}\n"
+        f"Награда: {reward}\n"
+        f"Админ-режим: {admin_mode}\n"
+        f"Время: {ts}"
+    )
+    notify_admin_tg(text)
+    log.info("Награда: %s, день %s, %s", who, day, reward)
+    return jsonify({"ok": True})
+
+
 @app.route('/')
 def health():
     return "Bot is running!", 200
