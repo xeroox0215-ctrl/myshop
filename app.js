@@ -372,8 +372,7 @@ document.addEventListener('DOMContentLoaded', () => {
     renderDaily();
     if (LANG === 'en') applyLanguage();
 
-    const savedNews = localStorage.getItem('newsText');
-    if (savedNews) document.getElementById('news-text').innerText = savedNews;
+    renderNews();
 
     if (isAdmin) socket.emit('join_admin');
     restoreServerState().then(() => {
@@ -414,6 +413,11 @@ function toggleFaq(element) {
     const item = element.classList.contains('faq-item') ? element : element.closest('.faq-item');
     if (item) item.classList.toggle('active');
 }
+function exitDaily() {
+    switchTab('home', document.querySelector('.nav-item'));
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
 function openSupportModal() { openModal('support-modal'); }
 function openAboutModal() { openModal('about-modal'); }
 function openRulesModal() { openModal('rules-modal'); }
@@ -883,14 +887,31 @@ async function updateOrderStatus(txCode, status) {
 }
 
 // ------------------------------------------------------------------ новости и промокоды
+const NEWS_EMPTY = 'Новостей пока нет.';
+
+function renderNews() {
+    const el = document.getElementById('news-text');
+    if (!el) return;
+    const saved = localStorage.getItem('newsText');
+    el.innerText = saved ? saved : NEWS_EMPTY;
+}
+
 function createNews() {
     const text = document.getElementById('admin-news-text').value;
     if (!text.trim()) { showToast('Напишите текст'); return; }
-    localStorage.setItem('newsText', text);
-    document.getElementById('news-text').innerText = text;
+    localStorage.setItem('newsText', text.trim());
+    document.getElementById('news-text').innerText = text.trim();
     document.getElementById('admin-news-text').value = '';
     closeModal('admin-modal');
     showToast('Новость опубликована');
+}
+
+function deleteLastNews() {
+    if (!localStorage.getItem('newsText')) { showToast('Новостей нет'); return; }
+    localStorage.setItem('newsText', '');
+    renderNews();
+    closeModal('admin-modal');
+    showToast('Последняя новость удалена');
 }
 
 function createPromoCode() {

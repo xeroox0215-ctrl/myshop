@@ -10,7 +10,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&family=Rubik:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=10">
+    <link rel="stylesheet" href="style.css?v=11">
 </head>
 <body>
 
@@ -62,7 +62,7 @@
 
         <div class="top-capsule-banner animated-border">
             <div class="capsule-track" id="capsule-track">
-                <div class="capsule-slide" onclick="openSupportModal()">Поддержка 24/7 · лёд и снег</div>
+                <div class="capsule-slide" onclick="openSupportModal()">Поддержка 24/7</div>
                 <div class="capsule-slide">tgk xeroox news</div>
             </div>
         </div>
@@ -339,6 +339,10 @@
                 <p class="daily-hint" id="daily-hint">Первый день доступен сразу, каждый следующий — через 24 часа.</p>
                 <button class="daily-admin" id="daily-admin-btn" onclick="toggleDailyAdmin()" style="display: none;">Админ-режим: выкл</button>
             </div>
+            <button class="daily-back" onclick="exitDaily()">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 5 8 12l6.5 7"></path></svg>
+                В главное меню
+            </button>
         </main>
 
         <main class="content-area tab-content" id="tab-profile">
@@ -405,6 +409,7 @@
                 <h3 class="section-label">Создать новость</h3>
                 <textarea id="admin-news-text" class="promo-input textarea" placeholder="Текст новости..."></textarea>
                 <button class="send-btn" onclick="createNews()">Опубликовать</button>
+                <button class="send-btn news-delete-btn" onclick="deleteLastNews()">Удалить последнюю новость</button>
             </section>
 
             <section class="admin-block">
@@ -530,7 +535,7 @@
         <div class="modal-content glass-panel animated-border">
             <h2 class="modal-title">О нас</h2>
             <div class="text-content">
-                <p>Мы — команда <b>Xero Shop</b>, и мы ценим доверие каждого клиента.</p>
+                <p>Мы — команда <b>Xeroox Store Shop</b>, и мы ценим доверие каждого клиента.</p>
                 <p>В нашем магазине вы найдете только <b>качественные товары</b>. Мы <b>никогда не обманываем</b> и всегда выдаем всё быстро и точно в срок.</p>
                 <p>Наша поддержка работает <b>24/7</b>.</p>
             </div>
@@ -568,6 +573,6 @@
 
     <div id="toast" class="toast" role="status"></div>
 
-    <script src="app.js?v=9"></script>
+    <script src="app.js?v=10"></script>
 </body>
 </html>

@@ -1768,6 +1768,35 @@ body {
 }
 .daily-admin.on { color: #0b1b2f; background: linear-gradient(180deg, #d7f6ff, #78d0ff); border-style: solid; }
 
+/* выход из ежедневной награды в главное меню */
+.daily-back {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    width: 100%;
+    margin-top: 12px;
+    padding: 13px 16px;
+    border-radius: 16px;
+    font-family: inherit;
+    font-size: 13.5px;
+    font-weight: 700;
+    color: #d9ecff;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(143, 216, 255, 0.24);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    cursor: pointer;
+    transition: transform 0.2s var(--ease), background 0.2s var(--ease);
+}
+.daily-back:active { transform: scale(0.975); background: rgba(255, 255, 255, 0.12); }
+
+/* удаление новости в админке */
+.news-delete-btn {
+    margin-top: 8px;
+    background: linear-gradient(140deg, rgba(255, 120, 120, 0.9), rgba(226, 74, 74, 0.85));
+    color: #2a0505;
+}
+
 @media (max-width: 360px) {
     .day-value { font-size: 15px; }
     .day-name { min-height: 26px; }
