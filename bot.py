@@ -61,7 +61,8 @@ def answer(message):
         "disable_web_page_preview": True,
     })
     ok = bool(result and result.get("ok"))
-    print(f"-> /start чат {chat_id}: {'отправлено' if ok else 'НЕ отправлено'}", flush=True)
+    stamp = time.strftime("%H:%M:%S")
+    print(f"[{stamp}] -> /start чат {chat_id}: {'отправлено' if ok else 'НЕ отправлено'}", flush=True)
 
 
 def main():
@@ -73,7 +74,12 @@ def main():
 
     offset = 0
     while True:
-        data = call("getUpdates", {"offset": offset, "timeout": 25}, timeout=40)
+        # короткий long-poll: ответ приходит быстрее, даже если телефон подтормаживает сеть
+        data = call("getUpdates", {
+            "offset": offset,
+            "timeout": 8,
+            "allowed_updates": ["message", "edited_message", "callback_query"],
+        }, timeout=20)
         if not data or not data.get("ok"):
             # 409 Conflict — апдейты забирает другой экземпляр или снова включён webhook
             info = call("getWebhookInfo")
@@ -85,7 +91,7 @@ def main():
                 "getUpdates занят. Если старый bot.py не запущен — сработает само через 10-20 сек.",
                 flush=True,
             )
-            time.sleep(5)
+            time.sleep(2)
             continue
 
         for update in data.get("result", []):
