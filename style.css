@@ -1849,15 +1849,34 @@ body {
 
 .buy-cur {
     width: 100%;
-    justify-content: space-between;
+    text-align: center;
     font-size: 15px;
+    letter-spacing: .2px;
+    text-shadow: 0 1px 0 rgba(255, 255, 255, .35);
 }
 
 .buy-cur b { font-weight: 800; }
 
-.buy-cur-uah { background: linear-gradient(120deg, rgba(143,216,255,.22), rgba(90,169,230,.12)); border-color: rgba(143,216,255,.4); }
-.buy-cur-rub { background: linear-gradient(120deg, rgba(255,200,97,.2), rgba(255,200,97,.08)); border-color: rgba(255,200,97,.38); }
-.buy-cur-stars { background: linear-gradient(120deg, rgba(255,255,255,.12), rgba(255,255,255,.05)); }
+.buy-cur-uah {
+    color: #04202e;
+    background: linear-gradient(140deg, #a5f3fc 0%, #38bdf8 52%, #0ea5e9 100%);
+    box-shadow: 0 10px 24px rgba(56, 189, 248, .38), inset 0 1px 0 rgba(255, 255, 255, .65);
+}
+.buy-cur-rub {
+    color: #2a1703;
+    background: linear-gradient(140deg, #ffe9a8 0%, #ffc247 52%, #f59e0b 100%);
+    box-shadow: 0 10px 24px rgba(245, 158, 11, .38), inset 0 1px 0 rgba(255, 255, 255, .65);
+}
+.buy-cur-stars {
+    color: #fff;
+    text-shadow: 0 1px 2px rgba(49, 0, 88, .45);
+    background: linear-gradient(140deg, #c084fc 0%, #a855f7 52%, #7c3aed 100%);
+    box-shadow: 0 10px 24px rgba(124, 58, 237, .42), inset 0 1px 0 rgba(255, 255, 255, .35);
+}
+
+.buy-cur-uah:active { filter: brightness(.94); }
+.buy-cur-rub:active { filter: brightness(.94); }
+.buy-cur-stars:active { filter: brightness(.94); }
 
 .buy-hint {
     font-size: 13px;
