@@ -934,7 +934,7 @@ function applyDiscountToPrices() {
         }
         const newPrice = Math.floor(basePrice - (basePrice * (userDiscount / 100)));
         priceVal.innerHTML = `<span class="price-old">${basePrice}${starIcon()}</span> ${newPrice}${starIcon()}` +
-            (item.classList.contains('ads-price-item')
+            (item.closest('#tab-ads')
                 ? `<br><span class="price-discount">Скидка ${userDiscount}%</span>`
                 : '');
     });

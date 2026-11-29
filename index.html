@@ -10,7 +10,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&family=Rubik:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=6">
+    <link rel="stylesheet" href="style.css?v=7">
 </head>
 <body>
 
@@ -27,6 +27,8 @@
         <div class="live-glow live-glow-1"></div>
         <div class="live-glow live-glow-2"></div>
         <div class="live-glow live-glow-3"></div>
+        <div class="garland garland-left" aria-hidden="true"><i class="garland-string"></i><i class="garland-lights l1"></i><i class="garland-lights l2"></i><i class="garland-lights l3"></i></div>
+        <div class="garland garland-right" aria-hidden="true"><i class="garland-string"></i><i class="garland-lights l1"></i><i class="garland-lights l2"></i><i class="garland-lights l3"></i></div>
         <div class="snow-hills"></div>
     </div>
     <canvas id="snow-canvas" aria-hidden="true"></canvas>
@@ -66,11 +68,24 @@
         <main class="content-area tab-content active" id="tab-home">
             <div class="carousel-container glass-panel" id="carousel">
                 <div class="carousel-track" id="carousel-track">
-                    <div class="carousel-slide" onclick="window.open('https://t.me/xerooxbustkfg', '_blank')">
+                    <div class="carousel-slide slide-social">
                         <div class="slide-overlay"></div>
-                        <div class="slide-content">
-                            <div class="capsule"><span>Официальный Telegram канал</span></div>
-                            <p class="sub-text">Жми, чтобы перейти</p>
+                        <div class="slide-content social-wrap">
+                            <span class="social-heading">Наши Соц Сети</span>
+                            <div class="social-links">
+                                <a class="social-link is-tg" href="https://t.me/xerooxbustkfg" target="_blank" rel="noopener">
+                                    <span class="social-ico">
+                                        <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M11.944 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0a12 12 0 0 0-.056 0zm4.962 7.224c.1-.002.321.023.465.14a.506.506 0 0 1 .171.325c.016.093.036.306.02.472-.18 1.898-.962 6.502-1.36 8.627-.168.9-.499 1.201-.82 1.23-.696.065-1.225-.46-1.9-.902-1.056-.693-1.653-1.124-2.678-1.8-1.185-.78-.417-1.21.258-1.91.177-.184 3.247-2.977 3.307-3.23.007-.032.014-.15-.056-.212s-.174-.041-.249-.024c-.106.024-1.793 1.14-5.061 3.345-.48.33-.913.49-1.302.48-.428-.008-1.252-.241-1.865-.44-.752-.245-1.349-.374-1.297-.789.027-.216.325-.437.893-.663 3.498-1.524 5.83-2.529 6.998-3.014 3.332-1.386 4.025-1.627 4.476-1.635z"/></svg>
+                                    </span>
+                                    <span class="social-text"><b>Telegram</b><i>xerooxbustkfg</i></span>
+                                </a>
+                                <a class="social-link is-yt" href="https://www.youtube.com/@xeroox9" target="_blank" rel="noopener">
+                                    <span class="social-ico">
+                                        <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/></svg>
+                                    </span>
+                                    <span class="social-text"><b>YouTube</b><i>@xeroox9</i></span>
+                                </a>
+                            </div>
                         </div>
                     </div>
                     <div class="carousel-slide">
@@ -142,17 +157,63 @@
 
         <main class="content-area tab-content" id="tab-ads">
             <h2 class="tab-title">Реклама</h2>
-            <div class="glass-panel panel-pad">
-                <div class="faq-item" onclick="toggleFaq(this)">
-                    <button class="faq-question"><span>Услуги рекламы</span><span class="faq-icon"></span></button>
-                    <div class="faq-answer">
-                        <div class="ads-price-item" data-base="50">24 часа ТГК — <b class="price-val">50<i class="ico-star"></i></b> <button class="buy-small-btn" onclick="openBuyMenu('Реклама 24ч', 50)">Купить</button></div>
-                        <div class="ads-price-item" data-base="90">48 часов ТГК — <b class="price-val">90<i class="ico-star"></i></b> <button class="buy-small-btn" onclick="openBuyMenu('Реклама 48ч', 90)">Купить</button></div>
-                        <div class="ads-price-item" data-base="130">72 часа ТГК — <b class="price-val">130<i class="ico-star"></i></b> <button class="buy-small-btn" onclick="openBuyMenu('Реклама 72ч', 130)">Купить</button></div>
-                        <div class="ads-price-item" data-base="150">7 дней ТГК — <b class="price-val">150<i class="ico-star"></i></b> <button class="buy-small-btn" onclick="openBuyMenu('Реклама 7д', 150)">Купить</button></div>
+            <section class="glass-panel panel-pad shop-section">
+                <h3 class="section-label">Реклама в ТГК</h3>
+                <div class="shop-list">
+                    <div class="shop-row" onclick="openBuyMenu('Реклама 24ч', 50)">
+                        <div class="shop-ico is-ads">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10v4a1 1 0 0 0 1 1h2l4 4V5L7 9H5a1 1 0 0 0-1 1z"></path><path d="M15.5 9.2a4 4 0 0 1 0 5.6"></path><path d="M18.5 6.4a8 8 0 0 1 0 11.2"></path></svg>
+                        </div>
+                        <div class="shop-row-main">
+                            <div class="shop-row-head">
+                                <span class="shop-row-title">24 часа</span>
+                                <span class="shop-tag is-ads">ТГК</span>
+                            </div>
+                            <p class="shop-price" data-base="50"><b class="price-val">50<i class="ico-star"></i></b><span class="shop-alt">пост в канале</span></p>
+                        </div>
+                        <button class="buy-small-btn" onclick="event.stopPropagation(); openBuyMenu('Реклама 24ч', 50)">Купить</button>
+                    </div>
+                    <div class="shop-row" onclick="openBuyMenu('Реклама 48ч', 90)">
+                        <div class="shop-ico is-ads">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10v4a1 1 0 0 0 1 1h2l4 4V5L7 9H5a1 1 0 0 0-1 1z"></path><path d="M15.5 9.2a4 4 0 0 1 0 5.6"></path><path d="M18.5 6.4a8 8 0 0 1 0 11.2"></path></svg>
+                        </div>
+                        <div class="shop-row-main">
+                            <div class="shop-row-head">
+                                <span class="shop-row-title">48 часов</span>
+                                <span class="shop-tag is-ads">ТГК</span>
+                            </div>
+                            <p class="shop-price" data-base="90"><b class="price-val">90<i class="ico-star"></i></b><span class="shop-alt">пост в канале</span></p>
+                        </div>
+                        <button class="buy-small-btn" onclick="event.stopPropagation(); openBuyMenu('Реклама 48ч', 90)">Купить</button>
+                    </div>
+                    <div class="shop-row" onclick="openBuyMenu('Реклама 72ч', 130)">
+                        <div class="shop-ico is-ads">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10v4a1 1 0 0 0 1 1h2l4 4V5L7 9H5a1 1 0 0 0-1 1z"></path><path d="M15.5 9.2a4 4 0 0 1 0 5.6"></path><path d="M18.5 6.4a8 8 0 0 1 0 11.2"></path></svg>
+                        </div>
+                        <div class="shop-row-main">
+                            <div class="shop-row-head">
+                                <span class="shop-row-title">72 часа</span>
+                                <span class="shop-tag is-ads">ТГК</span>
+                            </div>
+                            <p class="shop-price" data-base="130"><b class="price-val">130<i class="ico-star"></i></b><span class="shop-alt">пост в канале</span></p>
+                        </div>
+                        <button class="buy-small-btn" onclick="event.stopPropagation(); openBuyMenu('Реклама 72ч', 130)">Купить</button>
+                    </div>
+                    <div class="shop-row" onclick="openBuyMenu('Реклама 7д', 150)">
+                        <div class="shop-ico is-ads">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10v4a1 1 0 0 0 1 1h2l4 4V5L7 9H5a1 1 0 0 0-1 1z"></path><path d="M15.5 9.2a4 4 0 0 1 0 5.6"></path><path d="M18.5 6.4a8 8 0 0 1 0 11.2"></path></svg>
+                        </div>
+                        <div class="shop-row-main">
+                            <div class="shop-row-head">
+                                <span class="shop-row-title">7 дней</span>
+                                <span class="shop-tag is-ads">ТГК</span>
+                            </div>
+                            <p class="shop-price" data-base="150"><b class="price-val">150<i class="ico-star"></i></b><span class="shop-alt">закреп в канале</span></p>
+                        </div>
+                        <button class="buy-small-btn" onclick="event.stopPropagation(); openBuyMenu('Реклама 7д', 150)">Купить</button>
                     </div>
                 </div>
-            </div>
+            </section>
         </main>
 
         <main class="content-area tab-content" id="tab-shop">
