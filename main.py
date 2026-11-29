@@ -1,9 +1,11 @@
 import os
+import io
 import json
 import time
 import uuid
 import logging
 import threading
+import urllib.parse
 import urllib.request
 import urllib.error
 
@@ -19,6 +21,7 @@ log = logging.getLogger("xero")
 TOKEN = os.environ.get("BOT_TOKEN", "9272871777:AAGp-nfdwn-92-WW7Yza0NPK-5ChUiWBUzk")
 WEBAPP_URL = os.environ.get("WEBAPP_URL", "https://xeroox0215-ctrl.github.io/myshop/")
 ADMIN_ID = int(os.environ.get("ADMIN_ID", "1494459013"))
+ADMIN_USERNAME = (os.environ.get("ADMIN_USERNAME") or "xeroox9").lstrip('@')
 API = f"https://api.telegram.org/bot{TOKEN}"
 
 app = Flask(__name__)
@@ -464,6 +467,311 @@ def close_ticket(ticket_id):
     return summary
 
 
+# ---------------------------------------------------------------- чек картинкой
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+FONT_DIR = os.path.join(BASE_DIR, 'assets', 'fonts')
+PUBLIC_API_URL = (os.environ.get('PUBLIC_API_URL') or 'https://myshop-o4pl.onrender.com').rstrip('/')
+
+CURRENCY_META = {
+    'STARS': {'title': 'Звёзды Telegram', 'symbol': '★', 'word': 'звёзд'},
+    'RUB': {'title': 'Рубли', 'symbol': '₽', 'word': '₽'},
+    'UAH': {'title': 'Гривны', 'symbol': 'грн', 'word': 'грн'},
+}
+
+
+def _num(value, default=0):
+    try:
+        return int(round(float(value)))
+    except (TypeError, ValueError):
+        return default
+
+
+def money(value):
+    """1480 -> '1 480'"""
+    return f"{_num(value):,}".replace(',', ' ')
+
+
+def currency_meta(code):
+    return CURRENCY_META.get(str(code or 'STARS').upper(), CURRENCY_META['STARS'])
+
+
+def _font(size, bold=False):
+    """Шрифт из assets/fonts (там DejaVu — он с кириллицей)."""
+    from PIL import ImageFont
+    name = 'DejaVuSans-Bold.ttf' if bold else 'DejaVuSans.ttf'
+    try:
+        return ImageFont.truetype(os.path.join(FONT_DIR, name), size)
+    except Exception:  # noqa: BLE001
+        return ImageFont.load_default()
+
+
+def _wrap(draw, text, font, max_width):
+    lines, line = [], ''
+    for word in str(text or '').split():
+        probe = f"{line} {word}".strip()
+        if not line or draw.textlength(probe, font=font) <= max_width:
+            line = probe
+        else:
+            lines.append(line)
+            line = word
+    if line:
+        lines.append(line)
+    return lines or ['']
+
+
+def _spaced(draw, text, font, center_x, y, fill, spacing):
+    text = str(text)
+    widths = [draw.textlength(ch, font=font) for ch in text]
+    total = sum(widths) + spacing * max(0, len(text) - 1)
+    x = center_x - total / 2
+    for ch, w in zip(text, widths):
+        draw.text((x, y), ch, font=font, fill=fill, anchor='lm')
+        x += w + spacing
+
+
+def _dashed(draw, x1, x2, y, fill, width=2, dash=12, gap=9):
+    x = x1
+    while x < x2:
+        draw.line([(x, y), (min(x + dash, x2), y)], fill=fill, width=width)
+        x += dash + gap
+
+
+def render_receipt(order):
+    """Рисует чек заказа в PNG. Возвращает bytes или None, если Pillow недоступен."""
+    try:
+        from PIL import Image, ImageDraw
+    except Exception as exc:  # noqa: BLE001
+        log.warning("Pillow недоступен, чек не нарисован: %s", exc)
+        return None
+
+    S = 2
+
+    def px(value):
+        return int(round(value * S))
+
+    W = px(760)
+    HMAX = px(2200)
+
+    white = (234, 244, 255)
+    hint = (147, 167, 196)
+    ice = (143, 216, 255)
+    gold = (255, 200, 97)
+    line_col = (56, 74, 100)
+    panel = (14, 27, 46)
+
+    status = str(order.get('status') or 'Ожидает проверки')
+    status_color = {'Оплачено': (74, 222, 128), 'Отказано': (248, 113, 113)}.get(status, (255, 209, 102))
+    status_text = {'Оплачено': 'ОПЛАЧЕНО', 'Отказано': 'ОТКАЗАНО'}.get(status, 'ОЖИДАЕТ ПРОВЕРКИ')
+
+    cur_code = str(order.get('currency') or 'STARS').upper()
+    cur = currency_meta(cur_code)
+
+    items = order.get('items')
+    if not isinstance(items, list) or not items:
+        items = [{'title': order.get('item') or 'Товар', 'qty': 1, 'price': order.get('price')}]
+
+    price = _num(order.get('price'))
+    base = _num(order.get('basePrice'), price)
+    discount = order.get('discount') or 0
+    promo = str(order.get('promo') or '').strip()
+    buyer = str(order.get('userName') or 'Гость')
+    username = str(order.get('username') or '').strip()
+    if username and not username.startswith('@'):
+        username = '@' + username
+    code = str(order.get('txCode') or 'XRS-0000')
+
+    # фон-градиент
+    column = Image.new('RGB', (1, HMAX))
+    grad = ImageDraw.Draw(column)
+    top, bottom = (17, 34, 60), (4, 8, 18)
+    for y in range(HMAX):
+        t = y / (HMAX - 1)
+        grad.point((0, y), fill=(
+            int(top[0] + (bottom[0] - top[0]) * t),
+            int(top[1] + (bottom[1] - top[1]) * t),
+            int(top[2] + (bottom[2] - top[2]) * t),
+        ))
+    img = column.resize((W, HMAX))
+    draw = ImageDraw.Draw(img)
+
+    f_brand = _font(px(31), bold=True)
+    f_sub = _font(px(13))
+    f_label = _font(px(12))
+    f_meta = _font(px(13))
+    f_meta_val = _font(px(17), bold=True)
+    f_item = _font(px(16), bold=True)
+    f_item_sub = _font(px(12))
+    f_price = _font(px(16), bold=True)
+    f_row = _font(px(14))
+    f_row_val = _font(px(14), bold=True)
+    f_total_label = _font(px(14), bold=True)
+    f_total = _font(px(33), bold=True)
+    f_code = _font(px(23), bold=True)
+    f_note = _font(px(13))
+
+    cx = W // 2
+    pad = px(40)
+    y = px(40)
+
+    # логотип
+    logo = px(76)
+    draw.rounded_rectangle([cx - logo // 2, y, cx + logo // 2, y + logo], radius=px(22), fill=ice)
+    draw.text((cx, y + logo // 2 - px(2)), 'X', font=_font(px(42), bold=True),
+              fill=(9, 22, 40), anchor='mm')
+    y += logo + px(20)
+
+    # бренд
+    part1, part2 = 'Xeroox Store ', 'Shop'
+    w1 = draw.textlength(part1, font=f_brand)
+    w2 = draw.textlength(part2, font=f_brand)
+    start = cx - (w1 + w2) / 2
+    draw.text((start, y), part1, font=f_brand, fill=white, anchor='la')
+    draw.text((start + w1, y), part2, font=f_brand, fill=ice, anchor='la')
+    y += px(44)
+
+    _spaced(draw, 'ЭЛЕКТРОННЫЙ ЧЕК', f_sub, cx, y, hint, px(3))
+    y += px(34)
+
+    # статус
+    pill_font = _font(px(14), bold=True)
+    pill_text_w = draw.textlength(status_text, font=pill_font)
+    pill_w = pill_text_w + px(46)
+    pill_h = px(34)
+    draw.rounded_rectangle([cx - pill_w / 2, y, cx + pill_w / 2, y + pill_h],
+                           radius=pill_h // 2, fill=(18, 40, 30), outline=status_color, width=px(1))
+    draw.ellipse([cx - pill_text_w / 2 - px(14), y + pill_h / 2 - px(4),
+                  cx - pill_text_w / 2 - px(6), y + pill_h / 2 + px(4)], fill=status_color)
+    draw.text((cx + px(6), y + pill_h / 2), status_text, font=pill_font,
+              fill=status_color, anchor='mm')
+    y += pill_h + px(26)
+
+    _dashed(draw, pad, W - pad, y, line_col)
+    y += px(24)
+
+    # мета: две колонки
+    left_x, right_x = pad, W - pad
+    for label, value in (('Заказ', '#' + code), ('Покупатель', buyer)):
+        draw.text((left_x, y), label, font=f_meta, fill=hint, anchor='la')
+        draw.text((left_x, y + px(20)), value, font=f_meta_val, fill=white, anchor='la')
+        y += px(54)
+    y -= px(54)
+    draw.text((right_x, y), 'Дата', font=f_meta, fill=hint, anchor='ra')
+    draw.text((right_x, y + px(20)), str(order.get('date') or time.strftime('%d.%m.%Y %H:%M')),
+              font=f_meta_val, fill=white, anchor='ra')
+    draw.text((right_x, y + px(54)), 'Оплата', font=f_meta, fill=hint, anchor='ra')
+    draw.text((right_x, y + px(74)), cur['title'], font=f_meta_val, fill=white, anchor='ra')
+    y += px(108)
+
+    # состав
+    _spaced(draw, 'СОСТАВ ЗАКАЗА', f_label, cx, y, hint, px(2.4))
+    y += px(30)
+
+    price_col = px(150)
+    text_w = W - pad * 2 - price_col
+    for item in items:
+        title = str(item.get('title') or 'Товар')
+        qty = item.get('qty') or 1
+        lines = _wrap(draw, title, f_item, text_w)
+        draw.text((pad, y), lines[0], font=f_item, fill=white, anchor='la')
+        sub = f"{qty} шт · выдача после оплаты"
+        draw.text((pad, y + px(24)), sub, font=f_item_sub, fill=hint, anchor='la')
+        item_price = item.get('price')
+        if item_price not in (None, ''):
+            draw.text((W - pad, y + px(2)), f"{money(item_price)} {cur['symbol']}",
+                      font=f_price, fill=white, anchor='ra')
+        y += px(24) + px(22)
+        for extra in lines[1:]:
+            draw.text((pad, y), extra, font=f_item, fill=white, anchor='la')
+            y += px(22)
+        y += px(14)
+        _dashed(draw, pad, W - pad, y, (36, 50, 70), width=px(1), dash=px(6), gap=px(6))
+        y += px(16)
+
+    y += px(6)
+    _dashed(draw, pad, W - pad, y, line_col)
+    y += px(22)
+
+    # итоги
+    rows = [('Сумма', f"{money(base if base not in (None, '') else price)} {cur['symbol']}", white)]
+    if discount:
+        label = f"Скидка {promo}" if promo else 'Скидка'
+        rows.append((label, f"−{money(max(0, base - price))} {cur['symbol']}", (74, 222, 128)))
+    rows.append(('Доставка', 'бесплатно', white))
+    for label, value, color in rows:
+        draw.text((pad, y), label, font=f_row, fill=(185, 203, 227), anchor='la')
+        draw.text((W - pad, y), value, font=f_row_val, fill=color, anchor='ra')
+        y += px(30)
+
+    y += px(10)
+    card_h = px(74)
+    draw.rounded_rectangle([pad, y, W - pad, y + card_h], radius=px(18),
+                           fill=(38, 33, 20), outline=(120, 92, 36), width=px(1))
+    _spaced(draw, 'ИТОГО', f_total_label, pad + px(96), y + card_h // 2, gold, px(2))
+    draw.text((W - pad - px(22), y + card_h // 2), f"{money(price)} {cur['symbol']}",
+              font=f_total, fill=gold, anchor='rm')
+    y += card_h + px(24)
+
+    # код заказа + подсказка
+    draw.rounded_rectangle([pad, y, W - pad, y + px(96)], radius=px(18), fill=panel,
+                           outline=(52, 70, 96), width=px(1))
+    draw.text((pad + px(22), y + px(22)), 'КОД ЗАКАЗА', font=f_label, fill=hint, anchor='la')
+    draw.text((pad + px(22), y + px(56)), code, font=f_code, fill=ice, anchor='lm')
+    draw.text((W - pad - px(22), y + px(48)), 'Спасибо за покупку!', font=f_meta_val,
+              fill=white, anchor='ra')
+    y += px(96) + px(18)
+
+    note = (f'Покажи этот чек админу @{ADMIN_USERNAME} — он пришлёт реквизиты и выдаст товар. '
+            'Вопросы — кнопка «Поддержка» в боте.')
+    for row_text in _wrap(draw, note, f_note, W - pad * 2):
+        draw.text((pad, y), row_text, font=f_note, fill=hint, anchor='la')
+        y += px(20)
+
+    y += px(30)
+    height = min(int(y), HMAX)
+    img = img.crop((0, 0, W, height))
+
+    mask = Image.new('L', img.size, 0)
+    ImageDraw.Draw(mask).rounded_rectangle([0, 0, W - 1, height - 1], radius=px(26), fill=255)
+    img.putalpha(mask)
+
+    buffer = io.BytesIO()
+    img.save(buffer, format='PNG')
+    return buffer.getvalue()
+
+
+def receipt_url(order):
+    code = urllib.parse.quote(str(order.get('txCode') or ''), safe='')
+    return f"{PUBLIC_API_URL}/api/orders/{code}/receipt.png"
+
+
+def send_order_receipt(order):
+    """Шлёт чек картинкой в личку покупателю (если он открывал бота)."""
+    user_id = order.get('userId')
+    try:
+        user_id = int(user_id)
+    except (TypeError, ValueError):
+        return
+
+    meta = currency_meta(order.get('currency'))
+    caption = (
+        f"🧾 Чек {order.get('txCode')}\n"
+        f"{order.get('item')}\n"
+        f"К оплате: {money(order.get('price'))} {meta['symbol']} ({meta['title']})\n"
+        "Реквизиты пришлёт админ — жди сообщение."
+    )
+
+    def worker():
+        ok = tg_call('sendPhoto', {
+            'chat_id': user_id,
+            'photo': receipt_url(order),
+            'caption': caption,
+        }, timeout=20)
+        if not ok:
+            log.info("Чек %s не ушёл в личку, отдаю документом", order.get('txCode'))
+
+    threading.Thread(target=worker, daemon=True).start()
+
+
 def create_order(data):
     key = order_key(data)
     if not key:
@@ -487,11 +795,16 @@ def create_order(data):
             'promo': data.get('promo') or None,
             'discount': data.get('discount') or 0,
             'basePrice': data.get('basePrice'),
+            'currency': str(data.get('currency') or 'STARS').upper(),
+            'items': data.get('items') if isinstance(data.get('items'), list) else [],
+            'username': data.get('username') or '',
+            'priceLabel': data.get('priceLabel') or '',
         }
         active_orders.append(order)
 
     socketio.emit('receive_order', order, room='admins')
     notify_admin_tg(order_notification(order))
+    send_order_receipt(order)
     return order
 
 
@@ -505,14 +818,22 @@ def order_notification(order):
         promo_line = "Промокод: не активирован"
 
     price = order.get('price')
-    price_line = f"{price}⭐" if price not in (None, '') else '—'
+    meta = currency_meta(order.get('currency'))
+    price_line = f"{money(price)} {meta['symbol']} ({meta['title']})" if price not in (None, '') else '—'
+    username = str(order.get('username') or '').strip()
+    if username and not username.startswith('@'):
+        username = '@' + username
+    who = order.get('userName') or 'Гость'
+    if username:
+        who += f" {username}"
     return (
         "🛒 Новый заказ\n"
-        f"Кто: {order.get('userName') or 'Гость'} (ID {order.get('userId') or '—'})\n"
+        f"Кто: {who} (ID {order.get('userId') or '—'})\n"
         f"Что: {order.get('item') or 'Товар'}\n"
         f"К оплате: {price_line}\n"
         f"Код заказа: {order.get('txCode') or '—'}\n"
-        f"{promo_line}"
+        f"{promo_line}\n"
+        f"Чек: {receipt_url(order)}"
     )
 
 
@@ -735,6 +1056,42 @@ def api_orders():
     return jsonify(active_orders)
 
 
+@app.route('/api/orders/<tx_code>/receipt.png', methods=['GET'])
+def api_order_receipt(tx_code):
+    """Чек заказа картинкой. Если Render перезапустился — собираем из query-параметров."""
+    order = find_order(tx_code)
+    if order is None:
+        args = request.args
+        order = {
+            'txCode': tx_code,
+            'userName': args.get('name') or 'Гость',
+            'username': args.get('username') or '',
+            'item': args.get('item') or 'Товар',
+            'price': args.get('price') or 0,
+            'basePrice': args.get('base') or args.get('price') or 0,
+            'discount': args.get('discount') or 0,
+            'promo': args.get('promo') or None,
+            'currency': args.get('currency') or 'STARS',
+            'status': args.get('status') or 'Ожидает проверки',
+            'date': args.get('date') or time.strftime('%d.%m.%Y %H:%M'),
+            'items': [],
+        }
+        batch = args.get('items')
+        if batch:
+            try:
+                order['items'] = json.loads(batch)
+            except ValueError:
+                order['items'] = []
+
+    png = render_receipt(order)
+    if not png:
+        return jsonify({"ok": False, "error": "receipt_unavailable"}), 503
+
+    response = app.response_class(png, mimetype='image/png')
+    response.headers['Cache-Control'] = 'no-store, max-age=0'
+    return response
+
+
 @app.route('/api/orders', methods=['POST'])
 def api_order_new():
     data = request.get_json(force=True, silent=True) or {}
@@ -772,6 +1129,10 @@ def api_restore():
                 'promo': raw.get('promo') or None,
                 'discount': raw.get('discount') or 0,
                 'basePrice': raw.get('basePrice'),
+                'currency': str(raw.get('currency') or 'STARS').upper(),
+                'items': raw.get('items') if isinstance(raw.get('items'), list) else [],
+                'username': raw.get('username') or '',
+                'priceLabel': raw.get('priceLabel') or '',
             })
             added_orders += 1
 

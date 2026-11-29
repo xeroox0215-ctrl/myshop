@@ -596,15 +596,20 @@ function renderCart() {
 }
 function checkoutCart() {
     if (!cart.length) return;
-    const names = cart.map(it => {
+    const items = cart.map(it => {
         const product = SHOP_PRODUCTS[it.id];
-        if (!product) return '';
-        const qty = it.qty || 1;
-        return qty > 1 ? `${product.title} ×${qty}` : product.title;
+        if (!product) return null;
+        return {
+            title: product.title,
+            qty: it.qty || 1,
+            prices: pricesFor(product.price, product.prices)
+        };
     }).filter(Boolean);
+    if (!items.length) return;
+    const names = items.map(it => it.qty > 1 ? `${it.title} ×${it.qty}` : it.title);
     cartCheckout = true;
     closeModal('cart-modal');
-    openBuyMenu(names.join(' + '), cartTotal());
+    openBuyMenu(names.join(' + '), 0, '', items);
 }
 
 document.addEventListener('DOMContentLoaded', renderCartBar);
@@ -636,21 +641,87 @@ function buyCurrentProduct() {
     const id = document.getElementById('product-buy-btn').getAttribute('data-product');
     const product = SHOP_PRODUCTS[id];
     if (!product) return;
-    openBuyMenu(product.title, product.price);
+    openBuyMenu(product.title, product.price, product.prices, [
+        { title: product.title, qty: 1, prices: pricesFor(product.price, product.prices) }
+    ]);
 }
 
 // ------------------------------------------------------------------ покупка
-function openBuyMenu(name, price) {
+const CURRENCIES = {
+    UAH: { symbol: 'грн', word: 'грн', btn: 'Купить за грн' },
+    RUB: { symbol: '₽', word: 'рубли', btn: 'Купить за рубли' },
+    STARS: { symbol: '⭐', word: 'звёзды', btn: 'Купить за звёзды' }
+};
+let buyCurrency = 'STARS';
+let buyState = { name: '', items: [] };
+let lastOrderData = null;
+
+function money(value) {
+    return String(Math.round(Number(value) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+}
+
+/* цены в трёх валютах: берём из строки товара ('100⭐ · 100₽ · 65 грн') */
+function pricesFor(stars, line) {
+    const base = parseInt(stars) || 0;
+    const text = String(line || '');
+    const rub = text.match(/(\d+)\s*₽/);
+    const uah = text.match(/(\d+)\s*грн/i);
+    return {
+        STARS: base,
+        RUB: rub ? parseInt(rub[1]) : base,
+        UAH: uah ? parseInt(uah[1]) : Math.round(base * 0.65)
+    };
+}
+
+function discountedAmount(amount) {
+    const base = Math.round(Number(amount) || 0);
+    return userDiscount > 0 ? Math.floor(base - base * (userDiscount / 100)) : base;
+}
+
+function buyTotals() {
+    const totals = { STARS: 0, RUB: 0, UAH: 0 };
+    (buyState.items || []).forEach(it => {
+        const qty = it.qty || 1;
+        const prices = it.prices || {};
+        totals.STARS += (prices.STARS || 0) * qty;
+        totals.RUB += (prices.RUB || 0) * qty;
+        totals.UAH += (prices.UAH || 0) * qty;
+    });
+    return totals;
+}
+
+/* openBuyMenu('Реклама 24ч', 50) или openBuyMenu(название, 0, '', items) */
+function openBuyMenu(name, price, pricesLine, items) {
+    const unit = pricesFor(price, pricesLine);
+    const list = (items && items.length) ? items : [{ title: name, qty: 1, prices: unit }];
+    buyState = {
+        name: name,
+        items: list.map(it => ({
+            title: it.title || name,
+            qty: it.qty || 1,
+            prices: it.prices || unit
+        }))
+    };
+    buyCurrency = 'STARS';
     currentProduct = { name, price };
     document.getElementById('buy-title').innerText = name;
 
-    const base = parseInt(price) || 0;
-    const final = userDiscount > 0 ? Math.floor(base - base * (userDiscount / 100)) : base;
+    const totals = buyTotals();
+    ['UAH', 'RUB', 'STARS'].forEach(cur => {
+        const btn = document.getElementById('buy-cur-' + cur.toLowerCase());
+        if (!btn) return;
+        const amount = discountedAmount(totals[cur]);
+        btn.setAttribute('data-amount', amount);
+        btn.innerHTML = `${CURRENCIES[cur].btn} — ${money(amount)} <b>${CURRENCIES[cur].symbol}</b>`;
+    });
+
     const priceEl = document.getElementById('buy-price');
     if (priceEl) {
-        priceEl.innerHTML = `К оплате: <b>${final}${starIcon()}</b>` +
-            (userDiscount > 0 ? ` <span class="price-old">${base}${starIcon()}</span>` : '');
+        priceEl.innerHTML = userDiscount > 0
+            ? `Скидка ${userDiscount}% уже учтена в цене`
+            : 'Цена фиксируется в момент создания заказа';
     }
+
     const promoEl = document.getElementById('buy-promo');
     if (promoEl) {
         promoEl.innerText = userPromoCode
@@ -659,17 +730,75 @@ function openBuyMenu(name, price) {
     }
     openModal('buy-modal');
 }
+
+function chooseCurrency(currency) {
+    if (!CURRENCIES[currency]) return;
+    buyCurrency = currency;
+    const amount = discountedAmount(buyTotals()[currency]);
+    const meta = CURRENCIES[currency];
+    const textEl = document.getElementById('confirm-text');
+    if (textEl) {
+        textEl.innerHTML = `Товар: <b>${escapeHtml(buyState.name)}</b><br>` +
+            `К оплате: <b>${money(amount)} ${meta.symbol}</b>` +
+            `<span class="confirm-note">После подтверждения создадим заказ и админ пришлёт реквизиты для оплаты в ${meta.word}.</span>`;
+    }
+    haptic('light');
+    closeModal('buy-modal');
+    openModal('confirm-modal');
+}
+
 function showConfirmModal() { closeModal('buy-modal'); openModal('confirm-modal'); }
+
+function makeTxCode() {
+    let taken = [];
+    try { taken = (JSON.parse(localStorage.getItem('myOrders')) || []).map(o => String(o.txCode)); } catch (e) { taken = []; }
+    for (let i = 0; i < 40; i++) {
+        const candidate = 'XRS-' + String(Math.floor(1000 + Math.random() * 9000));
+        if (!taken.includes(candidate)) return candidate;
+    }
+    return 'XRS-' + String(Date.now()).slice(-4);
+}
+
+function receiptUrl(order) {
+    if (!order || !order.txCode) return '';
+    const query = new URLSearchParams({
+        name: order.userName || '',
+        username: order.username || '',
+        item: order.item || '',
+        price: order.price ?? 0,
+        base: order.basePrice ?? order.price ?? 0,
+        discount: order.discount || 0,
+        promo: order.promo || '',
+        currency: order.currency || 'STARS',
+        status: order.status || 'Ожидает проверки',
+        date: order.date || '',
+        items: JSON.stringify(order.items || [])
+    });
+    return `${API_BASE}/api/orders/${encodeURIComponent(order.txCode)}/receipt.png?${query.toString()}`;
+}
+
+function openOrderReceipt() {
+    const url = receiptUrl(lastOrderData);
+    if (!url) { showToast('Чек ещё не готов'); return; }
+    safeTg(() => {
+        if (tg.openLink) tg.openLink(url);
+        else window.open(url, '_blank');
+    });
+}
 
 async function confirmOrder() {
     document.querySelectorAll('.modal-overlay').forEach(modal => modal.classList.remove('active'));
 
-    const basePrice = parseInt(currentProduct.price) || 0;
+    const totals = buyTotals();
+    const basePrice = totals[buyCurrency] || 0;
     const discount = userDiscount;
-    const finalPrice = discount > 0
-        ? Math.floor(basePrice - basePrice * (discount / 100))
-        : basePrice;
+    const finalPrice = discountedAmount(basePrice);
     const promoCode = userPromoCode;
+    const items = (buyState.items || []).map(it => ({
+        title: it.title,
+        qty: it.qty || 1,
+        price: (it.prices || {})[buyCurrency] || 0
+    }));
 
     if (userDiscount > 0) {
         userDiscount = 0;
@@ -689,14 +818,19 @@ async function confirmOrder() {
         saveCart();
     }
 
-    const txCode = 'XR-' + Math.random().toString(36).substring(2, 8).toUpperCase();
+    const txCode = makeTxCode();
     const newOrder = {
         id: Date.now(),
         userName: currentUser.first_name,
+        username: currentUser.username || '',
         userId: currentUser.id,
-        item: currentProduct.name,
+        item: buyState.name,
         price: finalPrice,
         basePrice: basePrice,
+        currency: buyCurrency,
+        currencyWord: CURRENCIES[buyCurrency].word,
+        priceLabel: `${money(finalPrice)} ${CURRENCIES[buyCurrency].symbol}`,
+        items: items,
         promo: promoCode || null,
         discount: promoCode ? discount : 0,
         status: 'Ожидает проверки',
@@ -709,7 +843,7 @@ async function confirmOrder() {
     localStorage.setItem('myOrders', JSON.stringify(localOrders));
     renderProfileOrders();
 
-    showOrderSuccess(txCode);
+    showOrderSuccess(txCode, newOrder);
     haptic('medium');
 
     try {
@@ -722,11 +856,23 @@ async function confirmOrder() {
     }
 }
 
-function showOrderSuccess(code) {
+function showOrderSuccess(code, order) {
     lastOrderCode = code;
+    lastOrderData = order || null;
     document.getElementById('success-code').innerText = code;
     const btn = document.getElementById('copy-code-btn');
     if (btn) btn.innerText = 'Скопировать код';
+
+    const img = document.getElementById('receipt-img');
+    if (img) {
+        if (order) {
+            img.src = receiptUrl(order);
+            img.style.display = 'block';
+        } else {
+            img.removeAttribute('src');
+            img.style.display = 'none';
+        }
+    }
     openModal('success-modal');
 }
 

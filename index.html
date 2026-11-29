@@ -10,7 +10,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&family=Rubik:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=12">
+    <link rel="stylesheet" href="style.css?v=13">
 </head>
 <body>
 
@@ -463,9 +463,13 @@
             <h2 class="modal-title" id="buy-title">Покупка</h2>
             <p class="buy-price" id="buy-price"></p>
             <p class="buy-promo" id="buy-promo"></p>
-            <p class="modal-text">Переведите звёзды на <b>@xeroox9</b>.</p>
+            <div class="buy-currencies" id="buy-currencies">
+                <button class="send-btn buy-cur buy-cur-uah" id="buy-cur-uah" data-cur="UAH" onclick="chooseCurrency('UAH')">Купить за грн</button>
+                <button class="send-btn buy-cur buy-cur-rub" id="buy-cur-rub" data-cur="RUB" onclick="chooseCurrency('RUB')">Купить за рубли</button>
+                <button class="send-btn buy-cur buy-cur-stars" id="buy-cur-stars" data-cur="STARS" onclick="chooseCurrency('STARS')">Купить за звёзды</button>
+            </div>
+            <p class="modal-text buy-hint">Нажми способ оплаты — заказ создастся сразу, а админ пришлёт реквизиты в личку.</p>
             <p class="modal-warning"><i class="ico-warn"></i> Если у вас есть промокод, но вы не оплатили заказ, промокод сгорит!</p>
-            <button class="send-btn" onclick="showConfirmModal()">Я оплатил</button>
             <button class="close-btn close-btn-muted" onclick="closeModal('buy-modal')">Отмена</button>
         </div>
     </div>
@@ -473,7 +477,7 @@
     <div class="modal-overlay" id="confirm-modal">
         <div class="modal-content glass-panel animated-border">
             <h2 class="modal-title">Подтверждение</h2>
-            <p class="modal-text">Вы уверены? Если у вас есть промокод и вы не оплатили — он сгорит.</p>
+            <p class="modal-text" id="confirm-text">Вы уверены? Если у вас есть промокод и вы не оплатили — он сгорит.</p>
             <button class="send-btn btn-approve" onclick="confirmOrder()">Да, я уверен</button>
             <button class="close-btn close-btn-muted" onclick="closeModal('confirm-modal')">Отмена</button>
         </div>
@@ -492,9 +496,14 @@
 
             <div class="code-card">
                 <span class="code-card-label">Код заказа</span>
-                <span class="code-card-value" id="success-code">XR-000000</span>
+                <span class="code-card-value" id="success-code">XRS-0000</span>
             </div>
 
+            <div class="receipt-preview" id="receipt-preview">
+                <img id="receipt-img" alt="Чек заказа" loading="lazy" onerror="this.style.display='none'">
+            </div>
+
+            <button class="send-btn btn-approve" onclick="openOrderReceipt()">Открыть чек</button>
             <button class="send-btn" id="copy-code-btn" onclick="copyOrderCode()">Скопировать код</button>
             <button class="send-btn btn-contact" onclick="openAdminDM()">Написать @xeroox9</button>
             <button class="close-btn close-btn-muted" onclick="closeModal('success-modal')">Готово</button>
@@ -582,6 +591,6 @@
 
     <div id="toast" class="toast" role="status"></div>
 
-    <script src="app.js?v=11"></script>
+    <script src="app.js?v=12"></script>
 </body>
 </html>

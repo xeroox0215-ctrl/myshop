@@ -1838,3 +1838,51 @@ body {
     .day-name { min-height: 26px; }
     .lang-btn { min-width: 23px; font-size: 9px; }
 }
+
+/* ---------------- покупка: три валюты ---------------- */
+.buy-currencies {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin: 16px 0 12px;
+}
+
+.buy-cur {
+    width: 100%;
+    justify-content: space-between;
+    font-size: 15px;
+}
+
+.buy-cur b { font-weight: 800; }
+
+.buy-cur-uah { background: linear-gradient(120deg, rgba(143,216,255,.22), rgba(90,169,230,.12)); border-color: rgba(143,216,255,.4); }
+.buy-cur-rub { background: linear-gradient(120deg, rgba(255,200,97,.2), rgba(255,200,97,.08)); border-color: rgba(255,200,97,.38); }
+.buy-cur-stars { background: linear-gradient(120deg, rgba(255,255,255,.12), rgba(255,255,255,.05)); }
+
+.buy-hint {
+    font-size: 13px;
+    color: var(--tg-hint);
+    opacity: .9;
+}
+
+.confirm-note {
+    display: block;
+    margin-top: 10px;
+    font-size: 13px;
+    color: var(--tg-hint);
+}
+
+.receipt-preview {
+    margin: 14px 0 6px;
+    border-radius: 20px;
+    overflow: hidden;
+    border: 1px solid var(--glass-border);
+    box-shadow: var(--glass-shadow);
+    background: rgba(255,255,255,.03);
+}
+
+.receipt-preview img {
+    display: none;
+    width: 100%;
+    height: auto;
+}
