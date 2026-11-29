@@ -368,7 +368,6 @@ document.addEventListener('DOMContentLoaded', () => {
     renderProfileOrders();
     applyDiscountToPrices();
     startCarousel();
-    initGarland();
     initSnow();
     renderDaily();
     if (LANG === 'en') applyLanguage();
@@ -1566,26 +1565,6 @@ function toggleDailyAdmin() {
 setInterval(() => {
     if (document.getElementById('tab-daily')?.classList.contains('active')) renderDaily();
 }, 30000);
-
-// ------------------------------------------------------------------ гирлянда
-function initGarland() {
-    const colors = ['#ffcf72', '#9fe8ff', '#a8ffcd'];
-    document.querySelectorAll('.garland').forEach(garland => {
-        if (garland.children.length) return;
-        const isLeft = garland.classList.contains('garland-left');
-        const count = 14;
-        for (let i = 0; i < count; i++) {
-            const bulb = document.createElement('i');
-            bulb.className = 'gb';
-            const wave = Math.sin(i * 0.85) * 13;
-            bulb.style.top = (3 + (i * 94) / (count - 1)).toFixed(2) + '%';
-            bulb.style.setProperty('--x', (isLeft ? wave + 3 : -(wave + 3)).toFixed(1) + 'px');
-            bulb.style.setProperty('--c', colors[i % colors.length]);
-            bulb.style.setProperty('--d', (-i * 0.55).toFixed(2) + 's');
-            garland.appendChild(bulb);
-        }
-    });
-}
 
 // ------------------------------------------------------------------ снег
 function initSnow() {
