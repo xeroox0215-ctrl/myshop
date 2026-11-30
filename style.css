@@ -1228,6 +1228,46 @@ body {
 .admin-btn-reject { background: linear-gradient(140deg, #ffdede, #fca5a5); color: #3a0a0a; }
 
 /* ---------------- УВЕДОМЛЕНИЯ ---------------- */
+.notify-tabs {
+    display: flex;
+    gap: 8px;
+    padding: 4px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(143, 216, 255, 0.18);
+}
+.notify-tab {
+    flex: 1;
+    padding: 9px 12px;
+    border: none;
+    border-radius: 999px;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--tg-hint);
+    background: transparent;
+    cursor: pointer;
+    transition: background 0.2s var(--ease), color 0.2s var(--ease);
+}
+.notify-tab.active {
+    color: #04202e;
+    background: linear-gradient(140deg, #a5f3fc, #38bdf8 60%, #0ea5e9);
+    box-shadow: 0 6px 16px rgba(56, 189, 248, 0.32);
+}
+.archive-pill {
+    display: inline-block;
+    margin-left: 4px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-size: 9.5px;
+    font-weight: 800;
+    letter-spacing: .3px;
+    text-transform: uppercase;
+    color: #e9dcff;
+    background: rgba(168, 85, 247, 0.35);
+    border: 1px solid rgba(196, 144, 255, 0.5);
+    vertical-align: 1px;
+}
+
 .notify-item {
     padding: 13px 15px;
     border-radius: var(--radius-md);

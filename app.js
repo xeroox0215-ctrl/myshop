@@ -25,6 +25,8 @@ const isAdmin = (currentUser.id === ADMIN_ID);
 
 let orders = [];
 let tickets = {};
+let archivedTickets = {};
+let notifyView = 'active';
 let promoCodes = JSON.parse(localStorage.getItem('promoCodes')) || [];
 if (!Array.isArray(promoCodes)) promoCodes = [];
 // новогодний промокод с баннера: 15% на все товары, 25 активаций
@@ -305,6 +307,14 @@ socket.on('ticket_update', (ticket) => {
     if (String(currentTicketId) !== String(ticket.ticket_id) && (ticket.unread_admin || 0) > 0) {
         setNotifyDot(true);
     }
+});
+
+socket.on('ticket_archived', (ticket) => {
+    if (!isAdmin || !ticket || !ticket.ticket_id) return;
+    archivedTickets[ticket.ticket_id] = { ...ticket, archived: true };
+    delete tickets[ticket.ticket_id];
+    renderNotificationsList();
+    refreshNotifyDot();
 });
 
 socket.on('ticket_deleted', (data) => {
@@ -1179,28 +1189,54 @@ async function createTicket() {
     sendTicketText(ticketId, payload);
 }
 
+function updateNotifyTabs() {
+    const tabs = document.getElementById('notify-tabs');
+    if (!tabs) return;
+    tabs.style.display = isAdmin ? 'flex' : 'none';
+    const activeTab = document.getElementById('notify-tab-active');
+    const archiveTab = document.getElementById('notify-tab-archive');
+    if (activeTab) activeTab.classList.toggle('active', notifyView === 'active');
+    if (archiveTab) {
+        archiveTab.classList.toggle('active', notifyView === 'archive');
+        const count = Object.keys(archivedTickets).length;
+        archiveTab.textContent = count ? `Архив (${count})` : 'Архив';
+    }
+}
+
+function switchNotifyView(view) {
+    notifyView = view === 'archive' ? 'archive' : 'active';
+    haptic('light');
+    renderNotificationsList();
+    if (isAdmin) loadAdminTickets();
+}
+
 function renderNotificationsList() {
     if (!isAdmin) return;
     const container = document.getElementById('notifications-list');
     if (!container) return;
-    const list = Object.values(tickets)
+
+    const inArchive = notifyView === 'archive';
+    const list = Object.values(inArchive ? archivedTickets : tickets)
         .filter(t => t && t.ticket_id)
         .sort((a, b) => (b.created || 0) - (a.created || 0));
 
-    container.innerHTML = list.length ? '' : '<p class="empty-hint">Пусто.</p>';
+    container.innerHTML = list.length
+        ? ''
+        : `<p class="empty-hint">${inArchive ? 'Архив пуст.' : 'Пусто.'}</p>`;
     list.forEach(t => {
         const row = document.createElement('div');
         row.className = 'notify-item';
         row.onclick = () => openTicket(t.ticket_id);
         row.innerHTML = `
             <div class="notify-item-top">
-                <span class="notify-item-title">Тикет #${escapeHtml(String(t.ticket_id).slice(-4))}</span>
+                <span class="notify-item-title">Тикет #${escapeHtml(String(t.ticket_id).slice(-4))}${inArchive ? ' <span class="archive-pill">архив</span>' : ''}</span>
                 ${t.unread_admin ? `<span class="unread-pill">${t.unread_admin}</span>` : ''}
             </div>
             <p class="notify-item-meta">От: ${escapeHtml(t.user_name || 'Гость')}</p>
             <p class="notify-item-last">${escapeHtml(t.last_text || '')}</p>`;
         container.appendChild(row);
     });
+    updateNotifyTabs();
     cacheTickets();
 }
 
@@ -1211,11 +1247,14 @@ function openNotificationsModal() {
     setNotifyDot(false);
 
     if (isAdmin) {
+        notifyView = 'active';
         renderNotificationsList();
+        updateNotifyTabs();
         loadAdminTickets();
         startNotifyPolling();
         return;
     }
+    updateNotifyTabs();
 
     const stored = getStoredTickets();
     tickets = stored;
@@ -1240,7 +1279,16 @@ async function loadAdminTickets() {
     try {
         const data = await api('/api/tickets');
         if (!Array.isArray(data)) return;
-        data.forEach(t => { tickets[t.ticket_id] = { ...(tickets[t.ticket_id] || {}), ...t }; });
+        data.forEach(t => {
+            if (!t || !t.ticket_id) return;
+            if (t.archived) {
+                archivedTickets[t.ticket_id] = { ...(archivedTickets[t.ticket_id] || {}), ...t };
+                delete tickets[t.ticket_id];
+            } else {
+                tickets[t.ticket_id] = { ...(tickets[t.ticket_id] || {}), ...t };
+                delete archivedTickets[t.ticket_id];
+            }
+        });
         renderNotificationsList();
         refreshNotifyDot();
     } catch (e) {
@@ -1583,6 +1631,7 @@ async function userCloseTicket() {
 function removeTicketEverywhere(ticketId) {
     const id = String(ticketId);
     delete tickets[id];
+    delete archivedTickets[id];
 
     const stored = getStoredTickets();
     delete stored[id];

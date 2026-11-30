@@ -10,7 +10,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&family=Rubik:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=14">
+    <link rel="stylesheet" href="style.css?v=15">
 </head>
 <body>
 
@@ -426,6 +426,10 @@
     <div class="modal-overlay" id="notify-modal">
         <div class="modal-content glass-panel animated-border">
             <h2 class="modal-title">Уведомления</h2>
+            <div class="notify-tabs" id="notify-tabs" style="display: none;">
+                <button class="notify-tab active" id="notify-tab-active" onclick="switchNotifyView('active')">Тикеты</button>
+                <button class="notify-tab" id="notify-tab-archive" onclick="switchNotifyView('archive')">Архив</button>
+            </div>
             <div id="notifications-list" class="stack"></div>
             <button class="close-btn" onclick="closeModal('notify-modal')">Закрыть</button>
         </div>
@@ -591,6 +595,6 @@
 
     <div id="toast" class="toast" role="status"></div>
 
-    <script src="app.js?v=13"></script>
+    <script src="app.js?v=14"></script>
 </body>
 </html>

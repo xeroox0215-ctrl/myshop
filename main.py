@@ -33,6 +33,8 @@ active_tickets = {}      # ticket_id -> {user_name, user_id, messages, unread_ad
 active_orders = []       # список заказов
 orders_seen = set()      # txCode / id уже принятых заказов (дедуп)
 deleted_tickets = []     # id тикетов, удалённых админом (чтобы кэш их не вернул)
+archived_tickets = {}    # ticket_id -> тикет, ушедший в архив (когда список переполнен)
+MAX_ACTIVE_TICKETS = int(os.environ.get('MAX_ACTIVE_TICKETS', '10'))
 state_lock = threading.Lock()
 
 
@@ -387,6 +389,39 @@ def ticket_summary(ticket_id, ticket):
     }
 
 
+def enforce_ticket_limit():
+    """Больше MAX_ACTIVE_TICKETS активных тикетов не держим — старые уходят в архив."""
+    moved = []
+    with state_lock:
+        overflow = len(active_tickets) - MAX_ACTIVE_TICKETS
+        if overflow <= 0:
+            return moved
+        def last_activity(ticket):
+            messages = (ticket or {}).get('messages') or []
+            return (messages[-1].get('ts') if messages else 0) or (ticket or {}).get('created') or 0
+
+        # сначала архив закрытые, потом те, где давно не было сообщений
+        ordered = sorted(
+            active_tickets.items(),
+            key=lambda kv: (0 if (kv[1] or {}).get('closed') else 1, last_activity(kv[1])),
+        )
+        for ticket_id, ticket in ordered[:overflow]:
+            active_tickets.pop(ticket_id, None)
+            ticket['archived'] = True
+            archived_tickets[ticket_id] = ticket
+            moved.append(ticket_summary(ticket_id, ticket))
+            if len(archived_tickets) > 300:
+                oldest = min(archived_tickets.items(), key=lambda kv: (kv[1] or {}).get('created') or 0)
+                archived_tickets.pop(oldest[0], None)
+
+    if moved:
+        for summary in moved:
+            summary['archived'] = True
+            socketio.emit('ticket_archived', summary, room='admins')
+        log.info("в архив перенесено тикетов: %s", len(moved))
+    return moved
+
+
 # ---------------------------------------------------------------- тикеты: логика
 def add_ticket_message(ticket_id, text, author, user_id=None, user_name=None, msg_id=None, notify=True):
     ticket_id = str(ticket_id or "").strip()
@@ -404,6 +439,11 @@ def add_ticket_message(ticket_id, text, author, user_id=None, user_name=None, ms
     # и после перезапуска/восстановления совпадал со старым — сообщения «пропадали»
     msg_key = str(msg_id or '').strip() or f"{ticket_id}-{int(time.time() * 1000)}-{uuid.uuid4().hex[:6]}"
     with state_lock:
+        # новое сообщение возвращает тикет из архива в активные
+        revived = archived_tickets.pop(ticket_id, None)
+        if revived is not None and ticket_id not in active_tickets:
+            revived['archived'] = False
+            active_tickets[ticket_id] = revived
         is_new = ticket_id not in active_tickets
         if is_new:
             active_tickets[ticket_id] = {
@@ -456,6 +496,7 @@ def add_ticket_message(ticket_id, text, author, user_id=None, user_name=None, ms
         if summary.get("user_id"):
             socketio.emit('ticket_update_user', summary, room=f"user_{summary['user_id']}")
 
+    enforce_ticket_limit()
     return msg_obj
 
 
@@ -465,7 +506,7 @@ def delete_ticket(ticket_id):
     if not ticket_id:
         return None
     with state_lock:
-        ticket = active_tickets.pop(ticket_id, None)
+        ticket = active_tickets.pop(ticket_id, None) or archived_tickets.pop(ticket_id, None)
         summary = ticket_summary(ticket_id, ticket) if ticket else None
         user_id = (ticket or {}).get('user_id')
         if ticket_id not in deleted_tickets:
@@ -892,7 +933,7 @@ def on_join(data):
 
     join_room(ticket_id)
 
-    ticket = active_tickets.get(ticket_id)
+    ticket = active_tickets.get(ticket_id) or archived_tickets.get(ticket_id)
     if ticket is None:
         return
 
@@ -979,12 +1020,19 @@ def get_orders():
 
 @app.route('/api/tickets', methods=['GET'])
 def api_tickets():
-    return jsonify([ticket_summary(tid, t) for tid, t in active_tickets.items()])
+    """Активные тикеты + архивные (с флагом archived) — одним запросом."""
+    active = [ticket_summary(tid, t) for tid, t in active_tickets.items()]
+    archived = []
+    for tid, t in archived_tickets.items():
+        summary = ticket_summary(tid, t)
+        summary['archived'] = True
+        archived.append(summary)
+    return jsonify(active + archived)
 
 
 @app.route('/api/tickets/<ticket_id>', methods=['GET'])
 def api_ticket_history(ticket_id):
-    ticket = active_tickets.get(str(ticket_id))
+    ticket = active_tickets.get(str(ticket_id)) or archived_tickets.get(str(ticket_id))
     if not ticket:
         return jsonify({"messages": [], "found": False})
     return jsonify({"messages": ticket['messages'], "found": True,
@@ -1178,7 +1226,7 @@ def api_restore():
                 if not isinstance(stored, dict):
                     continue
                 ticket_id = str(ticket_id).strip()
-                if not ticket_id or ticket_id in deleted_tickets:
+                if not ticket_id or ticket_id in deleted_tickets or ticket_id in archived_tickets:
                     continue
 
                 ticket = active_tickets.get(ticket_id)
