@@ -32,6 +32,7 @@ socketio = SocketIO(app, cors_allowed_origins="*", async_mode="threading")
 active_tickets = {}      # ticket_id -> {user_name, user_id, messages, unread_admin, created}
 active_orders = []       # список заказов
 orders_seen = set()      # txCode / id уже принятых заказов (дедуп)
+deleted_tickets = []     # id тикетов, удалённых админом (чтобы кэш их не вернул)
 state_lock = threading.Lock()
 
 
@@ -392,6 +393,9 @@ def add_ticket_message(ticket_id, text, author, user_id=None, user_name=None, ms
     text = str(text or "").strip()
     if not ticket_id or not text:
         return None
+    # удалённый админом тикет не должен воскресать от нового сообщения
+    if ticket_id in deleted_tickets:
+        return None
 
     author = str(author or "").strip()
     if author not in ('Админ', 'Пользователь', 'ИИ'):
@@ -453,6 +457,28 @@ def add_ticket_message(ticket_id, text, author, user_id=None, user_name=None, ms
             socketio.emit('ticket_update_user', summary, room=f"user_{summary['user_id']}")
 
     return msg_obj
+
+
+def delete_ticket(ticket_id):
+    """Удаляет тикет по-настоящему: с сервера и у всех, у кого он открыт."""
+    ticket_id = str(ticket_id or "").strip()
+    if not ticket_id:
+        return None
+    with state_lock:
+        ticket = active_tickets.pop(ticket_id, None)
+        summary = ticket_summary(ticket_id, ticket) if ticket else None
+        user_id = (ticket or {}).get('user_id')
+        if ticket_id not in deleted_tickets:
+            deleted_tickets.append(ticket_id)
+            if len(deleted_tickets) > 2000:
+                del deleted_tickets[:500]
+
+    payload = {'ticket_id': ticket_id, 'deleted': True}
+    socketio.emit('ticket_deleted', payload, room=ticket_id)
+    socketio.emit('ticket_deleted', payload, room='admins')
+    if user_id:
+        socketio.emit('ticket_deleted', payload, room=f"user_{user_id}")
+    return summary
 
 
 def close_ticket(ticket_id):
@@ -888,14 +914,17 @@ def on_join_user(data):
 
 @socketio.on('send_ticket_msg')
 def handle_ticket_msg(data):
+    """Мгновенная отправка через сокет + подтверждение клиенту (ack)."""
     data = data or {}
-    add_ticket_message(
+    msg = add_ticket_message(
         data.get('ticket_id'),
         data.get('text'),
         data.get('from'),
         data.get('user_id'),
         data.get('user_name'),
+        data.get('msg_id'),
     )
+    return {'ok': msg is not None, 'message': msg}
 
 
 @socketio.on('close_ticket')
@@ -1051,6 +1080,13 @@ def api_ticket_close(ticket_id):
     return jsonify({"ok": bool(summary), "summary": summary})
 
 
+@app.route('/api/tickets/<ticket_id>/delete', methods=['POST'])
+def api_ticket_delete(ticket_id):
+    """Удаление тикета админом — без возможности восстановить из кэша."""
+    summary = delete_ticket(ticket_id)
+    return jsonify({"ok": True, "deleted": True, "summary": summary})
+
+
 @app.route('/api/orders', methods=['GET'])
 def api_orders():
     return jsonify(active_orders)
@@ -1142,7 +1178,7 @@ def api_restore():
                 if not isinstance(stored, dict):
                     continue
                 ticket_id = str(ticket_id).strip()
-                if not ticket_id:
+                if not ticket_id or ticket_id in deleted_tickets:
                     continue
 
                 ticket = active_tickets.get(ticket_id)

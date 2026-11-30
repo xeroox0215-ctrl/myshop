@@ -307,6 +307,19 @@ socket.on('ticket_update', (ticket) => {
     }
 });
 
+socket.on('ticket_deleted', (data) => {
+    const id = String((data && (data.ticket_id || data.id)) || '');
+    if (!id) return;
+    const wasOpen = String(currentTicketId) === id;
+    removeTicketEverywhere(id);
+    if (wasOpen) {
+        stopTicketPolling();
+        currentTicketId = null;
+        closeModal('ticket-modal');
+        showToast('Тикет удалён');
+    }
+});
+
 socket.on('all_tickets', (data) => {
     if (!isAdmin || !Array.isArray(data)) return;
     data.forEach(t => { tickets[t.ticket_id] = { ...(tickets[t.ticket_id] || {}), ...t }; });
@@ -374,7 +387,7 @@ document.addEventListener('DOMContentLoaded', () => {
     startCarousel();
     initSnow();
     renderDaily();
-    if (LANG === 'en') applyLanguage();
+    if (LANG !== 'ru') applyLanguage();
 
     renderNews();
 
@@ -1240,7 +1253,7 @@ async function loadAdminTickets() {
 
 function startNotifyPolling() {
     stopNotifyPolling();
-    notifyPollTimer = setInterval(loadAdminTickets, 2500);
+    notifyPollTimer = setInterval(loadAdminTickets, 1500);
 }
 function stopNotifyPolling() {
     clearInterval(notifyPollTimer);
@@ -1297,7 +1310,7 @@ async function loadTicketHistory() {
 
 function startTicketPolling() {
     stopTicketPolling();
-    ticketPollTimer = setInterval(loadTicketHistory, 1500);
+    ticketPollTimer = setInterval(loadTicketHistory, 900);
 }
 function stopTicketPolling() {
     clearInterval(ticketPollTimer);
@@ -1394,6 +1407,25 @@ async function sendTicketText(ticketId, payload) {
     const localId = 'local-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7);
     pendingMsgs.push({ localId, ticketId: String(ticketId), text: payload.text, from: payload.from });
     if (String(currentTicketId) === String(ticketId)) renderTicketView();
+
+    // сначала пробуем сокет — доставка мгновенная, без ожидания HTTP-ответа Render
+    if (socket.connected) {
+        const ok = await new Promise((resolve) => {
+            let done = false;
+            const timer = setTimeout(() => { if (!done) { done = true; resolve(false); } }, 3500);
+            socket.emit('send_ticket_msg', { ticket_id: String(ticketId), ...payload, msg_id: localId }, (res) => {
+                if (done) return;
+                done = true;
+                clearTimeout(timer);
+                resolve(!!(res && res.ok));
+            });
+        });
+        if (ok) {
+            dropPending(localId);
+            if (String(currentTicketId) === String(ticketId)) loadTicketHistory();
+            return;
+        }
+    }
 
     try {
         const res = await api(`/api/tickets/${ticketId}/messages`, {
@@ -1547,12 +1579,45 @@ async function userCloseTicket() {
     closeModal('ticket-modal');
 }
 
-function adminDeleteTicket() {
-    socket.emit('close_ticket', { ticket_id: currentTicketId });
-    api(`/api/tickets/${currentTicketId}/close`, { method: 'POST' }).catch(() => {});
-    if (tickets[currentTicketId]) delete tickets[currentTicketId];
+/* убирает тикет со всех локальных кэшей, чтобы он не вернулся после перезагрузки */
+function removeTicketEverywhere(ticketId) {
+    const id = String(ticketId);
+    delete tickets[id];
+
+    const stored = getStoredTickets();
+    delete stored[id];
+    saveStoredTickets(stored);
+
+    ['adminTicketsCache', 'ticketMsgCache'].forEach(key => {
+        const cache = readJSON(key, {});
+        if (cache && cache[id]) {
+            delete cache[id];
+            writeJSON(key, cache);
+        }
+    });
+
+    renderedMessageIds = new Set();
     renderNotificationsList();
+    refreshNotifyDot();
+}
+
+async function adminDeleteTicket() {
+    const ticketId = String(currentTicketId || '');
+    if (!ticketId) return;
+    haptic('medium');
+
+    try {
+        await api(`/api/tickets/${ticketId}/delete`, { method: 'POST', timeout: 15000 });
+    } catch (e) {
+        showToast('Не удалось удалить тикет — проверьте интернет');
+        return;
+    }
+
+    stopTicketPolling();
+    currentTicketId = null;
+    removeTicketEverywhere(ticketId);
     closeModal('ticket-modal');
+    showToast('Тикет удалён');
 }
 
 // ------------------------------------------------------------------ язык RU / EN
@@ -1769,8 +1834,8 @@ function swapNodeText(node) {
     const text = raw.trim();
     if (!text) return;
     const hit = pickText(text);
-    if (hit === text) return;
-    node.nodeValue = raw.replace(text, hit);
+    // при возврате на русский текст нужно вернуть на место, иначе он остаётся переведённым
+    node.nodeValue = hit === text ? raw : raw.replace(text, hit);
 }
 
 function applyLanguage() {
