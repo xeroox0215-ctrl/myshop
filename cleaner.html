@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Xeroox Cleaner — чистилка Minecraft</title>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <style>
+        :root {
+            --ice: #7dd3fc;
+            --ice-soft: #bfefff;
+            --hint: #8ca6bf;
+            --bg: #060f1c;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+        body {
+            min-height: 100vh;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            color: #f2fbff;
+            background:
+                radial-gradient(120% 70% at 20% 0%, rgba(56, 189, 248, 0.18), transparent 60%),
+                radial-gradient(100% 60% at 90% 10%, rgba(167, 139, 250, 0.16), transparent 60%),
+                linear-gradient(180deg, #0b2038, var(--bg) 55%, #04090f);
+            background-attachment: fixed;
+            padding: 20px 16px 34px;
+        }
+        .wrap { max-width: 460px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+        h1 { font-size: 26px; font-weight: 800; letter-spacing: .2px; }
+        .sub { font-size: 13px; color: var(--hint); margin-top: -8px; }
+        .card {
+            padding: 16px;
+            border-radius: 26px;
+            background: rgba(14, 30, 51, .95);
+            border: 1px solid rgba(125, 211, 252, .26);
+            box-shadow: 0 16px 40px rgba(2, 8, 18, .55), inset 0 1px 0 rgba(255, 255, 255, .05);
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+        .card-title { font-size: 15px; font-weight: 700; color: var(--ice-soft); }
+        .card p, .card li { font-size: 12.5px; color: var(--hint); line-height: 1.55; }
+        .card ol, .card ul { padding-left: 18px; display: flex; flex-direction: column; gap: 5px; }
+        .card li::marker { color: var(--ice); font-weight: 800; }
+        .btn {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            height: 54px;
+            border: none;
+            border-radius: 999px;
+            font-size: 15px;
+            font-weight: 800;
+            text-decoration: none;
+            cursor: pointer;
+            transition: transform .18s ease, filter .18s ease;
+        }
+        .btn:active { transform: scale(.97); filter: brightness(.94); }
+        .btn-download { background: linear-gradient(140deg, #a5f3fc, #38bdf8 60%, #0ea5e9); color: #04202e; box-shadow: 0 12px 28px rgba(56, 189, 248, .35); }
+        .btn-vpn { background: linear-gradient(140deg, #c4b5fd, #8b5cf6); color: #190a33; box-shadow: 0 10px 24px rgba(139, 92, 246, .3); }
+        .btn-back { background: rgba(255, 255, 255, .08); color: var(--ice-soft); border: 1px solid rgba(125, 211, 252, .22); height: 46px; font-size: 13px; }
+        .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+        .proxy {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            padding: 12px 14px;
+            border-radius: 20px;
+            background: rgba(255, 255, 255, .05);
+            border: 1px solid rgba(125, 211, 252, .18);
+            cursor: pointer;
+            user-select: none;
+        }
+        .proxy-text { display: flex; flex-direction: column; gap: 2px; }
+        .proxy-text b { font-size: 14px; }
+        .proxy-text span { font-size: 11px; color: var(--hint); }
+        .toggle { width: 46px; height: 26px; border-radius: 999px; background: #1b2e45; position: relative; flex: 0 0 auto; transition: background .2s ease; }
+        .toggle::after { content: ''; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #8ca6bf; transition: transform .2s ease, background .2s ease; }
+        .proxy.on .toggle { background: var(--ice); }
+        .proxy.on .toggle::after { transform: translateX(20px); background: #04202e; }
+        .warn { font-size: 11.5px; color: #ffc2c2; }
+        .note { font-size: 10.5px; color: var(--hint); text-align: center; line-height: 1.5; }
+        .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 9.5px; font-weight: 800; letter-spacing: .3px; text-transform: uppercase; color: #e9dcff; background: rgba(168, 85, 247, .28); border: 1px solid rgba(196, 144, 255, .45); }
+    </style>
+</head>
+<body>
+    <div class="wrap">
+        <h1>Xeroox Cleaner</h1>
+        <p class="sub">Чистка Minecraft в один тап</p>
+
+        <a class="btn btn-download" id="download-btn" href="https://github.com/xeroox0215-ctrl/myshop/releases/latest/download/XerooxCleaner.apk">
+            Скачать приложение (APK)
+        </a>
+
+        <div class="card">
+            <div class="card-title">Как это работает</div>
+            <ol>
+                <li>Скачай APK и установи (Android спросит разрешение «из неизвестных источников»).</li>
+                <li>Открой приложение и дай «Доступ ко всем файлам» — без него папки игры не видны.</li>
+                <li>Включи «Прокси» — приложение просканирует Minecraft и покажет, какие клиенты нашло.</li>
+                <li>Отметь нужные и нажми «Удалить все данные» — очистка за пару секунд.</li>
+            </ol>
+        </div>
+
+        <div class="card">
+            <div class="card-title">Прокси</div>
+            <div class="proxy" id="proxy-row">
+                <div class="proxy-text">
+                    <b>Включить прокси</b>
+                    <span>Визуальный переключатель в приложении</span>
+                </div>
+                <div class="toggle"></div>
+            </div>
+            <p>IP меняется только через VPN в настройках телефона — приложение этого не делает.</p>
+            <a class="btn btn-vpn" href="https://t.me/xerooxstor_bot" target="_blank" rel="noopener">Открыть магазин</a>
+        </div>
+
+        <div class="card">
+            <div class="card-title">Что удаляется</div>
+            <ul>
+                <li><code>games/com.mojang</code> — миры старых версий</li>
+                <li><code>Android/data/com.mojang.minecraftpe</code> — данные и кэш</li>
+                <li>папки других клиентов Minecraft</li>
+            </ul>
+            <p class="warn">Миры и настройки удаляются безвозвратно. Закрой Minecraft перед очисткой.</p>
+            <p class="note">Внутренние данные игры без root недоступны — чистится только внешнее хранилище.</p>
+        </div>
+
+        <a class="btn btn-back" href="./">Назад в магазин</a>
+
+        <p class="note">Сборка APK: GitHub Actions → build-apk <span class="badge">apk</span></p>
+    </div>
+
+    <script>
+        (function () {
+            try {
+                if (window.Telegram && Telegram.WebApp) {
+                    Telegram.WebApp.ready();
+                    Telegram.WebApp.expand();
+                }
+            } catch (e) {}
+
+            var row = document.getElementById('proxy-row');
+            if (row) {
+                row.addEventListener('click', function () {
+                    row.classList.toggle('on');
+                });
+            }
+        })();
+    </script>
+</body>
+</html>

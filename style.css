@@ -1227,6 +1227,25 @@ body {
 .admin-btn-approve { background: linear-gradient(140deg, #d6ffe4, #86efac); color: #052616; }
 .admin-btn-reject { background: linear-gradient(140deg, #ffdede, #fca5a5); color: #3a0a0a; }
 
+.cleaner-entry {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: 6px;
+    padding: 13px 16px;
+    border-radius: 20px;
+    text-decoration: none;
+    background: linear-gradient(140deg, rgba(56, 189, 248, 0.16), rgba(139, 92, 246, 0.16));
+    border: 1px solid rgba(125, 211, 252, 0.3);
+    transition: transform 0.2s var(--ease), filter 0.2s var(--ease);
+}
+.cleaner-entry:active { transform: scale(0.98); filter: brightness(0.94); }
+.cleaner-entry-icon { font-size: 20px; }
+.cleaner-entry-text { display: flex; flex-direction: column; gap: 2px; flex: 1; }
+.cleaner-entry-text b { font-size: 13.5px; color: #f4fbff; }
+.cleaner-entry-text small { font-size: 11.5px; color: var(--tg-hint); }
+.cleaner-entry-arrow { font-size: 20px; color: var(--ice); }
+
 /* ---------------- УВЕДОМЛЕНИЯ ---------------- */
 .notify-tabs {
     display: flex;
