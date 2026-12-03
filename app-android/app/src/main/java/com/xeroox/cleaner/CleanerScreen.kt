@@ -1,8 +1,5 @@
 package com.xeroox.cleaner
 
-import android.content.Intent
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -41,7 +38,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -84,16 +80,7 @@ fun CleanerScreen() {
     var chosen by remember { mutableStateOf(setOf<String>()) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
-
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                access = Cleaner.hasAccess(context)
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
+    var uninstalling by remember { mutableStateOf(listOf<String>()) }
 
     fun scan() {
         busy = true
@@ -104,35 +91,63 @@ fun CleanerScreen() {
             chosen = list.map { it.pkg }.toSet()
             busy = false
             message = when {
-                list.isEmpty() -> "Майнкрафт не найден. Android 11+ прячет папки игры от приложений — нажми «Выбрать папку вручную» и укажи папку Minecraft."
+                list.isEmpty() -> "Майнкрафт не найден. Установи игру или запусти её один раз."
                 list.size > 1 -> "Найдено несколько Minecraft — отметь, какой сносить."
+                list.all { it.dirs.isEmpty() } ->
+                    "Minecraft найден. Папки скрыты системой — кнопка ниже снесёт приложение вместе с данными."
                 else -> null
             }
         }
     }
 
-    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        try {
-            context.contentResolver.takePersistableUriPermission(
-                uri,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
-            )
-        } catch (e: Exception) {
+    fun wipeSelected() {
+        if (!Cleaner.hasAccess(context)) {
+            Cleaner.openAccessSettings(context)
+            return
         }
-        busy = true
-        message = "Удаляю..."
-        scope.launch {
-            val count = withContext(Dispatchers.IO) { Cleaner.wipeTree(context, uri) }
-            busy = false
+        val targets = found.filter { chosen.contains(it.pkg) }
+        if (targets.isEmpty()) {
+            message = "Сначала нажми «Обновить» — Minecraft не найден."
+            return
+        }
+        val count = Cleaner.wipeNow(targets)
+        val hidden = targets.filter { it.dirs.isEmpty() }.map { it.pkg }
+        if (hidden.isEmpty()) {
             message = if (count > 0) {
-                "Готово: Minecraft снесён — удалено $count. Запусти игру заново."
+                "Готово: очищено папок — $count. Запусти Minecraft заново."
             } else {
-                "В этой папке нечего удалять."
+                "Нечего удалять."
             }
             found = emptyList()
             chosen = emptySet()
+        } else {
+            uninstalling = hidden
+            message = "Папки скрыты системой. Подтверди удаление Minecraft — это сотрёт и внутренние данные."
+            if (!Cleaner.uninstall(context, hidden.first())) {
+                uninstalling = emptyList()
+                message = "Не удалось открыть удаление. Удали Minecraft в настройках Android."
+            }
         }
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event != Lifecycle.Event.ON_RESUME) return@LifecycleEventObserver
+            access = Cleaner.hasAccess(context)
+            if (uninstalling.isNotEmpty()) {
+                val remaining = uninstalling.filter { Cleaner.isInstalled(context, it) }
+                if (remaining.isEmpty()) {
+                    uninstalling = emptyList()
+                    message = "Готово: Minecraft снесён полностью. Поставь его заново с нуля."
+                    scan()
+                } else {
+                    uninstalling = remaining
+                    Cleaner.uninstall(context, remaining.first())
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     LaunchedEffect(Unit) {
@@ -250,7 +265,7 @@ fun CleanerScreen() {
                             color = IceSoft,
                         )
                         Text(
-                            text = if (busy) "Работаю..." else "Обновить",
+                            text = if (busy) "Ищу..." else "Обновить",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             color = Ice,
@@ -260,7 +275,7 @@ fun CleanerScreen() {
 
                     if (found.isEmpty() && !busy) {
                         Text(
-                            text = "Пусто. Нажми «Обновить» или «Выбрать папку вручную».",
+                            text = "Пусто. Установи Minecraft или нажми «Обновить».",
                             fontSize = 12.sp,
                             color = Hint,
                         )
@@ -312,46 +327,23 @@ fun CleanerScreen() {
 
                     if (found.any { it.dirs.isEmpty() }) {
                         Text(
-                            text = "Часть папок скрыта системой (Android 11+). Для полного сноса используй «Выбрать папку вручную».",
+                            text = "Папки скрыты системой (Android 11+). Кнопка ниже сначала удалит папки, затем предложит удалить само приложение — это и есть полный снос.",
                             fontSize = 11.sp,
                             color = Color(0xFFFFE2A8),
                         )
                     }
 
-                    OutlinedButton(
-                        text = "Выбрать папку вручную",
-                        onClick = { folderPicker.launch(null) },
-                    )
-
-                    Text(
-                        text = "В проводнике открой Android/data/com.mojang.minecraftpe (или games/com.mojang) и нажми «Использовать эту папку».",
-                        fontSize = 10.5.sp,
-                        color = Hint,
-                    )
-
                     ActionButton(
                         text = "Снести Minecraft полностью",
                         gradient = listOf(Color(0xFFFF8A8A), Color(0xFFEF4444)),
                         textColor = Color(0xFF2A0505),
-                    ) {
-                        if (!Cleaner.hasAccess(context)) {
-                            Cleaner.openAccessSettings(context)
-                            return@ActionButton
-                        }
-                        val targets = found.filter { chosen.contains(it.pkg) }
-                        if (targets.isEmpty()) {
-                            message = "Сначала найди Minecraft или выбери папку вручную."
-                            return@ActionButton
-                        }
-                        val count = Cleaner.wipeNow(targets)
-                        message = if (count > 0) {
-                            "Готово: очищено папок — $count. Запусти Minecraft заново."
-                        } else {
-                            "Папки недоступны — выбери папку вручную."
-                        }
-                        found = emptyList()
-                        chosen = emptySet()
-                    }
+                    ) { wipeSelected() }
+
+                    Text(
+                        text = "Сносится всё: миры, настройки, кэш, ресурсы, затем само приложение вместе с внутренними данными.",
+                        fontSize = 10.5.sp,
+                        color = Hint,
+                    )
                 }
             }
 
@@ -368,11 +360,6 @@ fun CleanerScreen() {
                 )
             }
 
-            Text(
-                text = "Сносится всё, что удаётся достать: миры, настройки, кэш, ресурсы. Внутренние данные игры без root удаляются только вместе с приложением.",
-                fontSize = 10.5.sp,
-                color = Hint,
-            )
             Spacer(Modifier.height(10.dp))
         }
     }
@@ -413,28 +400,6 @@ private fun ActionButton(
             fontSize = 15.sp,
             fontWeight = FontWeight.ExtraBold,
             color = textColor,
-        )
-    }
-}
-
-@Composable
-private fun OutlinedButton(text: String, onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(50.dp)
-            .clip(RoundedCornerShape(999.dp))
-            .border(1.5.dp, CardBorder, RoundedCornerShape(999.dp))
-            .background(Color(0x14FFFFFF))
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = text,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Bold,
-            color = IceSoft,
-            textAlign = TextAlign.Center,
         )
     }
 }

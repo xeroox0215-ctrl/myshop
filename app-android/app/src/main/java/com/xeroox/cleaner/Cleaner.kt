@@ -44,6 +44,23 @@ object Cleaner {
         context.startActivity(intent)
     }
 
+    fun isInstalled(context: Context, pkg: String): Boolean = try {
+        context.packageManager.getPackageInfo(pkg, 0)
+        true
+    } catch (e: Exception) {
+        false
+    }
+
+    /** Системный диалог удаления: сносит приложение вместе с его внутренними данными. */
+    fun uninstall(context: Context, pkg: String): Boolean = try {
+        val intent = Intent(Intent.ACTION_DELETE, Uri.parse("package:$pkg"))
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(intent)
+        true
+    } catch (e: Exception) {
+        false
+    }
+
     fun openVpnSettings(context: Context) {
         val intent = try {
             Intent(Settings.ACTION_VPN_SETTINGS)
