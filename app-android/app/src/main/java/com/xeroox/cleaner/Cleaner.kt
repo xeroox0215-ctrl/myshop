@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.Settings
+import androidx.documentfile.provider.DocumentFile
 import java.io.File
 
 /** Один найденный Minecraft (установленный клиент или его папки с данными). */
@@ -19,6 +20,9 @@ data class McInstall(
 
 object Cleaner {
     private const val ROOT = "/storage/emulated/0"
+    private val HINTS = listOf("minecraft", "mojang")
+
+    private fun looksMc(text: String): Boolean = HINTS.any { text.contains(it, ignoreCase = true) }
 
     fun hasAccess(context: Context): Boolean =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -50,7 +54,10 @@ object Cleaner {
         context.startActivity(intent)
     }
 
-    /** Быстрый поиск: только проверка наличия папок, без подсчёта размера. */
+    /**
+     * Быстрый поиск: установленные клиенты (по имени пакета / названию) и все папки
+     * Minecraft/Mojang, которые видно через обычный доступ к файлам.
+     */
     fun findMinecraft(context: Context): List<McInstall> {
         val pm = context.packageManager
         val found = LinkedHashMap<String, McInstall>()
@@ -72,38 +79,53 @@ object Cleaner {
             } catch (e: Exception) {
                 info.packageName
             }
-            val looksMinecraft = info.packageName.contains("minecraft", true) ||
-                label.contains("minecraft", true)
-            if (!looksMinecraft) continue
+            if (!looksMc(info.packageName) && !looksMc(label)) continue
 
             val dirs = ArrayList<File>()
-            File("$ROOT/Android/data/${info.packageName}").takeIf { it.exists() }?.let { dirs += it }
-            File("$ROOT/Android/media/${info.packageName}").takeIf { it.exists() }?.let { dirs += it }
-            File("$ROOT/Android/obb/${info.packageName}").takeIf { it.exists() }?.let { dirs += it }
+            for (base in listOf("Android/data", "Android/media", "Android/obb")) {
+                File("$ROOT/$base/${info.packageName}").takeIf { it.exists() }?.let { dirs += it }
+            }
 
             found[info.packageName] = McInstall(
                 pkg = info.packageName,
                 title = label,
                 version = info.versionName ?: "",
-                dirs = dirs,
+                dirs = dirs.distinctBy { it.absolutePath },
             )
         }
 
-        // общие папки Mojang: старые версии, миры, education
-        val shared = listOf(
-            "games/com.mojang",
-            "Android/data/com.mojang.minecraftpe",
-            "Android/data/com.mojang.minecraftedu",
-        ).map { File("$ROOT/$it") }.filter { it.exists() }
+        // Остатки игры и общие папки Mojang — даже если клиент уже удалён.
+        val known = LinkedHashSet<File>()
+        File("$ROOT/games/com.mojang").takeIf { it.exists() }?.let { known += it }
 
-        if (shared.isNotEmpty()) {
-            val key = "com.mojang.minecraftpe"
-            val base = found[key]
-                ?: McInstall(key, "Minecraft (данные)", "", emptyList())
-            found[key] = base.copy(dirs = (base.dirs + shared).distinct())
+        for (base in listOf("games", "Android/data", "Android/media", "Android/obb")) {
+            val dir = File("$ROOT/$base")
+            val children = try {
+                dir.listFiles()
+            } catch (e: Exception) {
+                null
+            } ?: continue
+            for (child in children) {
+                if (looksMc(child.name) || File(child, "com.mojang").exists()) known += child
+            }
         }
 
-        return found.values.filter { it.dirs.isNotEmpty() }
+        try {
+            File(ROOT).listFiles()?.forEach { if (looksMc(it.name)) known += it }
+        } catch (e: Exception) {
+        }
+
+        if (known.isNotEmpty()) {
+            val key = "com.mojang.minecraftpe"
+            val existing = found[key]
+            val all = ((existing?.dirs ?: emptyList()) + known)
+                .filter { it.exists() }
+                .distinctBy { it.absolutePath }
+            found[key] = existing?.copy(dirs = all)
+                ?: McInstall(key, "Minecraft (данные)", "", all)
+        }
+
+        return found.values.toList()
     }
 
     /**
@@ -141,6 +163,35 @@ object Cleaner {
                 }
                 count++
             }
+        }
+        return count
+    }
+
+    /**
+     * Полный снос через системный проводник (SAF): работает даже там, где
+     * Android 11+ прячет Android/data от обычных приложений.
+     */
+    fun wipeTree(context: Context, treeUri: Uri): Int {
+        val root = try {
+            DocumentFile.fromTreeUri(context, treeUri)
+        } catch (e: Exception) {
+            null
+        } ?: return -1
+        if (!root.exists() || !root.isDirectory) return -1
+
+        var count = 0
+        val children = try {
+            root.listFiles()
+        } catch (e: Exception) {
+            emptyArray<DocumentFile>()
+        }
+        for (child in children) {
+            val ok = try {
+                child.delete()
+            } catch (e: Exception) {
+                false
+            }
+            if (ok) count++
         }
         return count
     }
