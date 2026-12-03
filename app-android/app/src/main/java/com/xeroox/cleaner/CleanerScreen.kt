@@ -101,20 +101,20 @@ fun CleanerScreen() {
     }
 
     fun wipeSelected() {
-        if (!Cleaner.hasAccess(context)) {
-            Cleaner.openAccessSettings(context)
-            return
-        }
         val targets = found.filter { chosen.contains(it.pkg) }
         if (targets.isEmpty()) {
-            message = "Сначала нажми «Обновить» — Minecraft не найден."
+            message = "Нажми «Обновить» — Minecraft не найден."
+            return
+        }
+        if (targets.any { it.dirs.isNotEmpty() } && !Cleaner.hasAccess(context)) {
+            Cleaner.openAccessSettings(context)
             return
         }
         val count = Cleaner.wipeNow(targets)
         val hidden = targets.filter { it.dirs.isEmpty() }.map { it.pkg }
         if (hidden.isEmpty()) {
             message = if (count > 0) {
-                "Готово: очищено папок — $count. Запусти Minecraft заново."
+                "Готово: удалено папок — $count. Запусти Minecraft заново."
             } else {
                 "Нечего удалять."
             }
@@ -122,11 +122,8 @@ fun CleanerScreen() {
             chosen = emptySet()
         } else {
             uninstalling = hidden
-            message = "Папки скрыты системой. Подтверди удаление Minecraft — это сотрёт и внутренние данные."
-            if (!Cleaner.uninstall(context, hidden.first())) {
-                uninstalling = emptyList()
-                message = "Не удалось открыть удаление. Удали Minecraft в настройках Android."
-            }
+            message = "Открываю удаление Minecraft — нажми «Удалить». Это сотрёт и скрытые данные игры."
+            Cleaner.uninstall(context, hidden.first())
         }
     }
 
@@ -135,14 +132,28 @@ fun CleanerScreen() {
             if (event != Lifecycle.Event.ON_RESUME) return@LifecycleEventObserver
             access = Cleaner.hasAccess(context)
             if (uninstalling.isNotEmpty()) {
-                val remaining = uninstalling.filter { Cleaner.isInstalled(context, it) }
-                if (remaining.isEmpty()) {
-                    uninstalling = emptyList()
-                    message = "Готово: Minecraft снесён полностью. Поставь его заново с нуля."
-                    scan()
-                } else {
-                    uninstalling = remaining
-                    Cleaner.uninstall(context, remaining.first())
+                val before = uninstalling
+                val still = before.filter { Cleaner.isInstalled(context, it) }
+                when {
+                    still.isEmpty() -> {
+                        uninstalling = emptyList()
+                        val extra = Cleaner.wipeDirs(Cleaner.leftoverDirs())
+                        found = emptyList()
+                        chosen = emptySet()
+                        message = buildString {
+                            append("Готово: Minecraft снесён полностью")
+                            if (extra > 0) append(", дочистил папок: ").append(extra)
+                            append(". Ставь заново с нуля.")
+                        }
+                    }
+                    still.size < before.size -> {
+                        uninstalling = still
+                        Cleaner.uninstall(context, still.first())
+                    }
+                    else -> {
+                        uninstalling = emptyList()
+                        message = "Удаление не подтверждено. Нажми «Снести Minecraft полностью» и выбери «Удалить»."
+                    }
                 }
             }
         }
@@ -327,7 +338,7 @@ fun CleanerScreen() {
 
                     if (found.any { it.dirs.isEmpty() }) {
                         Text(
-                            text = "Папки скрыты системой (Android 11+). Кнопка ниже сначала удалит папки, затем предложит удалить само приложение — это и есть полный снос.",
+                            text = "Папки игры скрыты Android 11 — без root их видит только сама игра. Кнопка ниже удалит всё видимое и откроет удаление Minecraft: так стираются и скрытые данные.",
                             fontSize = 11.sp,
                             color = Color(0xFFFFE2A8),
                         )
@@ -340,7 +351,7 @@ fun CleanerScreen() {
                     ) { wipeSelected() }
 
                     Text(
-                        text = "Сносится всё: миры, настройки, кэш, ресурсы, затем само приложение вместе с внутренними данными.",
+                        text = "Сносится всё: миры, настройки, кэш и ресурсы, а скрытые данные — удалением приложения Minecraft.",
                         fontSize = 10.5.sp,
                         color = Hint,
                     )

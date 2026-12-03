@@ -58,7 +58,16 @@ object Cleaner {
         context.startActivity(intent)
         true
     } catch (e: Exception) {
-        false
+        openAppSettings(context, pkg)
+    }
+
+    fun openAppSettings(context: Context, pkg: String) {
+        try {
+            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg"))
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+        } catch (e: Exception) {
+        }
     }
 
     fun openVpnSettings(context: Context) {
@@ -111,11 +120,23 @@ object Cleaner {
             )
         }
 
-        // Остатки игры и общие папки Mojang — даже если клиент уже удалён.
+        val known = leftoverDirs()
+        if (known.isNotEmpty()) {
+            val key = "com.mojang.minecraftpe"
+            val existing = found[key]
+            val all = ((existing?.dirs ?: emptyList()) + known).distinctBy { it.absolutePath }
+            found[key] = existing?.copy(dirs = all) ?: McInstall(key, "Minecraft (данные)", "", all)
+        }
+
+        return found.values.toList()
+    }
+
+    /** Остатки игры и общие папки Mojang — даже если клиент уже удалён. */
+    fun leftoverDirs(): List<File> {
         val known = LinkedHashSet<File>()
         File("$ROOT/games/com.mojang").takeIf { it.exists() }?.let { known += it }
 
-        for (base in listOf("games", "Android/data", "Android/media", "Android/obb")) {
+        for (base in listOf("games", "Android/media", "Android/data", "Android/obb")) {
             val dir = File("$ROOT/$base")
             val children = try {
                 dir.listFiles()
@@ -132,62 +153,49 @@ object Cleaner {
         } catch (e: Exception) {
         }
 
-        if (known.isNotEmpty()) {
-            val key = "com.mojang.minecraftpe"
-            val existing = found[key]
-            val all = ((existing?.dirs ?: emptyList()) + known)
-                .filter { it.exists() }
-                .distinctBy { it.absolutePath }
-            found[key] = existing?.copy(dirs = all)
-                ?: McInstall(key, "Minecraft (данные)", "", all)
-        }
-
-        return found.values.toList()
+        return known.filter { it.exists() }
     }
+
+    fun wipeNow(targets: List<McInstall>): Int = wipeDirs(targets.flatMap { it.dirs })
 
     /**
      * Мгновенная очистка: папку переименовываем (это <50 мс) и удаляем в фоне.
      * Если переименовать нельзя (игра запущена) — чистим содержимое в фоне.
      */
-    fun wipeNow(targets: List<McInstall>): Int {
+    fun wipeDirs(dirs: List<File>): Int {
         var count = 0
-        for (target in targets) {
-            for (dir in target.dirs) {
-                if (!dir.exists()) continue
-                val trash = File(dir.parentFile, dir.name + ".xclean_" + System.currentTimeMillis())
-                val renamed = try {
-                    dir.renameTo(trash)
-                } catch (e: Exception) {
-                    false
-                }
-                if (renamed) {
-                    Thread {
+        for (dir in dirs.distinctBy { it.absolutePath }) {
+            if (!dir.exists()) continue
+            val trash = File(dir.parentFile, dir.name + ".xclean_" + System.currentTimeMillis())
+            val renamed = try {
+                dir.renameTo(trash)
+            } catch (e: Exception) {
+                false
+            }
+            if (renamed) {
+                Thread {
+                    try {
+                        trash.deleteRecursively()
+                    } catch (e: Exception) {
+                    }
+                }.start()
+            } else {
+                val children = dir.listFiles() ?: continue
+                Thread {
+                    for (child in children) {
                         try {
-                            trash.deleteRecursively()
+                            child.deleteRecursively()
                         } catch (e: Exception) {
                         }
-                    }.start()
-                } else {
-                    val children = dir.listFiles() ?: continue
-                    Thread {
-                        for (child in children) {
-                            try {
-                                child.deleteRecursively()
-                            } catch (e: Exception) {
-                            }
-                        }
-                    }.start()
-                }
-                count++
+                    }
+                }.start()
             }
+            count++
         }
         return count
     }
 
-    /**
-     * Полный снос через системный проводник (SAF): работает даже там, где
-     * Android 11+ прячет Android/data от обычных приложений.
-     */
+    /** Запасной путь: удаление папки через системный проводник (SAF). */
     fun wipeTree(context: Context, treeUri: Uri): Int {
         val root = try {
             DocumentFile.fromTreeUri(context, treeUri)
