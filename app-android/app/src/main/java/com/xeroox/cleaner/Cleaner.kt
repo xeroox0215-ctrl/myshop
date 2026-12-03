@@ -59,6 +59,7 @@ object Cleaner {
         true
     } catch (e: Exception) {
         openAppSettings(context, pkg)
+        false
     }
 
     fun openAppSettings(context: Context, pkg: String) {
