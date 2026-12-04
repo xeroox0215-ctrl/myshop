@@ -2,6 +2,7 @@ package com.xeroox.vpn
 
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -26,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,6 +45,7 @@ import com.wireguard.android.backend.GoBackend
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import rikka.shizuku.Shizuku
 
 enum class VpnState { Off, Connecting, On, Error }
 
@@ -56,6 +59,9 @@ fun VpnScreen() {
     var error by remember { mutableStateOf<String?>(null) }
     var device by remember { mutableStateOf<String?>(null) }
     var persona by remember { mutableStateOf<String?>(null) }
+    var shizukuReady by remember { mutableStateOf(ShizukuShell.hasPermission()) }
+    var pendingWipe by remember { mutableStateOf(false) }
+    var wipeResult by remember { mutableStateOf<String?>(null) }
 
     fun refreshTrace() {
         scope.launch {
@@ -118,18 +124,9 @@ fun VpnScreen() {
         }
     }
 
-    /** Открывает системную страницу Minecraft — оттуда сброс данных даёт новый клиентский UUID. */
+    /** Запасной вариант: системная страница Minecraft — там данные стираются вручную. */
     fun openMinecraftData() {
-        val candidates = listOf("com.mojang.minecraftpe", "com.mojang.minecraftedu", "com.mojang.minecraft")
-        val pkg = candidates.firstOrNull { name ->
-            try {
-                context.packageManager.getPackageInfo(name, 0)
-                true
-            } catch (e: Exception) {
-                false
-            }
-        }
-        if (pkg == null) {
+        val pkg = ShizukuShell.minecraftPackage(context) ?: run {
             error = "Minecraft на этом телефоне не найден"
             return
         }
@@ -163,6 +160,65 @@ fun VpnScreen() {
                 val ask = GoBackend.VpnService.prepare(context)
                 if (ask != null) permission.launch(ask) else connect()
             }
+        }
+    }
+
+    /** Стирает все данные Minecraft через Shizuku: `pm clear` — игра стартует с нуля, с новым клиентским UUID. */
+    fun wipeMinecraft() {
+        wipeResult = null
+        error = null
+        val pkg = ShizukuShell.minecraftPackage(context)
+        if (pkg == null) {
+            error = "Minecraft на этом телефоне не найден"
+            return
+        }
+        when {
+            ShizukuShell.hasPermission() -> {
+                scope.launch {
+                    val result = withContext(Dispatchers.IO) { ShizukuShell.clearAppData(pkg) }
+                    wipeResult = result
+                }
+            }
+            ShizukuShell.isAvailable() -> {
+                pendingWipe = true
+                ShizukuShell.requestPermission()
+            }
+            else -> {
+                error = "Shizuku не запущен: установи Shizuku, дай ему доступ по ADB и разреши Xeroox VPN."
+            }
+        }
+    }
+
+    DisposableEffect(Unit) {
+        val binderListener = Shizuku.OnBinderReceivedListener {
+            shizukuReady = ShizukuShell.hasPermission()
+        }
+        val permissionListener = Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
+            if (requestCode == ShizukuShell.PERMISSION_CODE) {
+                val granted = grantResult == PackageManager.PERMISSION_GRANTED
+                shizukuReady = granted
+                val wipe = pendingWipe
+                pendingWipe = false
+                if (wipe) {
+                    val pkg = ShizukuShell.minecraftPackage(context)
+                    if (pkg == null) {
+                        error = "Minecraft на этом телефоне не найден"
+                    } else if (granted) {
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) { ShizukuShell.clearAppData(pkg) }
+                            wipeResult = result
+                        }
+                    } else {
+                        error = "Разрешение Shizuku не выдано — данные Minecraft не тронуты."
+                    }
+                }
+            }
+        }
+        Shizuku.addBinderReceivedListenerSticky(binderListener)
+        Shizuku.addRequestPermissionResultListener(permissionListener)
+        onDispose {
+            Shizuku.removeBinderReceivedListener(binderListener)
+            Shizuku.removeRequestPermissionResultListener(permissionListener)
         }
     }
 
@@ -294,13 +350,36 @@ fun VpnScreen() {
                             color = Hint,
                             lineHeight = 16.sp,
                         )
+                        GradientButton(
+                            text = "Стереть данные Minecraft (Shizuku)",
+                            gradient = listOf(Color(0xFFFDE68A), Color(0xFFF59E0B)),
+                            textColor = Color(0xFF2B1A02),
+                            onClick = { wipeMinecraft() },
+                        )
+                        if (wipeResult != null) {
+                            Text(
+                                text = "✅ ${wipeResult!!}",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = OkGreen,
+                            )
+                        }
+                        Text(
+                            text = if (shizukuReady) {
+                                "Shizuku подключён: кнопка стирает ВСЕ данные Minecraft (pm clear) — игра стартует с нуля и получает новый клиентский UUID."
+                            } else {
+                                "Для кнопки нужен Shizuku — отдельное приложение (shizuku.rikka.app): запусти его, дай ему доступ по ADB и разреши Xeroox VPN. Тогда данные Minecraft стираются под ноль."
+                            },
+                            fontSize = 11.sp,
+                            color = Hint,
+                            lineHeight = 16.sp,
+                        )
                         OutlineButton(
-                            text = "Данные Minecraft (новый клиент)",
+                            text = "Открыть настройки Minecraft (вручную)",
                             onClick = { openMinecraftData() },
                         )
                         Text(
-                            text = "Откроет настройки Minecraft: там «Хранилище → Очистить данные» — игра получит новый клиентский UUID. " +
-                                "Сам аккаунт и «железные» ID телефона приложение поменять не может — для полного «другого человека» нужен ещё другой Xbox/Microsoft аккаунт.",
+                            text = "Запасной ручной путь: «Хранилище → Очистить данные». Сам аккаунт и «железные» ID телефона приложение поменять не может — для полного «другого человека» нужен ещё другой Xbox/Microsoft аккаунт.",
                             fontSize = 11.sp,
                             color = Hint,
                             lineHeight = 16.sp,
