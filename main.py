@@ -1620,6 +1620,48 @@ def api_cleaner_activate():
     return jsonify({"ok": True, "plan": plan_code})
 
 
+@app.route('/api/cleaner/inspect', methods=['POST'])
+def api_cleaner_inspect():
+    """Статус ключа без активации: тариф, серийник и использован ли он на сервере."""
+    data = request.get_json(force=True, silent=True) or {}
+    parts = str(data.get('token') or '').strip().split('-')
+    if len(parts) != 5 or parts[0].upper() != 'XRC1' or parts[1].upper() not in ('STD', 'PRM'):
+        return jsonify({"ok": False, "error": "bad_token"}), 400
+
+    plan_code = parts[1].upper()
+    serial = parts[2].upper()
+    exp = parts[3]
+    if cleaner_sign(plan_code, serial, exp) != parts[4].upper():
+        return jsonify({"ok": False, "error": "bad_token"}), 400
+
+    return jsonify({
+        "ok": True,
+        "plan": plan_code,
+        "serial": serial,
+        "exp": exp,
+        "used": serial in cleaner_used_load(),
+    })
+
+
+@app.route('/api/cleaner/admin/unuse', methods=['POST'])
+def api_cleaner_admin_unuse():
+    """Админ-панель в приложении: снимает отметку «использован» с ключа."""
+    data = request.get_json(force=True, silent=True) or {}
+    if str(data.get('secret') or '') != CLEANER_TOKEN_SECRET:
+        return jsonify({"ok": False, "error": "forbidden"}), 403
+
+    serial = str(data.get('serial') or '').strip().upper()
+    if not serial:
+        return jsonify({"ok": False, "error": "no_serial"}), 400
+
+    used = cleaner_used_load()
+    if serial in used:
+        used.discard(serial)
+        cleaner_used_save(used)
+    log.info("cleaner: снята отметка «использован» с %s (админ-панель)", serial)
+    return jsonify({"ok": True, "serial": serial})
+
+
 @app.route('/api/tickets/<ticket_id>/close', methods=['POST'])
 def api_ticket_close(ticket_id):
     summary = close_ticket(ticket_id)

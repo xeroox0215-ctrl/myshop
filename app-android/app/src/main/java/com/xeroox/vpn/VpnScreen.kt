@@ -66,7 +66,13 @@ fun VpnScreen() {
     if (license == null) {
         PaywallScreen(onActivated = { license = it })
     } else {
-        CleanerScreen(license = license!!)
+        CleanerScreen(
+            license = license!!,
+            onLogout = {
+                Activation.logout(context)
+                license = null
+            },
+        )
     }
 }
 
@@ -349,9 +355,17 @@ private fun PlanCard(
 // ------------------------------------------------------------------ сам cleaner
 
 @Composable
-private fun CleanerScreen(license: Activation.Status) {
+private fun CleanerScreen(license: Activation.Status, onLogout: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+
+    // Админ-панель: 5 нажатий по строке тарифа.
+    var adminOpen by remember { mutableStateOf(false) }
+    var taps by remember { mutableStateOf(0) }
+    var inspectKey by remember { mutableStateOf("") }
+    var inspectResult by remember { mutableStateOf<String?>(null) }
+    var checked by remember { mutableStateOf<Activation.Decoded?>(null) }
+    var adminNote by remember { mutableStateOf<String?>(null) }
 
     var state by remember { mutableStateOf(VpnState.Off) }
     var info by remember { mutableStateOf<String?>(null) }
@@ -434,6 +448,54 @@ private fun CleanerScreen(license: Activation.Status) {
         persona = null
         scope.launch {
             withContext(Dispatchers.IO) { WarpVpn.down() }
+        }
+    }
+
+    fun inspectLine(decoded: Activation.Decoded, serverText: String): String =
+        "Тариф: ${decoded.plan.short}\n" +
+            "Серийник: ${decoded.serial}\n" +
+            "Срок: ${if (decoded.exp == "0") "бессрочный" else decoded.exp}\n" +
+            "Подпись: ${if (decoded.signatureOk) "верная" else "НЕВЕРНАЯ"}\n" +
+            "На этом телефоне: ${if (decoded.usedOnThisPhone) "уже активирован" else "новый"}\n" +
+            "Сервер: $serverText"
+
+    fun checkKey() {
+        val decoded = Activation.decode(context, inspectKey)
+        checked = decoded
+        if (decoded == null) {
+            inspectResult = "Ключ не разобрался: нужен XRC1-<STD|PRM>-<серийник>-<срок>-<подпись>."
+            return
+        }
+        inspectResult = inspectLine(decoded, "проверяю…")
+        scope.launch {
+            val used = Activation.serverUsed(inspectKey)
+            val still = checked
+            if (still != null && still.serial == decoded.serial) {
+                inspectResult = inspectLine(
+                    decoded,
+                    when (used) {
+                        true -> "использован"
+                        false -> "свободен"
+                        null -> "нет связи"
+                    },
+                )
+            }
+        }
+    }
+
+    fun resetOnServer() {
+        val serial = checked?.serial ?: license.serial
+        if (serial.isBlank()) {
+            adminNote = "Сначала проверь ключ — без серийника сбрасывать нечего."
+            return
+        }
+        adminNote = "Сбрасываю $serial на сервере…"
+        scope.launch {
+            adminNote = when (Activation.forgetOnServer(serial)) {
+                true -> "✅ Сервер: отметка «использован» снята с $serial — ключ снова свободен."
+                false -> "❌ Сервер не подтвердил сброс $serial. Проверь связь и попробуй ещё."
+                null -> "❌ Сервер недоступен — попробуй позже."
+            }
         }
     }
 
@@ -593,6 +655,14 @@ private fun CleanerScreen(license: Activation.Status) {
                 fontSize = 13.sp,
                 color = Hint,
                 lineHeight = 18.sp,
+                modifier = Modifier.clickable {
+                    taps += 1
+                    if (taps >= 5) {
+                        taps = 0
+                        adminOpen = true
+                        adminNote = null
+                    }
+                },
             )
 
             GlassCard {
@@ -858,6 +928,99 @@ private fun CleanerScreen(license: Activation.Status) {
                     )
                 }
             }
+
+            if (adminOpen) {
+                GlassCard {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = "🛠 Админ-панель",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Warn,
+                        )
+                        Text(
+                            text = "Тариф: ${license.plan.short} · серийник: ${license.serial}",
+                            fontSize = 12.sp,
+                            color = Color(0xFFF4FCFF),
+                        )
+                        Text(
+                            text = "Ключей на этом телефоне: ${Activation.usedSerials(context).size}\n" +
+                                Activation.usedSerials(context).joinToString(", ").ifBlank { "—" },
+                            fontSize = 10.sp,
+                            color = Hint,
+                            lineHeight = 15.sp,
+                        )
+                        OutlinedTextField(
+                            value = inspectKey,
+                            onValueChange = {
+                                inspectKey = it.uppercase()
+                                inspectResult = null
+                            },
+                            singleLine = true,
+                            label = { Text("Ключ для проверки", fontSize = 12.sp) },
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = Ice,
+                                unfocusedBorderColor = GlassBorder,
+                                focusedTextColor = Color(0xFFF4FCFF),
+                                unfocusedTextColor = Color(0xFFF4FCFF),
+                                cursorColor = Ice,
+                                focusedLabelColor = Ice,
+                                unfocusedLabelColor = Hint,
+                            ),
+                        )
+                        GradientButton(
+                            text = "Проверить ключ",
+                            gradient = listOf(Color(0xFFA5F3FC), Color(0xFF38BDF8)),
+                            textColor = Color(0xFF04202E),
+                        ) { checkKey() }
+                        if (inspectResult != null) {
+                            Text(
+                                text = inspectResult!!,
+                                fontSize = 11.5.sp,
+                                color = Color(0xFFF4FCFF),
+                                lineHeight = 17.sp,
+                            )
+                        }
+                        OutlineButton(
+                            text = "Сбросить ключ на сервере",
+                            onClick = { resetOnServer() },
+                        )
+                        OutlineButton(
+                            text = "Очистить локальные ключи",
+                            onClick = {
+                                Activation.clearUsedSerials(context)
+                                checked = null
+                                inspectResult = null
+                                adminNote = "Локальный список очищен — на этом телефоне любой ключ можно ввести заново."
+                            },
+                        )
+                        OutlineButton(
+                            text = "Закрыть",
+                            onClick = {
+                                adminOpen = false
+                                adminNote = null
+                            },
+                        )
+                        if (adminNote != null) {
+                            Text(
+                                text = adminNote!!,
+                                fontSize = 11.5.sp,
+                                color = Warn,
+                                lineHeight = 17.sp,
+                            )
+                        }
+                    }
+                }
+            }
+
+            OutlineButton(text = "Выйти с аккаунта", onClick = { onLogout() })
+            Text(
+                text = "Тариф забудется, и снова появится поле ключа. Этот же ключ на этом телефоне снова сработает, другой ключ — тоже.",
+                fontSize = 11.sp,
+                color = Hint,
+                lineHeight = 16.sp,
+            )
 
             Box(
                 modifier = Modifier
