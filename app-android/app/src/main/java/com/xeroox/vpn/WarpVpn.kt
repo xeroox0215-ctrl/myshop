@@ -18,6 +18,15 @@ object WarpVpn {
     var deviceId: String? = null
         private set
 
+    /** Каким «телефоном» и локалью приложение представилось WARP. */
+    @Volatile
+    var deviceModel: String? = null
+        private set
+
+    @Volatile
+    var deviceLocale: String? = null
+        private set
+
     /**
      * Поднимает туннель с новой регистрацией WARP — это и есть «новое устройство»:
      * Cloudflare создаёт устройство с новым ключом и новым install_id.
@@ -32,6 +41,8 @@ object WarpVpn {
         backend = fresh
         tunnel = t
         deviceId = session.deviceId
+        deviceModel = session.model
+        deviceLocale = session.locale
     }
 
     fun down() {
@@ -40,6 +51,8 @@ object WarpVpn {
         backend = null
         tunnel = null
         deviceId = null
+        deviceModel = null
+        deviceLocale = null
         if (b != null && t != null) {
             try {
                 b.setState(t, Tunnel.State.DOWN, null)

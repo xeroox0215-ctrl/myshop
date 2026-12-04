@@ -1,6 +1,9 @@
 package com.xeroox.vpn
 
 import android.app.Activity
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -52,6 +55,7 @@ fun VpnScreen() {
     var info by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var device by remember { mutableStateOf<String?>(null) }
+    var persona by remember { mutableStateOf<String?>(null) }
 
     fun refreshTrace() {
         scope.launch {
@@ -63,6 +67,11 @@ fun VpnScreen() {
         }
     }
 
+    fun applyIdentity() {
+        device = WarpVpn.deviceId
+        persona = "${WarpVpn.deviceModel ?: "?"} · ${WarpVpn.deviceLocale ?: "?"}"
+    }
+
     fun connect() {
         state = VpnState.Connecting
         error = null
@@ -70,7 +79,7 @@ fun VpnScreen() {
             try {
                 withContext(Dispatchers.IO) { WarpVpn.up(context) }
                 state = VpnState.On
-                device = WarpVpn.deviceId
+                applyIdentity()
                 refreshTrace()
             } catch (e: Throwable) {
                 WarpVpn.down()
@@ -89,12 +98,12 @@ fun VpnScreen() {
             try {
                 withContext(Dispatchers.IO) { WarpVpn.up(context) }
                 state = VpnState.On
-                device = WarpVpn.deviceId
+                applyIdentity()
                 refreshTrace()
             } catch (e: Throwable) {
                 WarpVpn.down()
                 state = VpnState.Error
-                error = e.message ?: "Не удалось зарегистрировать новое устройство"
+                error = e.message ?: "Не удалось зарегистрировать новую личность"
             }
         }
     }
@@ -103,8 +112,36 @@ fun VpnScreen() {
         state = VpnState.Off
         info = null
         device = null
+        persona = null
         scope.launch {
             withContext(Dispatchers.IO) { WarpVpn.down() }
+        }
+    }
+
+    /** Открывает системную страницу Minecraft — оттуда сброс данных даёт новый клиентский UUID. */
+    fun openMinecraftData() {
+        val candidates = listOf("com.mojang.minecraftpe", "com.mojang.minecraftedu", "com.mojang.minecraft")
+        val pkg = candidates.firstOrNull { name ->
+            try {
+                context.packageManager.getPackageInfo(name, 0)
+                true
+            } catch (e: Exception) {
+                false
+            }
+        }
+        if (pkg == null) {
+            error = "Minecraft на этом телефоне не найден"
+            return
+        }
+        error = try {
+            context.startActivity(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                    .setData(Uri.parse("package:$pkg"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+            null
+        } catch (e: Exception) {
+            "Не удалось открыть настройки Minecraft"
         }
     }
 
@@ -213,6 +250,13 @@ fun VpnScreen() {
                             color = Hint,
                         )
                     }
+                    if (persona != null) {
+                        Text(
+                            text = "Представились как: ${persona!!}",
+                            fontSize = 11.sp,
+                            color = Hint,
+                        )
+                    }
                     if (info != null) {
                         Text(
                             text = info!!,
@@ -241,12 +285,22 @@ fun VpnScreen() {
 
                     if (state == VpnState.On) {
                         OutlineButton(
-                            text = "Новое устройство",
+                            text = "Новая личность",
                             onClick = { reroll() },
                         )
                         Text(
-                            text = "Создаёт новую регистрацию WARP: новый ключ и новый ID устройства, потом переподключается. " +
-                                "Железные ID телефона без root сменить нельзя.",
+                            text = "Создаёт новую регистрацию WARP: новый ключ, новый ID и рандомная модель/локаль, потом переподключается — сервер видит новый IP и новое WARP-устройство.",
+                            fontSize = 11.sp,
+                            color = Hint,
+                            lineHeight = 16.sp,
+                        )
+                        OutlineButton(
+                            text = "Данные Minecraft (новый клиент)",
+                            onClick = { openMinecraftData() },
+                        )
+                        Text(
+                            text = "Откроет настройки Minecraft: там «Хранилище → Очистить данные» — игра получит новый клиентский UUID. " +
+                                "Сам аккаунт и «железные» ID телефона приложение поменять не может — для полного «другого человека» нужен ещё другой Xbox/Microsoft аккаунт.",
                             fontSize = 11.sp,
                             color = Hint,
                             lineHeight = 16.sp,

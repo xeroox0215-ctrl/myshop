@@ -21,7 +21,22 @@ object Warp {
     private const val REG_URL = "https://api.cloudflareclient.com/v0a2158/reg"
     private const val CLIENT_VERSION = "a-6.10-2158"
 
-    data class Session(val configText: String, val config: Config, val deviceId: String)
+    /** Из чего рандомим «железо» при регистрации — Cloudflare не проверяет эти поля. */
+    private val MODELS = listOf(
+        "Pixel 7", "Pixel 8 Pro", "Pixel 7a", "SM-S918B", "SM-A546E", "SM-G991B",
+        "2311DRK48G", "2201117TY", "CPH2451", "OnePlus 11", "XQ-DQ54", "RMX3785",
+    )
+    private val LOCALES = listOf("en_US", "ru_RU", "en_GB", "de_DE", "pl_PL", "uk_UA", "tr_TR", "es_ES")
+    private val AGENTS = listOf("okhttp/3.12.1", "okhttp/4.9.3", "okhttp/4.12.0")
+
+    data class Session(
+        val configText: String,
+        val config: Config,
+        val deviceId: String,
+        val model: String,
+        val locale: String,
+    )
+
     data class Trace(val ip: String, val loc: String)
 
     private fun randomId(length: Int): String {
@@ -42,15 +57,18 @@ object Warp {
         val privateKey = keyPair.privateKey.toBase64()
         val publicKey = keyPair.publicKey.toBase64()
         val installId = randomId(22)
+        val model = MODELS[Random.nextInt(MODELS.size)]
+        val locale = LOCALES[Random.nextInt(LOCALES.size)]
+        val agent = AGENTS[Random.nextInt(AGENTS.size)]
 
         val payload = JSONObject()
             .put("key", publicKey)
             .put("install_id", installId)
             .put("fcm_token", "$installId:APA91b${randomId(134)}")
             .put("tos", isoNow())
-            .put("model", "Android")
-            .put("serial_number", installId)
-            .put("locale", "en_US")
+            .put("model", model)
+            .put("serial_number", randomId(16))
+            .put("locale", locale)
             .toString()
 
         val conn = (URL(REG_URL).openConnection() as HttpURLConnection).apply {
@@ -60,7 +78,7 @@ object Warp {
             doOutput = true
             setRequestProperty("Content-Type", "application/json; charset=UTF-8")
             setRequestProperty("CF-Client-Version", CLIENT_VERSION)
-            setRequestProperty("User-Agent", "okhttp/3.12.1")
+            setRequestProperty("User-Agent", agent)
         }
 
         val response = try {
@@ -104,7 +122,7 @@ object Warp {
         }
 
         val config = Config.parse(BufferedReader(StringReader(text)))
-        return Session(text, config, installId)
+        return Session(text, config, installId, model, locale)
     }
 
     /** Какой IP и какой сервер видит сайт — проверка, что туннель реально работает. */
