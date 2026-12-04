@@ -29,12 +29,13 @@ object WarpVpn {
 
     /**
      * Поднимает туннель с новой регистрацией WARP — это и есть «новое устройство»:
-     * Cloudflare создаёт устройство с новым ключом и новым install_id.
+     * сервис создаёт устройство с новым ключом и новым install_id.
+     * [model]/[locale] — данные устройства из Премиум-тарифа.
      * Блокирующий вызов — звать из Dispatchers.IO.
      */
-    fun up(context: Context) {
+    fun up(context: Context, model: String? = null, locale: String? = null) {
         down()
-        val session = Warp.register()
+        val session = Warp.register(model, locale)
         val fresh = GoBackend(context.applicationContext)
         val t = WarpTunnel()
         fresh.setState(t, Tunnel.State.UP, session.config)

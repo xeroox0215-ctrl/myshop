@@ -247,6 +247,38 @@
             <h2 class="tab-title">Магазин</h2>
 
             <section class="glass-panel panel-pad shop-section">
+                <h3 class="section-label">Xeroox Cleaner</h3>
+                <div class="shop-list">
+                    <div class="shop-row" onclick="openProductModal('cleaner_std')">
+                        <div class="shop-ico is-config">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l9-9"></path><path d="M13 4l7 7-3 3-7-7z"></path><path d="M9 15l2 2"></path></svg>
+                        </div>
+                        <div class="shop-row-main">
+                            <div class="shop-row-head">
+                                <span class="shop-row-title">Cleaner v1.1 · Стандарт</span>
+                                <span class="shop-tag">VPN + чистка</span>
+                            </div>
+                            <p class="shop-price" data-base="149"><b class="price-val">149<i class="ico-star"></i></b><span class="shop-alt">VPN и данные Minecraft</span></p>
+                        </div>
+                        <button class="buy-small-btn" onclick="event.stopPropagation(); addToCart('cleaner_std')">Купить</button>
+                    </div>
+                    <div class="shop-row" onclick="openProductModal('cleaner_prm')">
+                        <div class="shop-ico is-kit">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v6c0 4.4-3 8.3-7 9-4-.7-7-4.6-7-9V6z"></path><path d="M9.5 12l1.8 1.8 3.4-3.6"></path></svg>
+                        </div>
+                        <div class="shop-row-main">
+                            <div class="shop-row-head">
+                                <span class="shop-row-title">Cleaner v1.1 · Премиум</span>
+                                <span class="shop-tag is-kit">+ данные устройства</span>
+                            </div>
+                            <p class="shop-price" data-base="299"><b class="price-val">299<i class="ico-star"></i></b><span class="shop-alt">Стандарт + данные устройства</span></p>
+                        </div>
+                        <button class="buy-small-btn" onclick="event.stopPropagation(); addToCart('cleaner_prm')">Купить</button>
+                    </div>
+                </div>
+            </section>
+
+            <section class="glass-panel panel-pad shop-section">
                 <h3 class="section-label">Конфиги</h3>
                 <div class="shop-list">
                     <div class="shop-row" onclick="openProductModal('ware')">
@@ -565,8 +597,8 @@
         <div class="modal-content glass-panel animated-border">
             <h2 class="modal-title">О нас</h2>
             <div class="text-content">
-                <p>Мы — команда <b>Xeroox Store Shop</b>, и мы ценим доверие каждого клиента.</p>
-                <p>В нашем магазине вы найдете только <b>качественные товары</b>. Мы <b>никогда не обманываем</b> и всегда выдаем всё быстро и точно в срок.</p>
+                <p>Мы — команда <b>Xeroox Cleaner</b>. Мы создали VPN, который меняет ваш IP, а также может поменять данные вашего устройства. Ещё приложение удаляет все данные Minecraft в один клик.</p>
+                <p>Всё безопасно: приложение <b>не может войти в ваш телефон</b> или что-то взломать. Мы дорожим своей репутацией.</p>
                 <p>Наша поддержка работает <b>24/7</b>.</p>
             </div>
             <button class="close-btn" onclick="closeModal('about-modal')">Закрыть</button>
@@ -578,10 +610,11 @@
         <div class="modal-content glass-panel animated-border">
             <h2 class="modal-title">Правила</h2>
             <div class="text-content">
-                <p>1. Мы строго соблюдаем правила Telegram и не нарушаем их.</p>
-                <p>2. Все сделки проводятся <b>честно и прозрачно</b>.</p>
-                <p>3. Пользователи нашего бота могут делать всё, что не запрещено законами Telegram.</p>
-                <p>4. Любые попытки мошенничества строго <b>запрещены</b>.</p>
+                <p>1. Мы не заставляем никого использовать наше приложение.</p>
+                <p>2. Люди пользуются им <b>на страх и риск</b> — например, чтобы обойти бан на серверах Minecraft или в чём-то другом.</p>
+                <p>3. Это их единственный выбор, и ответственность за него тоже их.</p>
+                <p>4. Приложение не входит в телефон и ничего не взламывает.</p>
+                <p>5. Любые попытки мошенничества строго <b>запрещены</b>.</p>
             </div>
             <button class="close-btn" onclick="closeModal('rules-modal')">Закрыть</button>
         </div>

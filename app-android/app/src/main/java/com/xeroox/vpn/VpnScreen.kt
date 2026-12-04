@@ -1,6 +1,7 @@
 package com.xeroox.vpn
 
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -10,6 +11,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +27,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -50,8 +54,302 @@ import rikka.shizuku.Shizuku
 
 enum class VpnState { Off, Connecting, On, Error }
 
+private const val BOT_URL = "https://t.me/xerooxstor_bot"
+private const val CHANNEL_URL = "https://t.me/xerooxbustkfg"
+
+/** Общий вход: без ключа — тарифы и активация, с ключом — сам Cleaner. */
 @Composable
 fun VpnScreen() {
+    val context = LocalContext.current
+    var license by remember { mutableStateOf(Activation.status(context)) }
+
+    if (license == null) {
+        PaywallScreen(onActivated = { license = it })
+    } else {
+        CleanerScreen(license = license!!)
+    }
+}
+
+private fun openUrl(context: Context, url: String) {
+    try {
+        context.startActivity(
+            Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+    } catch (e: Exception) {
+    }
+}
+
+// ------------------------------------------------------------------ тарифы
+
+@Composable
+private fun PaywallScreen(onActivated: (Activation.Status) -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var expanded by remember { mutableStateOf<Plan?>(null) }
+    var token by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    fun activate() {
+        if (busy) return
+        busy = true
+        error = null
+        scope.launch {
+            val problem = Activation.activate(context, token)
+            busy = false
+            if (problem.isEmpty()) {
+                val status = Activation.status(context)
+                if (status != null) onActivated(status) else error = "Ключ принят, но не сохранился — попробуй ещё раз."
+            } else {
+                error = problem
+            }
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color(0xFF0B2038), Color(0xFF060F1C), Color(0xFF04090F))
+                )
+            )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Text(
+                text = "Xeroox Cleaner",
+                fontSize = 26.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = Color(0xFFF4FCFF),
+            )
+            Text(
+                text = "Cleaner v1.1 — VPN меняет ваш IP, а данные Minecraft стираются в один клик.",
+                fontSize = 13.sp,
+                color = Hint,
+                lineHeight = 18.sp,
+            )
+
+            PlanCard(
+                plan = Plan.Standard,
+                tagline = "VPN + очистка Minecraft",
+                features = listOf(
+                    "Наш VPN: меняйте IP когда захотите",
+                    "Удаление всех данных Minecraft в один клик",
+                    "Shizuku для очистки выдаётся после покупки",
+                ),
+                expanded = expanded == Plan.Standard,
+                onToggle = { expanded = if (expanded == Plan.Standard) null else Plan.Standard },
+                onBuy = { openUrl(context, "$BOT_URL?start=${Plan.Standard.startParam}") },
+            )
+
+            PlanCard(
+                plan = Plan.Premium,
+                tagline = "Всё из Стандарта + данные устройства",
+                features = listOf(
+                    "Всё, что входит в Стандарт",
+                    "Смена данных устройства: модель и локаль, которыми приложение представляется WARP",
+                    "Ещё больше контроля над «личностью» устройства",
+                    "Shizuku для очистки выдаётся после покупки",
+                ),
+                expanded = expanded == Plan.Premium,
+                onToggle = { expanded = if (expanded == Plan.Premium) null else Plan.Premium },
+                onBuy = { openUrl(context, "$BOT_URL?start=${Plan.Premium.startParam}") },
+            )
+
+            GlassCard {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Ключ активации",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = IceSoft,
+                    )
+                    Text(
+                        text = "После покупки бот @xerooxstor_bot пришлёт одноразовый ключ. Введи его сюда — откроется доступ к купленному тарифу. Ключ срабатывает один раз и на одном устройстве.",
+                        fontSize = 11.5.sp,
+                        color = Hint,
+                        lineHeight = 17.sp,
+                    )
+                    OutlinedTextField(
+                        value = token,
+                        onValueChange = {
+                            token = it.uppercase()
+                            error = null
+                        },
+                        singleLine = true,
+                        label = { Text("XRC1-…", fontSize = 12.sp) },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = Ice,
+                            unfocusedBorderColor = GlassBorder,
+                            focusedTextColor = Color(0xFFF4FCFF),
+                            unfocusedTextColor = Color(0xFFF4FCFF),
+                            cursorColor = Ice,
+                            focusedLabelColor = Ice,
+                            unfocusedLabelColor = Hint,
+                        ),
+                    )
+                    GradientButton(
+                        text = if (busy) "Проверяю..." else "Ввести ключ",
+                        gradient = listOf(Color(0xFFA5F3FC), Color(0xFF38BDF8)),
+                        textColor = Color(0xFF04202E),
+                    ) { activate() }
+                    if (error != null) {
+                        Text(text = error!!, fontSize = 12.sp, color = Bad, lineHeight = 17.sp)
+                    }
+                }
+            }
+
+            GlassCard {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Кто мы",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = IceSoft,
+                    )
+                    Text(
+                        text = "Мы — команда Xeroox Cleaner. Мы создали VPN, который меняет ваш IP, а также может поменять данные вашего устройства. Ещё приложение удаляет все данные Minecraft в один клик. Всё безопасно: приложение не входит в ваш телефон и ничего не взламывает — мы дорожим своей репутацией.",
+                        fontSize = 12.sp,
+                        color = Hint,
+                        lineHeight = 18.sp,
+                    )
+                }
+            }
+
+            GlassCard {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Правила",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Warn,
+                    )
+                    Text(
+                        text = "1. Мы никого не заставляем пользоваться приложением.\n" +
+                            "2. Люди пользуются на страх и риск — например, чтобы обойти бан на серверах Minecraft или в чём-то другом.\n" +
+                            "3. Это ваш выбор, и ответственность за него тоже ваша.\n" +
+                            "4. Приложение не входит в ваш телефон и не взламывает его.\n" +
+                            "5. Мошенничество и перепродажа ключей запрещены: ключ одноразовый.",
+                        fontSize = 12.sp,
+                        color = Hint,
+                        lineHeight = 18.sp,
+                    )
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0x14F4FCFF), RoundedCornerShape(18.dp))
+                    .border(1.dp, GlassBorder, RoundedCornerShape(18.dp))
+                    .clickable { openUrl(context, CHANNEL_URL) }
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(text = "📣", fontSize = 20.sp)
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Новости и акции",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFFF4FCFF),
+                        )
+                        Text(
+                            text = "Телеграм-канал xerooxbustkfg",
+                            fontSize = 11.sp,
+                            color = Hint,
+                        )
+                    }
+                    Text(text = "›", fontSize = 20.sp, color = IceSoft)
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+        }
+    }
+}
+
+@Composable
+private fun PlanCard(
+    plan: Plan,
+    tagline: String,
+    features: List<String>,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    onBuy: () -> Unit,
+) {
+    GlassCard {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = plan.title,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFFF4FCFF),
+                    )
+                    Text(text = tagline, fontSize = 11.5.sp, color = Hint)
+                }
+                Text(
+                    text = plan.price,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = Ice,
+                )
+            }
+            GradientButton(
+                text = if (expanded) "Свернуть" else "Купить",
+                gradient = if (expanded) {
+                    listOf(Color(0x33FFFFFF), Color(0x22FFFFFF))
+                } else {
+                    listOf(Color(0xFF6EE7B7), Color(0xFF34D399))
+                },
+                textColor = if (expanded) IceSoft else Color(0xFF04231A),
+            ) { onToggle() }
+
+            if (expanded) {
+                Text(
+                    text = "Что входит в тариф:",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = IceSoft,
+                )
+                features.forEach { line ->
+                    Text(
+                        text = "• $line",
+                        fontSize = 12.sp,
+                        color = Hint,
+                        lineHeight = 18.sp,
+                    )
+                }
+                Text(
+                    text = "Оплата — в боте @xerooxstor_bot. После покупки бот пришлёт одноразовый ключ — введи его ниже, и доступ откроется.",
+                    fontSize = 11.sp,
+                    color = Hint,
+                    lineHeight = 16.sp,
+                )
+                GradientButton(
+                    text = "Купить в боте",
+                    gradient = listOf(Color(0xFFC4B5FD), Color(0xFF8B5CF6)),
+                    textColor = Color(0xFF190A33),
+                ) { onBuy() }
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ сам cleaner
+
+@Composable
+private fun CleanerScreen(license: Activation.Status) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -70,8 +368,8 @@ fun VpnScreen() {
         scope.launch {
             val trace = withContext(Dispatchers.IO) { Warp.trace() }
             if (trace != null && trace.ip.isNotBlank()) {
-                val server = trace.loc.ifBlank { "AUTO" }
-                info = "IP: ${trace.ip}  ·  сервер Cloudflare: $server"
+                val node = trace.loc.ifBlank { "AUTO" }
+                info = "IP: ${trace.ip}  ·  узел: $node"
             }
         }
     }
@@ -86,7 +384,13 @@ fun VpnScreen() {
         error = null
         scope.launch {
             try {
-                withContext(Dispatchers.IO) { WarpVpn.up(context) }
+                withContext(Dispatchers.IO) {
+                    WarpVpn.up(
+                        context,
+                        Activation.deviceModel(context),
+                        Activation.deviceLocale(context),
+                    )
+                }
                 state = VpnState.On
                 applyIdentity()
                 refreshTrace()
@@ -105,7 +409,13 @@ fun VpnScreen() {
         info = null
         scope.launch {
             try {
-                withContext(Dispatchers.IO) { WarpVpn.up(context) }
+                withContext(Dispatchers.IO) {
+                    WarpVpn.up(
+                        context,
+                        Activation.deviceModel(context),
+                        Activation.deviceLocale(context),
+                    )
+                }
                 state = VpnState.On
                 applyIdentity()
                 refreshTrace()
@@ -170,7 +480,7 @@ fun VpnScreen() {
         selected = if (pkg in selected) selected - pkg else selected + pkg
     }
 
-    /** Удаляет данные выбранных Minecraft через Shizuku: `pm clear` — игра стартует с нуля, с новым клиентским UUID. */
+    /** Удаляет данные выбранных Minecraft через Shizuku: `pm clear` — игра стартует с нуля. */
     fun runWipe(pkgs: List<String>) {
         scope.launch {
             val lines = withContext(Dispatchers.IO) {
@@ -195,7 +505,7 @@ fun VpnScreen() {
                 ShizukuShell.requestPermission()
             }
             else -> {
-                error = "Shizuku не запущен: установи Shizuku, дай ему доступ по ADB и разреши Xeroox VPN."
+                error = "Shizuku не запущен: установи Shizuku, дай ему доступ по ADB и разреши Xeroox Cleaner."
             }
         }
     }
@@ -244,9 +554,9 @@ fun VpnScreen() {
         VpnState.Off -> "VPN выключен"
     }
     val statusSub = when (state) {
-        VpnState.On -> "Весь трафик идёт через Cloudflare, IP изменён"
-        VpnState.Connecting -> "Регистрирую бесплатный WARP-аккаунт"
-        VpnState.Error -> "Нажми «Повторить» — иногда Cloudflare отвечает не с первого раза"
+        VpnState.On -> "Трафик идёт через VPN-туннель, IP изменён"
+        VpnState.Connecting -> "Создаю новую регистрацию WARP"
+        VpnState.Error -> "Нажми «Повторить» — регистрация иногда не проходит с первого раза"
         VpnState.Off -> "Нажми кнопку ниже — аккаунт и настройки не нужны"
     }
     val buttonText = when (state) {
@@ -273,15 +583,16 @@ fun VpnScreen() {
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Text(
-                text = "Xeroox VPN",
+                text = "Xeroox Cleaner",
                 fontSize = 26.sp,
                 fontWeight = FontWeight.ExtraBold,
                 color = Color(0xFFF4FCFF),
             )
             Text(
-                text = "Бесплатный VPN на Cloudflare WARP — без аккаунта и подписки",
+                text = "Тариф: ${license.plan.short} · Cleaner v1.1 — VPN меняет ваш IP, очистка стирает Minecraft.",
                 fontSize = 13.sp,
                 color = Hint,
+                lineHeight = 18.sp,
             )
 
             GlassCard {
@@ -359,96 +670,155 @@ fun VpnScreen() {
                             color = Hint,
                             lineHeight = 16.sp,
                         )
-                        if (apps.isEmpty()) {
-                            Text(
-                                text = "Minecraft на телефоне не нашёл. Если он точно стоит — жми «Открыть настройки Minecraft» ниже.",
-                                fontSize = 11.sp,
-                                color = Warn,
-                                lineHeight = 16.sp,
-                            )
-                        } else {
-                            Text(
-                                text = "Нашёл Minecraft: ${apps.size}. Отметь, какой стереть — можно несколько.",
-                                fontSize = 11.sp,
-                                color = Hint,
-                                lineHeight = 16.sp,
-                            )
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                apps.forEach { app ->
-                                    val checked = app.packageName in selected
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .background(Color(0x14FFFFFF), RoundedCornerShape(12.dp))
-                                            .border(1.dp, if (checked) OkGreen else GlassBorder, RoundedCornerShape(12.dp))
-                                            .clickable { toggleSelected(app.packageName) }
-                                            .padding(horizontal = 12.dp, vertical = 10.dp)
-                                    ) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(16.dp)
-                                                    .background(if (checked) OkGreen else Color.Transparent, CircleShape)
-                                                    .border(1.5.dp, if (checked) OkGreen else Color(0xFF64748B), CircleShape)
+                    }
+                }
+            }
+
+            if (license.plan == Plan.Premium) {
+                var model by remember { mutableStateOf(Activation.deviceModel(context)) }
+                var locale by remember { mutableStateOf(Activation.deviceLocale(context)) }
+
+                GlassCard {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "Данные устройства",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = IceSoft,
+                        )
+                        Text(
+                            text = "Премиум: выбери, каким устройством приложение представляется при регистрации WARP. Это не «железные» ID телефона — их Android без root менять не даёт.",
+                            fontSize = 11.5.sp,
+                            color = Hint,
+                            lineHeight = 17.sp,
+                        )
+                        Text(
+                            text = "Модель: ${model ?: "случайная"}",
+                            fontSize = 12.sp,
+                            color = Color(0xFFF4FCFF),
+                        )
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        ) {
+                            Warp.models.forEach { m ->
+                                Chip(text = m, selected = model == m) {
+                                    val next = if (model == m) null else m
+                                    Activation.setDeviceModel(context, next)
+                                    model = next
+                                }
+                            }
+                        }
+                        Text(
+                            text = "Локаль: ${locale ?: "случайная"}",
+                            fontSize = 12.sp,
+                            color = Color(0xFFF4FCFF),
+                        )
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        ) {
+                            Warp.locales.forEach { l ->
+                                Chip(text = l, selected = locale == l) {
+                                    val next = if (locale == l) null else l
+                                    Activation.setDeviceLocale(context, next)
+                                    locale = next
+                                }
+                            }
+                        }
+                        Text(
+                            text = "Применится при следующем подключении или «Новой личности». Нажми выбранное ещё раз, чтобы вернуть случайный выбор.",
+                            fontSize = 10.5.sp,
+                            color = Hint,
+                            lineHeight = 15.sp,
+                        )
+                    }
+                }
+            }
+
+            GlassCard {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (apps.isEmpty()) {
+                        Text(
+                            text = "Minecraft на телефоне не нашёл. Если он точно стоит — жми «Открыть настройки Minecraft» ниже.",
+                            fontSize = 11.sp,
+                            color = Warn,
+                            lineHeight = 16.sp,
+                        )
+                    } else {
+                        Text(
+                            text = "Нашёл Minecraft: ${apps.size}. Отметь, какой стереть — можно несколько.",
+                            fontSize = 11.sp,
+                            color = Hint,
+                            lineHeight = 16.sp,
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            apps.forEach { app ->
+                                val checked = app.packageName in selected
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(Color(0x14FFFFFF), RoundedCornerShape(12.dp))
+                                        .border(1.dp, if (checked) OkGreen else GlassBorder, RoundedCornerShape(12.dp))
+                                        .clickable { toggleSelected(app.packageName) }
+                                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(16.dp)
+                                                .background(if (checked) OkGreen else Color.Transparent, CircleShape)
+                                                .border(1.5.dp, if (checked) OkGreen else Color(0xFF64748B), CircleShape)
+                                        )
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = app.label,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color(0xFFF4FCFF),
                                             )
-                                            Spacer(modifier = Modifier.width(10.dp))
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = app.label,
-                                                    fontSize = 13.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = Color(0xFFF4FCFF),
-                                                )
-                                                Text(
-                                                    text = app.packageName,
-                                                    fontSize = 10.sp,
-                                                    color = Hint,
-                                                )
-                                            }
+                                            Text(
+                                                text = app.packageName,
+                                                fontSize = 10.sp,
+                                                color = Hint,
+                                            )
                                         }
                                     }
                                 }
                             }
-                            GradientButton(
-                                text = if (selected.isEmpty()) "Стереть выбранные" else "Стереть выбранные (${selected.size})",
-                                gradient = listOf(Color(0xFFFDE68A), Color(0xFFF59E0B)),
-                                textColor = Color(0xFF2B1A02),
-                                onClick = { wipe(selected.toList()) },
-                            )
-                            OutlineButton(
-                                text = "Стереть все (${apps.size})",
-                                onClick = { wipe(apps.map { it.packageName }) },
-                            )
                         }
-                        if (wipeResult != null) {
-                            Text(
-                                text = "✅ ${wipeResult!!}",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = OkGreen,
-                            )
-                        }
-                        Text(
-                            text = if (shizukuReady) {
-                                "Shizuku подключён: данные стираются через pm clear — игра стартует с нуля и получает новый клиентский UUID."
-                            } else {
-                                "Для стирания нужен Shizuku — отдельное приложение (shizuku.rikka.app): запусти его, дай ему доступ по ADB и разреши Xeroox VPN."
-                            },
-                            fontSize = 11.sp,
-                            color = Hint,
-                            lineHeight = 16.sp,
+                        GradientButton(
+                            text = if (selected.isEmpty()) "Стереть выбранные" else "Стереть выбранные (${selected.size})",
+                            gradient = listOf(Color(0xFFFDE68A), Color(0xFFF59E0B)),
+                            textColor = Color(0xFF2B1A02),
+                            onClick = { wipe(selected.toList()) },
                         )
                         OutlineButton(
-                            text = "Открыть настройки Minecraft (вручную)",
-                            onClick = { openMinecraftData() },
-                        )
-                        Text(
-                            text = "Запасной ручной путь: «Хранилище → Очистить данные». Сам аккаунт и «железные» ID телефона приложение поменять не может — для полного «другого человека» нужен ещё другой Xbox/Microsoft аккаунт.",
-                            fontSize = 11.sp,
-                            color = Hint,
-                            lineHeight = 16.sp,
+                            text = "Стереть все (${apps.size})",
+                            onClick = { wipe(apps.map { it.packageName }) },
                         )
                     }
+                    if (wipeResult != null) {
+                        Text(
+                            text = "✅ ${wipeResult!!}",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = OkGreen,
+                        )
+                    }
+                    Text(
+                        text = if (shizukuReady) {
+                            "Shizuku подключён: данные стираются через pm clear — игра стартует с нуля и получает новый клиентский UUID."
+                        } else {
+                            "Для стирания нужен Shizuku — отдельное приложение (shizuku.rikka.app): запусти его, дай ему доступ по ADB и разреши Xeroox Cleaner. Shizuku выдаётся после покупки тарифа."
+                        },
+                        fontSize = 11.sp,
+                        color = Hint,
+                        lineHeight = 16.sp,
+                    )
+                    OutlineButton(
+                        text = "Открыть настройки Minecraft (вручную)",
+                        onClick = { openMinecraftData() },
+                    )
                 }
             }
 
@@ -461,9 +831,9 @@ fun VpnScreen() {
                         color = IceSoft,
                     )
                     Text(
-                        text = "• Приложение само создаёт анонимный аккаунт Cloudflare WARP и поднимает WireGuard-туннель.\n" +
-                            "• Своих серверов нет, платить не нужно, трафик не ограничен.\n" +
-                            "• Весь трафик уходит через ближайший сервер Cloudflare — IP меняется.",
+                        text = "• VPN меняет ваш IP: приложение само создаёт VPN-регистрацию и поднимает туннель.\n" +
+                            "• «Новая личность» создаёт новую регистрацию — новый IP и новое устройство для VPN.\n" +
+                            "• Данные Minecraft стираются в один клик через Shizuku.",
                         fontSize = 12.sp,
                         color = Hint,
                         lineHeight = 18.sp,
@@ -480,8 +850,8 @@ fun VpnScreen() {
                         color = Warn,
                     )
                     Text(
-                        text = "Страну выбрать нельзя: Cloudflare WARP один на весь мир и сам выбирает ближайший город — в строке статуса видно, какой сервер достался. " +
-                            "Аккаунт Cloudflare не нужен, данные не собираются.",
+                        text = "Страну выбрать нельзя: VPN-сервис сам выбирает ближайший город — какой узел достался, видно в строке статуса. " +
+                            "Данные телефона приложению не нужны, и оно ничего не взламывает.",
                         fontSize = 12.sp,
                         color = Hint,
                         lineHeight = 18.sp,
@@ -489,13 +859,55 @@ fun VpnScreen() {
                 }
             }
 
-            Text(
-                text = "VPN не спасает от бана в игре и не меняет твой игровой аккаунт — только IP-адрес.",
-                fontSize = 11.sp,
-                color = Hint,
-            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0x14F4FCFF), RoundedCornerShape(18.dp))
+                    .border(1.dp, GlassBorder, RoundedCornerShape(18.dp))
+                    .clickable { openUrl(context, CHANNEL_URL) }
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(text = "📣", fontSize = 20.sp)
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Новости и акции",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFFF4FCFF),
+                        )
+                        Text(
+                            text = "Телеграм-канал xerooxbustkfg",
+                            fontSize = 11.sp,
+                            color = Hint,
+                        )
+                    }
+                    Text(text = "›", fontSize = 20.sp, color = IceSoft)
+                }
+            }
             Spacer(modifier = Modifier.height(8.dp))
         }
+    }
+}
+
+// ------------------------------------------------------------------ мелочи
+
+@Composable
+private fun Chip(text: String, selected: Boolean, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .padding(end = 6.dp)
+            .background(if (selected) OkGreen else Color(0x14FFFFFF), RoundedCornerShape(999.dp))
+            .border(1.dp, if (selected) OkGreen else GlassBorder, RoundedCornerShape(999.dp))
+            .clickable { onClick() }
+            .padding(horizontal = 10.dp, vertical = 6.dp)
+    ) {
+        Text(
+            text = text,
+            fontSize = 11.sp,
+            color = if (selected) Color(0xFF04231A) else IceSoft,
+        )
     }
 }
 

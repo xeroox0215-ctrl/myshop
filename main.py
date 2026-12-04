@@ -1,6 +1,8 @@
 import os
 import io
 import json
+import hmac
+import hashlib
 import time
 import uuid
 import logging
@@ -79,7 +81,13 @@ AI_MODEL = os.environ.get("AI_MODEL", "gpt-4o-mini").strip()
 OPENAI_API_KEY = (os.environ.get("OPENAI_API_KEY") or "").strip()
 
 SHOP_FACTS = (
-    "Магазин Xeroox Store Shop (@xerooxstor_bot). Товары: реклама в Telegram-канале "
+    "Магазин Xeroox Cleaner (@xerooxstor_bot). Главный товар — приложение Xeroox Cleaner: "
+    "Cleaner v1.1 Стандарт (149 ⭐) — наш VPN, который меняет IP, и удаление всех данных Minecraft в один клик; "
+    "Cleaner v1.1 Премиум (299 ⭐) — всё из Стандарта плюс смена данных устройства. Для очистки нужен Shizuku, "
+    "он выдаётся после покупки. После покупки бот присылает одноразовый ключ, его вводят в приложении кнопкой "
+    "«Ввести ключ». Ключ срабатывает один раз на одном устройстве. Приложение не входит в телефон и ничего не взламывает. "
+    "Мы никого не заставляем пользоваться приложением: люди используют его на страх и риск, например чтобы обойти бан "
+    "на серверах Minecraft. Также в магазине: реклама в Telegram-канале "
     "(24 часа — пост, 48 и 72 часа — закрепы, 7 дней), приватка/конфиги и киты для PvP. "
     "Оплата — звёздами Telegram на аккаунт @xeroox9. После перевода клиент присылает чек и название "
     "товара в поддержку. Выдача вручную, обычно 5–30 минут. Есть ежедневная награда: день 1 — скидка 5%, "
@@ -291,9 +299,115 @@ def main_keyboard():
     return {
         "inline_keyboard": [
             [{"text": "Открыть магазин", "web_app": {"url": WEBAPP_URL}}],
+            [{"text": "Cleaner v1.1 · Стандарт — 149 ⭐", "callback_data": "buy:std"}],
+            [{"text": "Cleaner v1.1 · Премиум — 299 ⭐", "callback_data": "buy:prm"}],
             [{"text": "Поддержка", "callback_data": "support"}],
         ]
     }
+
+
+CLEANER_PLANS = {
+    "std": {
+        "code": "STD",
+        "title": "Xeroox Cleaner v1.1 · Стандарт",
+        "price": "149 ⭐",
+        "features": (
+            "• наш VPN — меняйте IP когда захотите\n"
+            "• удаление всех данных Minecraft в один клик\n"
+            "• Shizuku для очистки выдаётся после покупки"
+        ),
+    },
+    "prm": {
+        "code": "PRM",
+        "title": "Xeroox Cleaner v1.1 · Премиум",
+        "price": "299 ⭐",
+        "features": (
+            "• всё из Стандарта\n"
+            "• смена данных устройства: модель и локаль\n"
+            "• ещё больше контроля над «личностью» устройства"
+        ),
+    },
+}
+
+
+def cleaner_make_token(plan_code, days=0):
+    """Одноразовый ключ: XRC1-<тариф>-<серийник>-<срок>-<подпись>."""
+    serial = "".join(uuid.uuid4().hex.upper()[:10])
+    exp = (
+        time.strftime("%Y%m%d", time.gmtime(time.time() + days * 86400))
+        if days > 0
+        else "0"
+    )
+    return f"XRC1-{plan_code}-{serial}-{exp}-{cleaner_sign(plan_code, serial, exp)}"
+
+
+def handle_cleaner_buy(callback):
+    data = str(callback.get("data") or "")
+    plan = CLEANER_PLANS.get(data.split(":", 1)[1] if ":" in data else "")
+    chat_id = ((callback.get("message") or {}).get("chat") or {}).get("id")
+    tg_call("answerCallbackQuery", {"callback_query_id": callback.get("id")})
+    if not plan or not chat_id:
+        return
+    tg_call("sendMessage", {
+        "chat_id": chat_id,
+        "text": (
+            f"{plan['title']}\n\n"
+            f"Цена: {plan['price']}\n"
+            f"Что входит:\n{plan['features']}\n\n"
+            "Оплата — звёздами Telegram на аккаунт @xeroox9.\n"
+            "После перевода пришли сюда чек и название тарифа — админ выдаст одноразовый ключ.\n"
+            "Ключ вводится в приложении, внизу кнопка «Ввести ключ», и срабатывает один раз."
+        ),
+        "reply_markup": main_keyboard(),
+        "disable_web_page_preview": True,
+    })
+
+
+def handle_cleaner_admin_token(message):
+    """Админ: /token <user_id> <std|prm> [дней] — выдать одноразовый ключ покупателю."""
+    text = (message.get("text") or "").strip()
+    if not text.startswith("/token"):
+        return False
+    chat_id = (message.get("chat") or {}).get("id")
+    if (message.get("from") or {}).get("id") != ADMIN_ID:
+        tg_call("sendMessage", {"chat_id": chat_id, "text": "Эта команда только для админа."})
+        return True
+
+    parts = text.split()
+    if len(parts) < 3:
+        tg_call("sendMessage", {
+            "chat_id": chat_id,
+            "text": "Формат: /token <user_id> <std|prm> [дней]\nПример: /token 123456789 prm 30",
+        })
+        return True
+
+    plan = CLEANER_PLANS.get(parts[2].lower())
+    if not plan:
+        tg_call("sendMessage", {"chat_id": chat_id, "text": "Тариф только std или prm."})
+        return True
+
+    try:
+        days = max(0, int(parts[3])) if len(parts) > 3 else 0
+    except ValueError:
+        days = 0
+
+    token = cleaner_make_token(plan["code"], days)
+    result = tg_call("sendMessage", {
+        "chat_id": parts[1],
+        "text": (
+            f"✅ Покупка подтверждена: {plan['title']}\n\n"
+            f"Твой одноразовый ключ:\n{token}\n\n"
+            "Вставь его в приложении Xeroox Cleaner, внизу «Ввести ключ».\n"
+            "Ключ работает один раз и на одном устройстве."
+        ),
+        "disable_web_page_preview": True,
+    })
+    ok = bool(result and result.get("ok"))
+    tg_call("sendMessage", {
+        "chat_id": chat_id,
+        "text": f"Ключ для {parts[1]}: {token}\nВыдан покупателю: {'да' if ok else 'НЕТ — проверь user_id'}",
+    })
+    return True
 
 
 def handle_update(update):
@@ -317,6 +431,13 @@ def handle_update(update):
             log.info("Update без chat_id, пропускаем")
             return
 
+        if message and handle_cleaner_admin_token(message):
+            return
+
+        if callback and str(callback.get("data") or "").startswith("buy:"):
+            handle_cleaner_buy(callback)
+            return
+
         if callback and str(callback.get("data") or "").startswith("unban:"):
             uid = str(callback.get("data")).split(":", 1)[1]
             was_banned = unban_user(uid)
@@ -334,8 +455,9 @@ def handle_update(update):
 
         if text.startswith("/start"):
             greeting = (
-                "Приветствую в магазине Xeroox Store Shop!\n\n"
-                "Чтобы перейти в магазин, нажми на нижнюю кнопку."
+                "Привет! Это магазин Xeroox Cleaner.\n\n"
+                "Cleaner v1.1 — VPN, который меняет ваш IP, и удаление всех данных Minecraft в один клик.\n"
+                "Выбери тариф ниже или открой магазин."
             )
         else:
             greeting = "Магазин открывается кнопкой ниже. Если что-то не работает — напиши сюда."
@@ -1120,6 +1242,67 @@ def api_unban():
 @app.route('/api/moderation/bans', methods=['GET'])
 def api_bans():
     return jsonify(banned_users)
+
+
+# ---------------------------------------------------------------- ключи Cleaner
+CLEANER_TOKEN_SECRET = "XRC-7f3a91c4e2b84d16"
+CLEANER_USED_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'cleaner_used.json')
+
+
+def cleaner_sign(plan_code, serial, exp):
+    """Подпись ключа — тот же алгоритм, что в приложении и в bot.py."""
+    msg = f"{plan_code}.{serial}.{exp}".encode('utf-8')
+    return hmac.new(CLEANER_TOKEN_SECRET.encode('utf-8'), msg, hashlib.sha256).hexdigest()[:16].upper()
+
+
+def cleaner_used_load():
+    try:
+        with open(CLEANER_USED_FILE, 'r', encoding='utf-8') as fh:
+            data = json.load(fh)
+        return set(str(x) for x in (data.get('used') or []))
+    except Exception:  # noqa: BLE001
+        return set()
+
+
+def cleaner_used_save(used):
+    try:
+        with open(CLEANER_USED_FILE, 'w', encoding='utf-8') as fh:
+            json.dump({'used': sorted(used)[-5000:]}, fh)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("не сохранил список использованных ключей: %s", exc)
+
+
+@app.route('/api/cleaner/activate', methods=['POST'])
+def api_cleaner_activate():
+    """Активация одноразового ключа из бота: проверяет подпись и помечает серийник использованным."""
+    data = request.get_json(force=True, silent=True) or {}
+    token = str(data.get('token') or '').strip()
+    parts = token.split('-')
+    if len(parts) != 5 or parts[0].upper() != 'XRC1' or parts[1].upper() not in ('STD', 'PRM'):
+        return jsonify({"ok": False, "error": "bad_token"}), 400
+
+    plan_code = parts[1].upper()
+    serial = parts[2].upper()
+    exp = parts[3]
+    sig = parts[4].upper()
+    if cleaner_sign(plan_code, serial, exp) != sig:
+        return jsonify({"ok": False, "error": "bad_token"}), 400
+
+    if exp != '0':
+        try:
+            until = time.mktime(time.strptime(exp + '235959', '%Y%m%d%H%M%S')) + 86400
+        except ValueError:
+            return jsonify({"ok": False, "error": "bad_token"}), 400
+        if time.time() > until:
+            return jsonify({"ok": False, "error": "expired"}), 400
+
+    used = cleaner_used_load()
+    if serial in used:
+        return jsonify({"ok": False, "error": "used"})
+    used.add(serial)
+    cleaner_used_save(used)
+    log.info("cleaner: активирован ключ %s (%s)", serial, plan_code)
+    return jsonify({"ok": True, "plan": plan_code})
 
 
 @app.route('/api/tickets/<ticket_id>/close', methods=['POST'])

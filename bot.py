@@ -6,8 +6,11 @@
 Запуск:  python bot.py
 """
 
+import hashlib
+import hmac
 import json
 import os
+import random
 import time
 import urllib.error
 import urllib.request
@@ -15,7 +18,34 @@ import urllib.request
 TOKEN = os.environ.get("BOT_TOKEN", "9272871777:AAGp-nfdwn-92-WW7Yza0NPK-5ChUiWBUzk")
 WEBAPP_URL = os.environ.get("WEBAPP_URL", "https://xeroox0215-ctrl.github.io/myshop/")
 API_BASE = os.environ.get("API_BASE", "https://myshop-o4pl.onrender.com")
+ADMIN_ID = int(os.environ.get("ADMIN_ID", "1494459013"))
 API = f"https://api.telegram.org/bot{TOKEN}"
+
+# Общий секрет с приложением и бэкендом: по нему проверяется подпись ключа.
+TOKEN_SECRET = "XRC-7f3a91c4e2b84d16"
+
+PLANS = {
+    "std": {
+        "code": "STD",
+        "title": "Xeroox Cleaner v1.1 · Стандарт",
+        "price": "149 ⭐",
+        "features": (
+            "• наш VPN — меняйте IP когда захотите\n"
+            "• удаление всех данных Minecraft в один клик\n"
+            "• Shizuku для очистки выдаётся после покупки"
+        ),
+    },
+    "prm": {
+        "code": "PRM",
+        "title": "Xeroox Cleaner v1.1 · Премиум",
+        "price": "299 ⭐",
+        "features": (
+            "• всё из Стандарта\n"
+            "• смена данных устройства: модель и локаль\n"
+            "• ещё больше контроля над «личностью» устройства"
+        ),
+    },
+}
 
 
 def call(method, payload=None, timeout=30):
@@ -42,13 +72,112 @@ def call(method, payload=None, timeout=30):
 KEYBOARD = {
     "inline_keyboard": [
         [{"text": "Открыть магазин", "web_app": {"url": WEBAPP_URL}}],
+        [{"text": "Cleaner v1.1 · Стандарт — 149 ⭐", "callback_data": "buy:std"}],
+        [{"text": "Cleaner v1.1 · Премиум — 299 ⭐", "callback_data": "buy:prm"}],
     ]
 }
 
 GREETING = (
-    "Приветствую в магазине Xeroox Store Shop!\n\n"
-    "Чтобы перейти в магазин, нажми на нижнюю кнопку."
+    "Привет! Это магазин Xeroox Cleaner.\n\n"
+    "Cleaner v1.1 — VPN, который меняет ваш IP, и удаление всех данных Minecraft в один клик.\n"
+    "Выбери тариф ниже или открой магазин."
 )
+
+
+def random_serial(length=10):
+    alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+    return "".join(random.choice(alphabet) for _ in range(length))
+
+
+def make_token(plan_code, days=0):
+    """Одноразовый ключ: XRC1-<тариф>-<серийник>-<срок>-<подпись>."""
+    serial = random_serial()
+    exp = (
+        time.strftime("%Y%m%d", time.gmtime(time.time() + days * 86400))
+        if days > 0
+        else "0"
+    )
+    msg = f"{plan_code}.{serial}.{exp}".encode("utf-8")
+    sig = hmac.new(TOKEN_SECRET.encode("utf-8"), msg, hashlib.sha256).hexdigest()[:16].upper()
+    return f"XRC1-{plan_code}-{serial}-{exp}-{sig}"
+
+
+def handle_buy(callback):
+    """Покупатель выбрал тариф в боте: показываем состав и как оплатить."""
+    data = str(callback.get("data") or "")
+    key = data.split(":", 1)[1] if ":" in data else ""
+    plan = PLANS.get(key)
+    chat_id = ((callback.get("message") or {}).get("chat") or {}).get("id")
+    call("answerCallbackQuery", {"callback_query_id": callback.get("id")})
+    if not plan or not chat_id:
+        return
+    call("sendMessage", {
+        "chat_id": chat_id,
+        "text": (
+            f"{plan['title']}\n\n"
+            f"Цена: {plan['price']}\n"
+            f"Что входит:\n{plan['features']}\n\n"
+            "Оплата — звёздами Telegram на аккаунт @xeroox9.\n"
+            "После перевода пришли сюда чек и название тарифа — админ выдаст одноразовый ключ.\n"
+            "Ключ вводится в приложении: внизу «Ввести ключ». Он срабатывает один раз на одном устройстве."
+        ),
+        "reply_markup": KEYBOARD,
+        "disable_web_page_preview": True,
+    })
+    user = callback.get("from") or {}
+    stamp = time.strftime("%H:%M:%S")
+    print(
+        f"[{stamp}] хотят купить {plan['code']} — {user.get('id')} @{user.get('username') or ''}",
+        flush=True,
+    )
+
+
+def handle_admin_token(message):
+    """Админ: /token <user_id> <std|prm> [дней] — выдать одноразовый ключ покупателю."""
+    text = (message.get("text") or "").strip()
+    if not text.startswith("/token"):
+        return False
+    chat_id = (message.get("chat") or {}).get("id")
+    sender = (message.get("from") or {}).get("id")
+    if sender != ADMIN_ID:
+        call("sendMessage", {"chat_id": chat_id, "text": "Эта команда только для админа."})
+        return True
+
+    parts = text.split()
+    if len(parts) < 3:
+        call("sendMessage", {
+            "chat_id": chat_id,
+            "text": "Формат: /token <user_id> <std|prm> [дней]\nПример: /token 123456789 prm 30",
+        })
+        return True
+
+    plan = PLANS.get(parts[2].lower())
+    if not plan:
+        call("sendMessage", {"chat_id": chat_id, "text": "Тариф только std или prm."})
+        return True
+
+    try:
+        days = max(0, int(parts[3])) if len(parts) > 3 else 0
+    except ValueError:
+        days = 0
+
+    token = make_token(plan["code"], days)
+    result = call("sendMessage", {
+        "chat_id": parts[1],
+        "text": (
+            f"✅ Покупка подтверждена: {plan['title']}\n\n"
+            f"Твой одноразовый ключ:\n{token}\n\n"
+            "Вставь его в приложении Xeroox Cleaner — внизу «Ввести ключ».\n"
+            "Ключ работает один раз и на одном устройстве."
+        ),
+        "disable_web_page_preview": True,
+    })
+    ok = bool(result and result.get("ok"))
+    call("sendMessage", {
+        "chat_id": chat_id,
+        "text": f"Ключ для {parts[1]}: {token}\nВыдан покупателю: {'да' if ok else 'НЕТ — проверь user_id'}",
+    })
+    return True
 
 
 def unban_on_server(user_id):
@@ -136,10 +265,16 @@ def main():
             callback = update.get("callback_query") or {}
 
             if message:
+                if handle_admin_token(message):
+                    continue
                 answer(message)
             elif callback:
-                if str(callback.get("data") or "").startswith("unban:"):
+                data = str(callback.get("data") or "")
+                if data.startswith("unban:"):
                     handle_unban(callback)
+                    continue
+                if data.startswith("buy:"):
+                    handle_buy(callback)
                     continue
                 call("answerCallbackQuery", {"callback_query_id": callback.get("id")})
                 msg = callback.get("message") or {}

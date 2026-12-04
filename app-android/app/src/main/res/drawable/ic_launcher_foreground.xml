@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- метла: щётка -->
+    <path
+        android:fillColor="#FF38BDF8"
+        android:pathData="M34,70 q10,-9 21,1 q5,6 -1,11 q-11,7 -19,-2 q-5,-5 -1,-10 z" />
+
+    <!-- метла: ручка -->
+    <path
+        android:strokeColor="#FFE0F2FE"
+        android:strokeWidth="7"
+        android:strokeLineCap="round"
+        android:pathData="M52,68 L68,38" />
+
+    <!-- пузырьки и искры -->
+    <path
+        android:fillColor="#FFA5F3FC"
+        android:pathData="M30,36 l2.5,6 6,2.5 -6,2.5 -2.5,6 -2.5,-6 -6,-2.5 6,-2.5 z" />
+    <path
+        android:fillColor="#FF7DD3FC"
+        android:pathData="M77,58 l2,5 5,2 -5,2 -2,5 -2,-5 -5,-2 5,-2 z" />
+    <path
+        android:fillColor="#FFBAE6FD"
+        android:pathData="M72,25 l1.7,4.3 4.3,1.7 -4.3,1.7 -1.7,4.3 -1.7,-4.3 -4.3,-1.7 4.3,-1.7 z" />
+    <path
+        android:fillColor="#FF6EE7B7"
+        android:pathData="M40,54 l1.5,3.7 3.7,1.5 -3.7,1.5 -1.5,3.7 -1.5,-3.7 -3.7,-1.5 3.7,-1.5 z" />
+</vector>

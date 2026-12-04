@@ -21,12 +21,12 @@ object Warp {
     private const val REG_URL = "https://api.cloudflareclient.com/v0a2158/reg"
     private const val CLIENT_VERSION = "a-6.10-2158"
 
-    /** Из чего рандомим «железо» при регистрации — Cloudflare не проверяет эти поля. */
-    private val MODELS = listOf(
+    /** Из чего рандомим «железо» при регистрации — сервис не проверяет эти поля. */
+    val models: List<String> = listOf(
         "Pixel 7", "Pixel 8 Pro", "Pixel 7a", "SM-S918B", "SM-A546E", "SM-G991B",
         "2311DRK48G", "2201117TY", "CPH2451", "OnePlus 11", "XQ-DQ54", "RMX3785",
     )
-    private val LOCALES = listOf("en_US", "ru_RU", "en_GB", "de_DE", "pl_PL", "uk_UA", "tr_TR", "es_ES")
+    val locales: List<String> = listOf("en_US", "ru_RU", "en_GB", "de_DE", "pl_PL", "uk_UA", "tr_TR", "es_ES")
     private val AGENTS = listOf("okhttp/3.12.1", "okhttp/4.9.3", "okhttp/4.12.0")
 
     data class Session(
@@ -50,15 +50,21 @@ object Warp {
         return fmt.format(Date())
     }
 
-    fun register(): Session {
+    /**
+     * [modelOverride]/[localeOverride] — данные устройства из Премиум-тарифа.
+     * Если не заданы, выбирается случайная модель и локаль.
+     */
+    fun register(modelOverride: String? = null, localeOverride: String? = null): Session {
         System.setProperty("https.protocols", "TLSv1.2")
 
         val keyPair = KeyPair()
         val privateKey = keyPair.privateKey.toBase64()
         val publicKey = keyPair.publicKey.toBase64()
         val installId = randomId(22)
-        val model = MODELS[Random.nextInt(MODELS.size)]
-        val locale = LOCALES[Random.nextInt(LOCALES.size)]
+        val model = modelOverride?.takeIf { it.isNotBlank() }
+            ?: models[Random.nextInt(models.size)]
+        val locale = localeOverride?.takeIf { it.isNotBlank() }
+            ?: locales[Random.nextInt(locales.size)]
         val agent = AGENTS[Random.nextInt(AGENTS.size)]
 
         val payload = JSONObject()
@@ -87,7 +93,7 @@ object Warp {
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
             val text = stream?.bufferedReader()?.use { it.readText() } ?: ""
             if (code !in 200..299) {
-                throw IllegalStateException("Cloudflare ответил $code. Попробуй ещё раз.")
+                throw IllegalStateException("Сервис ответил $code. Попробуй ещё раз.")
             }
             text
         } finally {
