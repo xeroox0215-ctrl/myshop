@@ -51,6 +51,7 @@ fun VpnScreen() {
     var state by remember { mutableStateOf(VpnState.Off) }
     var info by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
+    var device by remember { mutableStateOf<String?>(null) }
 
     fun refreshTrace() {
         scope.launch {
@@ -69,6 +70,7 @@ fun VpnScreen() {
             try {
                 withContext(Dispatchers.IO) { WarpVpn.up(context) }
                 state = VpnState.On
+                device = WarpVpn.deviceId
                 refreshTrace()
             } catch (e: Throwable) {
                 WarpVpn.down()
@@ -78,9 +80,29 @@ fun VpnScreen() {
         }
     }
 
+    /** Новое устройство: свежая регистрация WARP — новый ключ и новый install_id. */
+    fun reroll() {
+        state = VpnState.Connecting
+        error = null
+        info = null
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { WarpVpn.up(context) }
+                state = VpnState.On
+                device = WarpVpn.deviceId
+                refreshTrace()
+            } catch (e: Throwable) {
+                WarpVpn.down()
+                state = VpnState.Error
+                error = e.message ?: "Не удалось зарегистрировать новое устройство"
+            }
+        }
+    }
+
     fun disconnect() {
         state = VpnState.Off
         info = null
+        device = null
         scope.launch {
             withContext(Dispatchers.IO) { WarpVpn.down() }
         }
@@ -184,6 +206,13 @@ fun VpnScreen() {
                         }
                     }
 
+                    if (device != null) {
+                        Text(
+                            text = "Устройство WARP: ${device!!}",
+                            fontSize = 11.sp,
+                            color = Hint,
+                        )
+                    }
                     if (info != null) {
                         Text(
                             text = info!!,
@@ -209,6 +238,20 @@ fun VpnScreen() {
                         },
                         textColor = if (state == VpnState.On) Color(0xFF3B0A0A) else Color(0xFF04202E),
                     ) { toggle() }
+
+                    if (state == VpnState.On) {
+                        OutlineButton(
+                            text = "Новое устройство",
+                            onClick = { reroll() },
+                        )
+                        Text(
+                            text = "Создаёт новую регистрацию WARP: новый ключ и новый ID устройства, потом переподключается. " +
+                                "Железные ID телефона без root сменить нельзя.",
+                            fontSize = 11.sp,
+                            color = Hint,
+                            lineHeight = 16.sp,
+                        )
+                    }
                 }
             }
 
@@ -269,6 +312,25 @@ private fun GlassCard(content: @Composable () -> Unit) {
             .padding(16.dp)
     ) {
         content()
+    }
+}
+
+@Composable
+private fun OutlineButton(text: String, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(46.dp)
+            .border(1.dp, GlassBorder, RoundedCornerShape(16.dp))
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+            color = IceSoft,
+        )
     }
 }
 

@@ -21,7 +21,7 @@ object Warp {
     private const val REG_URL = "https://api.cloudflareclient.com/v0a2158/reg"
     private const val CLIENT_VERSION = "a-6.10-2158"
 
-    data class Session(val configText: String, val config: Config)
+    data class Session(val configText: String, val config: Config, val deviceId: String)
     data class Trace(val ip: String, val loc: String)
 
     private fun randomId(length: Int): String {
@@ -104,7 +104,7 @@ object Warp {
         }
 
         val config = Config.parse(BufferedReader(StringReader(text)))
-        return Session(text, config)
+        return Session(text, config, installId)
     }
 
     /** Какой IP и какой сервер видит сайт — проверка, что туннель реально работает. */

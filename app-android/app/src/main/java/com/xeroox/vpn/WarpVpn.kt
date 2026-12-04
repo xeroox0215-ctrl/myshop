@@ -13,7 +13,16 @@ object WarpVpn {
     private var backend: GoBackend? = null
     private var tunnel: WarpTunnel? = null
 
-    /** Поднимает туннель. Блокирующий вызов — звать из Dispatchers.IO. */
+    /** ID устройства (= install_id) текущей регистрации WARP. */
+    @Volatile
+    var deviceId: String? = null
+        private set
+
+    /**
+     * Поднимает туннель с новой регистрацией WARP — это и есть «новое устройство»:
+     * Cloudflare создаёт устройство с новым ключом и новым install_id.
+     * Блокирующий вызов — звать из Dispatchers.IO.
+     */
     fun up(context: Context) {
         down()
         val session = Warp.register()
@@ -22,6 +31,7 @@ object WarpVpn {
         fresh.setState(t, Tunnel.State.UP, session.config)
         backend = fresh
         tunnel = t
+        deviceId = session.deviceId
     }
 
     fun down() {
@@ -29,6 +39,7 @@ object WarpVpn {
         val t = tunnel
         backend = null
         tunnel = null
+        deviceId = null
         if (b != null && t != null) {
             try {
                 b.setState(t, Tunnel.State.DOWN, null)
