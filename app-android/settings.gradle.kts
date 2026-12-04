@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "XerooxCleaner"
+rootProject.name = "XerooxVPN"
 include(":app")
