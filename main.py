@@ -638,6 +638,81 @@ def handle_cleaner_admin_token(message):
     return True
 
 
+# ---------------------------------------------------------------- авто-выдача Cleaner
+cleaner_delivered = set()
+cleaner_delivering = set()
+
+
+def cleaner_plan_for_order(order):
+    """По названию товара в заказе понимаем, какой тариф Cleaner купили."""
+    titles = [str(order.get('item') or '')]
+    for item in order.get('items') or []:
+        if isinstance(item, dict):
+            titles.append(str(item.get('title') or ''))
+    blob = ' '.join(titles).lower()
+    if 'cleaner' not in blob:
+        return None
+    if 'премиум' in blob or 'premium' in blob:
+        return 'prm'
+    return 'std'
+
+
+def deliver_cleaner_order(order):
+    """Заказ Cleaner оплачен — сразу шлём покупателю ключ и файл Shizuku в бот."""
+    plan_key = cleaner_plan_for_order(order)
+    if not plan_key:
+        return False
+
+    user_id = order.get('userId')
+    tx_code = str(order.get('txCode') or '')
+    if not user_id:
+        log.warning("Cleaner %s: в заказе нет userId", tx_code)
+        notify_admin_tg(
+            f"⚠️ Заказ {tx_code or '—'}: оплачен Cleaner, но в заказе нет Telegram ID покупателя.\n"
+            f"Выдай ключ вручную: /token <id> {plan_key}"
+        )
+        return False
+
+    with state_lock:
+        if tx_code in cleaner_delivered or tx_code in cleaner_delivering:
+            return False
+        cleaner_delivering.add(tx_code)
+
+    plan = CLEANER_PLANS[plan_key]
+    try:
+        token = cleaner_make_token(plan["code"])
+        result = tg_call("sendMessage", {
+            "chat_id": user_id,
+            "text": (
+                f"✅ Покупка подтверждена: {plan['title']}\n\n"
+                f"Твой одноразовый ключ:\n{token}\n\n"
+                "Вставь его в приложении Xeroox Cleaner, внизу «Ввести ключ». "
+                "Ключ работает один раз и на одном устройстве.\n\n"
+                "Ниже — файл Shizuku для очистки."
+            ),
+            "disable_web_page_preview": True,
+        }, timeout=20)
+        ok = bool(result and result.get("ok"))
+        if ok:
+            with state_lock:
+                cleaner_delivered.add(tx_code)
+            log.info("Cleaner %s: ключ %s выдан %s", tx_code, plan["code"], user_id)
+            send_shizuku(user_id)
+            notify_admin_tg(
+                f"✅ Заказ {tx_code}: {plan['title']} оплачен — ключ и Shizuku отправлены покупателю {user_id}."
+            )
+        else:
+            log.warning("Cleaner %s: не удалось написать %s", tx_code, user_id)
+            notify_admin_tg(
+                f"⚠️ Заказ {tx_code}: оплачен {plan['title']}, но бот не смог написать покупателю {user_id}.\n"
+                f"Проверь, что он запускал бота, и выдай ключ вручную: /token {user_id} {plan_key}"
+            )
+        return ok
+    finally:
+        with state_lock:
+            cleaner_delivering.discard(tx_code)
+
+
 def handle_update(update):
     """Единственный хендлер: /start, любое сообщение и нажатия кнопок."""
     try:
@@ -1271,11 +1346,16 @@ def set_order_status(tx_code, status):
         order = find_order(tx_code)
         if order is None:
             return None
+        was_paid = order.get('status') == 'Оплачено'
         order['status'] = status
 
     socketio.emit('order_status_updated', order, room='admins')
     if order.get('userId'):
         socketio.emit('order_status_updated', order, room=f"user_{order['userId']}")
+
+    # Cleaner оплачен в админ-панели — бот сам выдаёт ключ и Shizuku покупателю.
+    if status == 'Оплачено' and not was_paid:
+        threading.Thread(target=deliver_cleaner_order, args=(order,), daemon=True).start()
     return order
 
 
