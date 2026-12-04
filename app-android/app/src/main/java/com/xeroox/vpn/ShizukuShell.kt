@@ -1,6 +1,7 @@
 package com.xeroox.vpn
 
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import rikka.shizuku.Shizuku
 
@@ -12,7 +13,13 @@ import rikka.shizuku.Shizuku
 object ShizukuShell {
     const val PERMISSION_CODE = 7101
 
-    val MINECRAFT_PACKAGES = listOf("com.mojang.minecraftpe", "com.mojang.minecraftedu")
+    private val KNOWN_PACKAGES = listOf(
+        "com.mojang.minecraftpe",
+        "com.mojang.minecraftedu",
+        "com.mojang.minecraft",
+    )
+
+    data class MinecraftApp(val packageName: String, val label: String)
 
     fun isAvailable(): Boolean = try {
         Shizuku.pingBinder()
@@ -34,22 +41,63 @@ object ShizukuShell {
         }
     }
 
-    fun minecraftPackage(context: Context): String? = MINECRAFT_PACKAGES.firstOrNull { name ->
+    /**
+     * Все Minecraft на телефоне: официальный, Education и клоны (параллельные приложения).
+     * Ищет среди запускаемых приложений по имени пакета и названию, плюс известные пакеты.
+     */
+    fun minecraftApps(context: Context): List<MinecraftApp> {
+        val pm = context.packageManager
+        val found = linkedMapOf<String, MinecraftApp>()
+
         try {
-            context.packageManager.getPackageInfo(name, 0)
-            true
-        } catch (e: Exception) {
-            false
+            val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            for (info in pm.queryIntentActivities(launcher, 0)) {
+                val app = info.activityInfo.applicationInfo ?: continue
+                val pkg = app.packageName ?: continue
+                val label = try {
+                    app.loadLabel(pm).toString()
+                } catch (e: Exception) {
+                    pkg
+                }
+                if (looksLikeMinecraft(pkg, label)) {
+                    found[pkg] = MinecraftApp(pkg, label)
+                }
+            }
+        } catch (e: Throwable) {
         }
+
+        for (pkg in KNOWN_PACKAGES) {
+            try {
+                val info = pm.getApplicationInfo(pkg, 0)
+                val label = try {
+                    info.loadLabel(pm).toString()
+                } catch (e: Exception) {
+                    pkg
+                }
+                found[pkg] = MinecraftApp(pkg, label)
+            } catch (e: Exception) {
+            }
+        }
+
+        return found.values.sortedBy { it.label.lowercase() }
     }
+
+    private fun looksLikeMinecraft(pkg: String, label: String): Boolean {
+        val p = pkg.lowercase()
+        val l = label.lowercase()
+        return p.contains("minecraft") || p.contains("mojang") || l.contains("minecraft")
+    }
+
+    fun minecraftPackage(context: Context): String? =
+        minecraftApps(context).firstOrNull()?.packageName
 
     /** `pm clear` от имени shell: у игры появляется новый клиент, приложение закрывается. */
     fun clearAppData(pkg: String): String {
         val out = exec("pm clear $pkg; am force-stop $pkg").trim()
         return if (out.contains("Success", ignoreCase = true)) {
-            "Готово: данные $pkg стёрты — у Minecraft новый клиент"
+            "данные стёрты"
         } else {
-            out.ifBlank { "Команда ничего не вернула" }
+            out.ifBlank { "команда ничего не вернула" }
         }
     }
 

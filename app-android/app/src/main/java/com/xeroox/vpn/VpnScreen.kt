@@ -28,6 +28,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,7 +61,9 @@ fun VpnScreen() {
     var device by remember { mutableStateOf<String?>(null) }
     var persona by remember { mutableStateOf<String?>(null) }
     var shizukuReady by remember { mutableStateOf(ShizukuShell.hasPermission()) }
-    var pendingWipe by remember { mutableStateOf(false) }
+    var apps by remember { mutableStateOf<List<ShizukuShell.MinecraftApp>>(emptyList()) }
+    var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var pendingWipe by remember { mutableStateOf<List<String>?>(null) }
     var wipeResult by remember { mutableStateOf<String?>(null) }
 
     fun refreshTrace() {
@@ -163,30 +166,42 @@ fun VpnScreen() {
         }
     }
 
-    /** Стирает все данные Minecraft через Shizuku: `pm clear` — игра стартует с нуля, с новым клиентским UUID. */
-    fun wipeMinecraft() {
-        wipeResult = null
-        error = null
-        val pkg = ShizukuShell.minecraftPackage(context)
-        if (pkg == null) {
-            error = "Minecraft на этом телефоне не найден"
+    fun toggleSelected(pkg: String) {
+        selected = if (pkg in selected) selected - pkg else selected + pkg
+    }
+
+    /** Удаляет данные выбранных Minecraft через Shizuku: `pm clear` — игра стартует с нуля, с новым клиентским UUID. */
+    fun runWipe(pkgs: List<String>) {
+        scope.launch {
+            val lines = withContext(Dispatchers.IO) {
+                pkgs.map { pkg -> "$pkg: " + ShizukuShell.clearAppData(pkg) }
+            }
+            wipeResult = lines.joinToString("\n")
+            selected = emptySet()
+        }
+    }
+
+    fun wipe(pkgs: List<String>) {
+        if (pkgs.isEmpty()) {
+            error = "Сначала отметь, какой Minecraft стереть"
             return
         }
+        wipeResult = null
+        error = null
         when {
-            ShizukuShell.hasPermission() -> {
-                scope.launch {
-                    val result = withContext(Dispatchers.IO) { ShizukuShell.clearAppData(pkg) }
-                    wipeResult = result
-                }
-            }
+            ShizukuShell.hasPermission() -> runWipe(pkgs)
             ShizukuShell.isAvailable() -> {
-                pendingWipe = true
+                pendingWipe = pkgs
                 ShizukuShell.requestPermission()
             }
             else -> {
                 error = "Shizuku не запущен: установи Shizuku, дай ему доступ по ADB и разреши Xeroox VPN."
             }
         }
+    }
+
+    LaunchedEffect(Unit) {
+        apps = withContext(Dispatchers.IO) { ShizukuShell.minecraftApps(context) }
     }
 
     DisposableEffect(Unit) {
@@ -197,17 +212,11 @@ fun VpnScreen() {
             if (requestCode == ShizukuShell.PERMISSION_CODE) {
                 val granted = grantResult == PackageManager.PERMISSION_GRANTED
                 shizukuReady = granted
-                val wipe = pendingWipe
-                pendingWipe = false
-                if (wipe) {
-                    val pkg = ShizukuShell.minecraftPackage(context)
-                    if (pkg == null) {
-                        error = "Minecraft на этом телефоне не найден"
-                    } else if (granted) {
-                        scope.launch {
-                            val result = withContext(Dispatchers.IO) { ShizukuShell.clearAppData(pkg) }
-                            wipeResult = result
-                        }
+                val pending = pendingWipe
+                pendingWipe = null
+                if (pending != null) {
+                    if (granted) {
+                        runWipe(pending)
                     } else {
                         error = "Разрешение Shizuku не выдано — данные Minecraft не тронуты."
                     }
@@ -350,12 +359,67 @@ fun VpnScreen() {
                             color = Hint,
                             lineHeight = 16.sp,
                         )
-                        GradientButton(
-                            text = "Стереть данные Minecraft (Shizuku)",
-                            gradient = listOf(Color(0xFFFDE68A), Color(0xFFF59E0B)),
-                            textColor = Color(0xFF2B1A02),
-                            onClick = { wipeMinecraft() },
-                        )
+                        if (apps.isEmpty()) {
+                            Text(
+                                text = "Minecraft на телефоне не нашёл. Если он точно стоит — жми «Открыть настройки Minecraft» ниже.",
+                                fontSize = 11.sp,
+                                color = Warn,
+                                lineHeight = 16.sp,
+                            )
+                        } else {
+                            Text(
+                                text = "Нашёл Minecraft: ${apps.size}. Отметь, какой стереть — можно несколько.",
+                                fontSize = 11.sp,
+                                color = Hint,
+                                lineHeight = 16.sp,
+                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                apps.forEach { app ->
+                                    val checked = app.packageName in selected
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .background(Color(0x14FFFFFF), RoundedCornerShape(12.dp))
+                                            .border(1.dp, if (checked) OkGreen else GlassBorder, RoundedCornerShape(12.dp))
+                                            .clickable { toggleSelected(app.packageName) }
+                                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(16.dp)
+                                                    .background(if (checked) OkGreen else Color.Transparent, CircleShape)
+                                                    .border(1.5.dp, if (checked) OkGreen else Color(0xFF64748B), CircleShape)
+                                            )
+                                            Spacer(modifier = Modifier.width(10.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = app.label,
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = Color(0xFFF4FCFF),
+                                                )
+                                                Text(
+                                                    text = app.packageName,
+                                                    fontSize = 10.sp,
+                                                    color = Hint,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            GradientButton(
+                                text = if (selected.isEmpty()) "Стереть выбранные" else "Стереть выбранные (${selected.size})",
+                                gradient = listOf(Color(0xFFFDE68A), Color(0xFFF59E0B)),
+                                textColor = Color(0xFF2B1A02),
+                                onClick = { wipe(selected.toList()) },
+                            )
+                            OutlineButton(
+                                text = "Стереть все (${apps.size})",
+                                onClick = { wipe(apps.map { it.packageName }) },
+                            )
+                        }
                         if (wipeResult != null) {
                             Text(
                                 text = "✅ ${wipeResult!!}",
@@ -366,9 +430,9 @@ fun VpnScreen() {
                         }
                         Text(
                             text = if (shizukuReady) {
-                                "Shizuku подключён: кнопка стирает ВСЕ данные Minecraft (pm clear) — игра стартует с нуля и получает новый клиентский UUID."
+                                "Shizuku подключён: данные стираются через pm clear — игра стартует с нуля и получает новый клиентский UUID."
                             } else {
-                                "Для кнопки нужен Shizuku — отдельное приложение (shizuku.rikka.app): запусти его, дай ему доступ по ADB и разреши Xeroox VPN. Тогда данные Minecraft стираются под ноль."
+                                "Для стирания нужен Shizuku — отдельное приложение (shizuku.rikka.app): запусти его, дай ему доступ по ADB и разреши Xeroox VPN."
                             },
                             fontSize = 11.sp,
                             color = Hint,

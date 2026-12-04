@@ -8,6 +8,10 @@
         <package android:name="moe.shizuku.privileged.api" />
         <package android:name="com.mojang.minecraftpe" />
         <package android:name="com.mojang.minecraftedu" />
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
     </queries>
 
     <application
