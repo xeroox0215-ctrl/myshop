@@ -15,7 +15,7 @@
     </queries>
 
     <application
-        android:label="Xeroox Cleaner"
+        android:label="NT Clear"
         android:icon="@mipmap/ic_launcher"
         android:allowBackup="false"
         android:supportsRtl="true"

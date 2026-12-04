@@ -13,8 +13,8 @@ import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
 enum class Plan(val code: String, val title: String, val short: String, val price: String, val startParam: String) {
-    Standard("STD", "Xeroox Cleaner v1.1 · Стандарт", "Стандарт", "149 ⭐", "std"),
-    Premium("PRM", "Xeroox Cleaner v1.1 · Премиум", "Премиум", "299 ⭐", "prm");
+    Standard("STD", "NT Clear · Стандарт", "Стандарт", "75 ⭐", "std"),
+    Premium("PRM", "NT Clear · Премиум", "Премиум", "100 ⭐", "prm");
 
     companion object {
         fun byCode(code: String): Plan? = values().firstOrNull { it.code == code }

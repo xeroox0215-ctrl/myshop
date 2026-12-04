@@ -32,7 +32,7 @@ PLANS = {
     "std": {
         "code": "STD",
         "title": "Xeroox Cleaner v1.1 · Стандарт",
-        "price": "149 ⭐",
+        "price": "75 ⭐",
         "features": (
             "• наш VPN — меняйте IP когда захотите\n"
             "• удаление всех данных Minecraft в один клик\n"
@@ -42,7 +42,7 @@ PLANS = {
     "prm": {
         "code": "PRM",
         "title": "Xeroox Cleaner v1.1 · Премиум",
-        "price": "299 ⭐",
+        "price": "100 ⭐",
         "features": (
             "• всё из Стандарта\n"
             "• смена данных устройства: модель и локаль\n"

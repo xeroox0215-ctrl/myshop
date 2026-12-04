@@ -133,7 +133,7 @@ private fun PaywallScreen(onActivated: (Activation.Status) -> Unit) {
         ) {
             SupportBanner(context)
             Text(
-                text = "Xeroox Cleaner",
+                text = "NT Clear",
                 fontSize = 26.sp,
                 fontWeight = FontWeight.ExtraBold,
                 color = Color(0xFFF4FCFF),
@@ -571,7 +571,7 @@ private fun CleanerScreen(license: Activation.Status, onLogout: () -> Unit) {
                 ShizukuShell.requestPermission()
             }
             else -> {
-                error = "Shizuku не запущен: установи Shizuku, дай ему доступ по ADB и разреши Xeroox Cleaner."
+                error = "Shizuku не запущен: установи Shizuku, дай ему доступ по ADB и разреши NT Clear."
             }
         }
     }
@@ -650,7 +650,7 @@ private fun CleanerScreen(license: Activation.Status, onLogout: () -> Unit) {
         ) {
             SupportBanner(context)
             Text(
-                text = "Xeroox Cleaner",
+                text = "NT Clear",
                 fontSize = 26.sp,
                 fontWeight = FontWeight.ExtraBold,
                 color = Color(0xFFF4FCFF),
@@ -884,7 +884,7 @@ private fun CleanerScreen(license: Activation.Status, onLogout: () -> Unit) {
                         text = if (shizukuReady) {
                             "Shizuku подключён: данные стираются через pm clear — игра стартует с нуля и получает новый клиентский UUID."
                         } else {
-                            "Для стирания нужен Shizuku — отдельное приложение (shizuku.rikka.app): запусти его, дай ему доступ по ADB и разреши Xeroox Cleaner. Shizuku выдаётся после покупки тарифа."
+                            "Для стирания нужен Shizuku — отдельное приложение (shizuku.rikka.app): запусти его, дай ему доступ по ADB и разреши NT Clear. Shizuku выдаётся после покупки тарифа."
                         },
                         fontSize = 11.sp,
                         color = Hint,
@@ -1019,13 +1019,41 @@ private fun CleanerScreen(license: Activation.Status, onLogout: () -> Unit) {
                 }
             }
 
-            OutlineButton(text = "Выйти с аккаунта", onClick = { showLogout = true })
-            Text(
-                text = "Тариф забудется, и снова появится поле ключа. Этот же ключ на этом телефоне снова сработает, другой ключ — тоже.",
-                fontSize = 11.sp,
-                color = Hint,
-                lineHeight = 16.sp,
-            )
+            GlassCard {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .background(Color(0x33FCA5A5), RoundedCornerShape(12.dp))
+                                .border(1.dp, Color(0x66FCA5A5), RoundedCornerShape(12.dp)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(text = "↩", fontSize = 16.sp, color = Color(0xFFFCA5A5))
+                        }
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Выйти с аккаунта",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFFF4FCFF),
+                            )
+                            Text(
+                                text = "Тариф забудется, и снова появится поле ключа. Этот же ключ на этом телефоне снова сработает, другой ключ — тоже.",
+                                fontSize = 10.5.sp,
+                                color = Hint,
+                                lineHeight = 15.sp,
+                            )
+                        }
+                    }
+                    GradientButton(
+                        text = "Выйти с аккаунта",
+                        gradient = listOf(Color(0xFFFCA5A5), Color(0xFFF87171)),
+                        textColor = Color(0xFF3B0A0A),
+                    ) { showLogout = true }
+                }
+            }
 
             if (showLogout) {
                 AlertDialog(
