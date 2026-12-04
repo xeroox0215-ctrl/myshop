@@ -76,7 +76,9 @@ object Warp {
             conn.disconnect()
         }
 
-        val result = JSONObject(response).getJSONObject("result")
+        // API отдаёт конфиг либо в корне, либо внутри "result" — поддерживаем оба вида.
+        val root = JSONObject(response)
+        val result = if (root.has("result")) root.getJSONObject("result") else root
         val cfg = result.getJSONObject("config")
         val peer = cfg.getJSONArray("peers").getJSONObject(0)
         val peerKey = peer.getString("public_key")

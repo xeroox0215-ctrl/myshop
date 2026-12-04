@@ -3,11 +3,10 @@ package com.xeroox.vpn
 import android.content.Context
 import com.wireguard.android.backend.GoBackend
 import com.wireguard.android.backend.Tunnel
-import com.wireguard.config.Config
 
-class WarpTunnel(private val config: Config) : Tunnel {
+class WarpTunnel : Tunnel {
     override fun getName(): String = "warp"
-    override fun getConfig(): Config = config
+    override fun onStateChange(newState: Tunnel.State) {}
 }
 
 object WarpVpn {
@@ -19,7 +18,7 @@ object WarpVpn {
         down()
         val session = Warp.register()
         val fresh = GoBackend(context.applicationContext)
-        val t = WarpTunnel(session.config)
+        val t = WarpTunnel()
         fresh.setState(t, Tunnel.State.UP, session.config)
         backend = fresh
         tunnel = t
