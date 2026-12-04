@@ -27,8 +27,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -129,6 +131,7 @@ private fun PaywallScreen(onActivated: (Activation.Status) -> Unit) {
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            SupportBanner(context)
             Text(
                 text = "Xeroox Cleaner",
                 fontSize = 26.sp,
@@ -361,6 +364,7 @@ private fun CleanerScreen(license: Activation.Status, onLogout: () -> Unit) {
 
     // Админ-панель: 5 нажатий по строке тарифа.
     var adminOpen by remember { mutableStateOf(false) }
+    var showLogout by remember { mutableStateOf(false) }
     var taps by remember { mutableStateOf(0) }
     var inspectKey by remember { mutableStateOf("") }
     var inspectResult by remember { mutableStateOf<String?>(null) }
@@ -644,6 +648,7 @@ private fun CleanerScreen(license: Activation.Status, onLogout: () -> Unit) {
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            SupportBanner(context)
             Text(
                 text = "Xeroox Cleaner",
                 fontSize = 26.sp,
@@ -729,7 +734,7 @@ private fun CleanerScreen(license: Activation.Status, onLogout: () -> Unit) {
                         textColor = if (state == VpnState.On) Color(0xFF3B0A0A) else Color(0xFF04202E),
                     ) { toggle() }
 
-                    if (state == VpnState.On) {
+                    if (state == VpnState.On && license.plan == Plan.Premium) {
                         OutlineButton(
                             text = "Новая личность",
                             onClick = { reroll() },
@@ -1014,13 +1019,27 @@ private fun CleanerScreen(license: Activation.Status, onLogout: () -> Unit) {
                 }
             }
 
-            OutlineButton(text = "Выйти с аккаунта", onClick = { onLogout() })
+            OutlineButton(text = "Выйти с аккаунта", onClick = { showLogout = true })
             Text(
                 text = "Тариф забудется, и снова появится поле ключа. Этот же ключ на этом телефоне снова сработает, другой ключ — тоже.",
                 fontSize = 11.sp,
                 color = Hint,
                 lineHeight = 16.sp,
             )
+
+            if (showLogout) {
+                AlertDialog(
+                    onDismissRequest = { showLogout = false },
+                    title = { Text("Выход с аккаунта") },
+                    text = { Text("ВЫ УВЕРЕН ЧТО ХОТИТЕ ВЫЙТИ С АККАУНТА ВАШ ТАРИФ БУДЕТ ОБНУЛЕН, ДАННАЯ ФУНКЦИЯ СДЕЛАНА В ЦЕЛЯХ ТЕСТА.") },
+                    confirmButton = {
+                        TextButton(onClick = { showLogout = false; onLogout() }) { Text("Выйти") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showLogout = false }) { Text("Отмена") }
+                    },
+                )
+            }
 
             Box(
                 modifier = Modifier
@@ -1050,6 +1069,39 @@ private fun CleanerScreen(license: Activation.Status, onLogout: () -> Unit) {
                 }
             }
             Spacer(modifier = Modifier.height(8.dp))
+        }
+    }
+}
+
+// ------------------------------------------------------------------ баннер поддержки
+
+@Composable
+private fun SupportBanner(context: Context) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Color(0x14F4FCFF), RoundedCornerShape(18.dp))
+            .border(1.dp, GlassBorder, RoundedCornerShape(18.dp))
+            .clickable { openUrl(context, "https://t.me/xerooxstor_bot?start=support") }
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(text = "🛟", fontSize = 20.sp)
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Поддержка",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFFF4FCFF),
+                )
+                Text(
+                    text = "Написать в бот @xerooxstor_bot",
+                    fontSize = 11.sp,
+                    color = Hint,
+                )
+            }
+            Text(text = "›", fontSize = 20.sp, color = IceSoft)
         }
     }
 }

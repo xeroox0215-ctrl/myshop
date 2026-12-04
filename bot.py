@@ -74,20 +74,17 @@ def call(method, payload=None, timeout=30):
 
 
 def keyboard(user_id=None):
-    """Кнопки магазина; админ-панель видит только админ."""
+    """Кнопки магазина: только вход в магазин."""
     rows = [
         [{"text": "Открыть магазин", "web_app": {"url": WEBAPP_URL}}],
-        [{"text": "Cleaner v1.1 · Стандарт — 149 ⭐", "callback_data": "buy:std"}],
-        [{"text": "Cleaner v1.1 · Премиум — 299 ⭐", "callback_data": "buy:prm"}],
     ]
-    if user_id == ADMIN_ID:
-        rows.append([{"text": "🛠 Админ-панель", "callback_data": "admin:panel"}])
     return {"inline_keyboard": rows}
 
 GREETING = (
     "Привет! Это магазин Xeroox Cleaner.\n\n"
     "Cleaner v1.1 — VPN, который меняет ваш IP, и удаление всех данных Minecraft в один клик.\n"
-    "Выбери тариф ниже или открой магазин."
+    "Поддержка: вы должны перейти в бота и там написать в поддержку — опишите проблему, админ поможет.\n"
+    "Открой магазин по кнопке ниже."
 )
 
 
@@ -111,7 +108,7 @@ def make_token(plan_code, days=0):
 
 # ------------------------------------------------------- админ-фейк (только админ)
 ADMIN_FAKE_FILE = os.path.join(BOT_DIR, "admin_fake.json")
-admin_fake = {"enabled": False}
+admin_fake = {"enabled": True}
 
 
 def load_admin_fake():
@@ -121,7 +118,7 @@ def load_admin_fake():
             data = json.load(fh)
         admin_fake["enabled"] = bool((data or {}).get("enabled"))
     except Exception:  # noqa: BLE001
-        admin_fake["enabled"] = False
+        admin_fake["enabled"] = True
 
 
 def save_admin_fake():
@@ -500,6 +497,18 @@ def main():
 
             if message:
                 if handle_admin_token(message):
+                    continue
+                text = (message.get("text") or "").strip()
+                sender = (message.get("from") or {}).get("id")
+                if text.startswith("/admin") and sender == ADMIN_ID:
+                    chat_id = (message.get("chat") or {}).get("id")
+                    if chat_id:
+                        call("sendMessage", {
+                            "chat_id": chat_id,
+                            "text": admin_panel_text(),
+                            "reply_markup": admin_panel_keyboard(),
+                            "disable_web_page_preview": True,
+                        })
                     continue
                 answer(message)
             elif callback:
