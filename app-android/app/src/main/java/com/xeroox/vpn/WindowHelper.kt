@@ -65,16 +65,20 @@ class WindowHelper : AccessibilityService() {
     private var swipeDirectionForward = true
 
     /** Держим палец на джойстике 5 секунд — персонаж бежит вперёд 5 с. */
-    private val swipeDuration = 5000L
+    private val forwardDuration = 5000L
+
+    /** Назад идём дольше, чтобы выйти из стены/ямки. */
+    private val backwardDuration = 6500L
 
     /** Длина одного прохода; следующий стартует почти без паузы. */
-    private val walkTime = 5000L
+    private val walkTime = 6500L
 
     /** Короткий зазор, чтобы джойстик отпустился перед обратным свайпом. */
     private val pauseTime = 500L
 
     /** Ход джойстика: полное отклонение, X при этом не меняется. */
-    private val swipeDistance = 300f
+    private val forwardDistance = 300f
+    private val backwardDistance = 400f
 
     /** Координата джойстика: центр плавающей кнопки, поставленной на джойстик. */
     private var joystickX = 0f
@@ -330,21 +334,31 @@ class WindowHelper : AccessibilityService() {
         // поэтому персонаж не уводит ни влево, ни вправо.
         val metrics = resources.displayMetrics
         val height = metrics.heightPixels.toFloat()
+        val width = metrics.widthPixels.toFloat()
         val margin = metrics.density * 24f
+        val marginX = metrics.density * 32f
+        val distance = if (swipeDirectionForward) forwardDistance else backwardDistance
+        val duration = if (swipeDirectionForward) forwardDuration else backwardDuration
         val endY = if (swipeDirectionForward) {
-            (joystickY - swipeDistance).coerceAtLeast(margin)
+            (joystickY - distance).coerceAtLeast(margin)
         } else {
-            (joystickY + swipeDistance).coerceAtMost(height - margin)
+            (joystickY + distance).coerceAtMost(height - margin)
         }
         if (abs(endY - joystickY) < metrics.density * 16f) return
+        // Назад джойстик чуть уводит влево — компенсируем малым сдвигом вправо.
+        val endX = if (swipeDirectionForward) {
+            joystickX
+        } else {
+            (joystickX + metrics.density * 12f).coerceIn(marginX, (width - marginX).coerceAtLeast(marginX))
+        }
 
         val path = Path().apply {
             moveTo(joystickX, joystickY)
-            lineTo(joystickX, endY)
+            lineTo(endX, endY)
         }
 
         val gesture = GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(path, 0, swipeDuration))
+            .addStroke(GestureDescription.StrokeDescription(path, 0, duration))
             .build()
 
         dispatchGesture(gesture, object : GestureResultCallback() {
