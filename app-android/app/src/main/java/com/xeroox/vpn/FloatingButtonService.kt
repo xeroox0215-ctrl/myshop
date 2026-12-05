@@ -4,8 +4,10 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
@@ -24,8 +26,8 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * Плавающая круглая кнопка поверх других приложений (SYSTEM_ALERT_WINDOW).
- * Меню «Бег» / «Стоп» шлёт команды в WindowHelper.
+ * Плавающая кнопка поверх других приложений (SYSTEM_ALERT_WINDOW).
+ * Меню: «Бег», «Стоп», «Сохранить точку» — команды в WindowHelper.
  */
 class FloatingButtonService : Service() {
 
@@ -34,12 +36,15 @@ class FloatingButtonService : Service() {
         private const val NOTIFICATION_ID = 4201
 
         private const val BUTTON_DP = 56
-        private const val MENU_WIDTH_DP = 116
+        private const val MENU_WIDTH_DP = 148
         private const val MENU_GAP_DP = 8
         private const val DRAG_SLOP_DP = 4
+        private const val STOP_CHIP_TOP_DP = 48
 
         private val ACCENT = 0xFFFF1493.toInt()
         private val STOP_BG = 0xFF2E2E3A.toInt()
+        private val POINT_BG = 0xFF1F6FEB.toInt()
+        private val CHIP_BG = 0xFFD32F2F.toInt()
         private val MENU_BG = 0xF014141B.toInt()
     }
 
@@ -51,6 +56,11 @@ class FloatingButtonService : Service() {
     private var menu: LinearLayout? = null
     private var menuParams: WindowManager.LayoutParams? = null
 
+    private var stopChip: TextView? = null
+    private var stopParams: WindowManager.LayoutParams? = null
+
+    private var stateReceiverRegistered = false
+
     private var touchDownX = 0f
     private var touchDownY = 0f
     private var dragOriginX = 0
@@ -58,6 +68,18 @@ class FloatingButtonService : Service() {
     private var moved = false
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    /** Показывает кнопку или «Стоп» по статусу из WindowHelper. */
+    private val stateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != WindowHelper.ACTION_STATE) return
+            if (intent.getBooleanExtra(WindowHelper.EXTRA_RUNNING, false)) {
+                showStopChip()
+            } else {
+                showFloatingButton()
+            }
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -76,27 +98,41 @@ class FloatingButtonService : Service() {
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             overlayType(),
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.START
         }
 
+        stopParams = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            overlayType(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            y = dp(STOP_CHIP_TOP_DP)
+        }
+
+        registerStateReceiver()
         addFloatingButton()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (button == null && Settings.canDrawOverlays(this)) addFloatingButton()
+        if (button == null && stopChip == null && Settings.canDrawOverlays(this)) {
+            addFloatingButton()
+        }
         return START_NOT_STICKY
     }
 
     override fun onDestroy() {
-        closeMenu()
-        button?.let { view ->
-            if (view.parent != null) windowManager.removeView(view)
-        }
-        button = null
-        buttonParams = null
+        unregisterStateReceiver()
+        hideStopChip()
+        hideFloatingButton()
         menu = null
         menuParams = null
         super.onDestroy()
@@ -122,7 +158,8 @@ class FloatingButtonService : Service() {
             size,
             size,
             overlayType(),
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.START
@@ -133,6 +170,19 @@ class FloatingButtonService : Service() {
         windowManager.addView(view, params)
         button = view
         buttonParams = params
+    }
+
+    private fun showFloatingButton() {
+        if (stopChip != null) hideStopChip()
+        addFloatingButton()
+    }
+
+    private fun hideFloatingButton() {
+        closeMenu()
+        val view = button
+        if (view != null && view.parent != null) windowManager.removeView(view)
+        button = null
+        buttonParams = null
     }
 
     /** Тап открывает/закрывает меню, движение — перетаскивает кнопку. */
@@ -180,6 +230,79 @@ class FloatingButtonService : Service() {
                 }
             }
         }
+    }
+
+    // --- окно «Стоп» --------------------------------------------------------
+
+    private fun showStopChip() {
+        hideFloatingButton()
+        if (stopChip != null) return
+        val params = stopParams ?: return
+
+        val view = TextView(this).apply {
+            text = "■ Стоп"
+            setTextColor(Color.WHITE)
+            textSize = 16f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setPadding(dp(20), dp(12), dp(20), dp(12))
+            background = roundedBackground(CHIP_BG, dp(22).toFloat())
+            elevation = dp(8).toFloat()
+            setOnClickListener { requestStop() }
+        }
+
+        windowManager.addView(view, params)
+        stopChip = view
+    }
+
+    private fun hideStopChip() {
+        val view = stopChip
+        if (view != null && view.parent != null) windowManager.removeView(view)
+        stopChip = null
+    }
+
+    // --- команды ------------------------------------------------------------
+
+    private fun requestStart() {
+        getSharedPreferences(WindowHelper.PREFS, MODE_PRIVATE).edit()
+            .putBoolean(WindowHelper.KEY_RUNNING, true)
+            .apply()
+        sendCommand(WindowHelper.ACTION_START)
+        closeMenu()
+        showStopChip()
+    }
+
+    private fun requestStop() {
+        // Мгновенный рубильник: даже если broadcast не дойдёт, цикл увидит флаг.
+        getSharedPreferences(WindowHelper.PREFS, MODE_PRIVATE).edit()
+            .putBoolean(WindowHelper.KEY_RUNNING, false)
+            .apply()
+        sendCommand(WindowHelper.ACTION_STOP)
+        showFloatingButton()
+    }
+
+    /** Команда только своему приложению: приёмник в WindowHelper защищён permission. */
+    private fun sendCommand(action: String) {
+        val intent = Intent(action)
+        intent.setPackage(packageName)
+        sendBroadcast(intent)
+    }
+
+    /** Сохраняет текущую позицию кнопки как точку джойстика для WindowHelper. */
+    private fun savePoint() {
+        val view = button
+        if (view == null) {
+            Toast.makeText(this, "Кнопка не на экране", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val location = IntArray(2)
+        view.getLocationOnScreen(location)
+        getSharedPreferences(WindowHelper.PREFS, MODE_PRIVATE).edit()
+            .putFloat(WindowHelper.KEY_X, location[0].toFloat())
+            .putFloat(WindowHelper.KEY_Y, location[1].toFloat())
+            .apply()
+        Toast.makeText(this, "Точка сохранена: ${location[0]}, ${location[1]}", Toast.LENGTH_SHORT).show()
+        closeMenu()
     }
 
     // --- меню ---------------------------------------------------------------
@@ -231,8 +354,9 @@ class FloatingButtonService : Service() {
             setPadding(dp(8), dp(8), dp(8), dp(8))
             elevation = dp(8).toFloat()
 
-            addView(menuButton("Бег", ACCENT, width, 0, WindowHelper.ACTION_START))
-            addView(menuButton("Стоп", STOP_BG, width, dp(6), WindowHelper.ACTION_STOP))
+            addView(menuButton("Бег", ACCENT, width, 0) { requestStart() })
+            addView(menuButton("Стоп", STOP_BG, width, dp(6)) { requestStop() })
+            addView(menuButton("Сохранить точку", POINT_BG, width, dp(6)) { savePoint() })
         }
     }
 
@@ -241,7 +365,7 @@ class FloatingButtonService : Service() {
         color: Int,
         width: Int,
         topMargin: Int,
-        action: String,
+        onClick: () -> Unit,
     ): TextView = TextView(this).apply {
         text = title
         setTextColor(Color.WHITE)
@@ -256,17 +380,39 @@ class FloatingButtonService : Service() {
         ).apply {
             this.topMargin = topMargin
         }
-        setOnClickListener {
-            sendCommand(action)
-            closeMenu()
+        setOnClickListener { onClick() }
+    }
+
+    // --- приёмник статуса ----------------------------------------------------
+
+    private fun registerStateReceiver() {
+        if (stateReceiverRegistered) return
+        val filter = IntentFilter(WindowHelper.ACTION_STATE)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(
+                    stateReceiver,
+                    filter,
+                    WindowHelper.CONTROL_PERMISSION,
+                    null,
+                    Context.RECEIVER_NOT_EXPORTED,
+                )
+            } else {
+                registerReceiver(stateReceiver, filter, WindowHelper.CONTROL_PERMISSION, null)
+            }
+            stateReceiverRegistered = true
+        } catch (e: Exception) {
+            // Статус не критичен: кнопки всё равно работают.
         }
     }
 
-    /** Команда только своему приложению: приёмник в WindowHelper защищён permission. */
-    private fun sendCommand(action: String) {
-        val intent = Intent(action)
-        intent.setPackage(packageName)
-        sendBroadcast(intent)
+    private fun unregisterStateReceiver() {
+        if (!stateReceiverRegistered) return
+        stateReceiverRegistered = false
+        try {
+            unregisterReceiver(stateReceiver)
+        } catch (e: Exception) {
+        }
     }
 
     // --- мелочи -------------------------------------------------------------
