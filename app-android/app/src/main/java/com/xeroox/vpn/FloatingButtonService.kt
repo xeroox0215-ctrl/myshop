@@ -25,7 +25,7 @@ import kotlin.math.roundToInt
 
 /**
  * Плавающая круглая кнопка поверх других приложений (SYSTEM_ALERT_WINDOW).
- * Пока только интерфейс: перетаскивание и меню «Бег» / «Стоп».
+ * Меню «Бег» / «Стоп» шлёт команды в WindowHelper.
  */
 class FloatingButtonService : Service() {
 
@@ -231,8 +231,8 @@ class FloatingButtonService : Service() {
             setPadding(dp(8), dp(8), dp(8), dp(8))
             elevation = dp(8).toFloat()
 
-            addView(menuButton("Бег", ACCENT, width, 0, "Бег: логика появится позже"))
-            addView(menuButton("Стоп", STOP_BG, width, dp(6), "Стоп: логика появится позже"))
+            addView(menuButton("Бег", ACCENT, width, 0, WindowHelper.ACTION_START))
+            addView(menuButton("Стоп", STOP_BG, width, dp(6), WindowHelper.ACTION_STOP))
         }
     }
 
@@ -241,7 +241,7 @@ class FloatingButtonService : Service() {
         color: Int,
         width: Int,
         topMargin: Int,
-        message: String,
+        action: String,
     ): TextView = TextView(this).apply {
         text = title
         setTextColor(Color.WHITE)
@@ -257,9 +257,16 @@ class FloatingButtonService : Service() {
             this.topMargin = topMargin
         }
         setOnClickListener {
-            Toast.makeText(this@FloatingButtonService, message, Toast.LENGTH_SHORT).show()
+            sendCommand(action)
             closeMenu()
         }
+    }
+
+    /** Команда только своему приложению: приёмник в WindowHelper защищён permission. */
+    private fun sendCommand(action: String) {
+        val intent = Intent(action)
+        intent.setPackage(packageName)
+        sendBroadcast(intent)
     }
 
     // --- мелочи -------------------------------------------------------------

@@ -2,18 +2,34 @@ package com.xeroox.vpn
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Path
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
-import android.util.Log
 import android.widget.Toast
 
 class WindowHelper : AccessibilityService() {
 
-    private val TAG = "WindowHelper"
+    companion object {
+        private const val TAG = "WindowHelper"
+
+        /** Команды от плавающей кнопки (FloatingButtonService). */
+        const val ACTION_START = "START_AUTOMATION"
+        const val ACTION_STOP = "STOP_AUTOMATION"
+
+        /** Приёмник защищён: команды может слать только это же приложение. */
+        const val CONTROL_PERMISSION = "com.xeroox.vpn.permission.CONTROL_AUTOMATION"
+    }
+
     private var isRunning = false
+    private var receiverRegistered = false
     private val handler = Handler(Looper.getMainLooper())
     private var swipeDirectionForward = true
 
@@ -33,12 +49,21 @@ class WindowHelper : AccessibilityService() {
         }
     }
 
+    /** Слушает «Старт»/«Стоп» от плавающего меню. */
+    private val commandReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                ACTION_START -> startAutomation()
+                ACTION_STOP -> stopFromCommand()
+            }
+        }
+    }
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         Log.d(TAG, "Сервис подключен")
-        Toast.makeText(this, "Утилита тестирования запущена", Toast.LENGTH_SHORT).show()
-        isRunning = true
-        handler.post(runnable)
+        registerCommandReceiver()
+        Toast.makeText(this, "NT Clear: управляй кнопками «Бег» и «Стоп»", Toast.LENGTH_SHORT).show()
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -62,10 +87,66 @@ class WindowHelper : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        unregisterCommandReceiver()
         super.onDestroy()
         isRunning = false
         handler.removeCallbacks(runnable)
     }
+
+    // --- команды от плавающей кнопки ---------------------------------------
+
+    private fun registerCommandReceiver() {
+        if (receiverRegistered) return
+        val filter = IntentFilter().apply {
+            addAction(ACTION_START)
+            addAction(ACTION_STOP)
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(
+                    commandReceiver,
+                    filter,
+                    CONTROL_PERMISSION,
+                    null,
+                    Context.RECEIVER_NOT_EXPORTED,
+                )
+            } else {
+                registerReceiver(commandReceiver, filter, CONTROL_PERMISSION, null)
+            }
+            receiverRegistered = true
+        } catch (e: Exception) {
+            Log.e(TAG, "Не удалось подписаться на команды: ${e.message}")
+        }
+    }
+
+    private fun unregisterCommandReceiver() {
+        if (!receiverRegistered) return
+        receiverRegistered = false
+        try {
+            unregisterReceiver(commandReceiver)
+        } catch (e: Exception) {
+            Log.e(TAG, "Не удалось отписаться от команд: ${e.message}")
+        }
+    }
+
+    /** Старт авто-бега по кнопке «Бег». */
+    private fun startAutomation() {
+        if (isRunning) return
+        isRunning = true
+        handler.removeCallbacks(runnable)
+        handler.post(runnable)
+        Toast.makeText(this, "Авто-бег запущен", Toast.LENGTH_SHORT).show()
+    }
+
+    /** Стоп по кнопке: без ухода на домашний экран. */
+    private fun stopFromCommand() {
+        if (!isRunning) return
+        isRunning = false
+        handler.removeCallbacks(runnable)
+        Toast.makeText(this, "Авто-бег остановлен", Toast.LENGTH_SHORT).show()
+    }
+
+    // --- авто-бег -----------------------------------------------------------
 
     private fun performWalk() {
         if (!isRunning) return
