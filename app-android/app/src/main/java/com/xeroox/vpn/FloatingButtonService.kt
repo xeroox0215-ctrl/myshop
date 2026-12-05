@@ -170,8 +170,26 @@ class FloatingButtonService : Service() {
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = dp(16)
-            y = dp(120)
+            // Кнопка возвращается на своё место: иначе после «Стоп» она прыгает
+            // в угол и следующий «Бег» свайпает от угла, а не от джойстика.
+            val metrics = resources.displayMetrics
+            val savedPrefs = getSharedPreferences(WindowHelper.PREFS, MODE_PRIVATE)
+            val savedX = savedPrefs.getFloat(WindowHelper.KEY_X, -1f)
+            val savedY = savedPrefs.getFloat(WindowHelper.KEY_Y, -1f)
+            val defaultX = dp(16)
+            val defaultY = dp(120)
+            x = if (savedX >= 0f) {
+                (savedX - size / 2f).roundToInt()
+                    .coerceIn(0, (metrics.widthPixels - size).coerceAtLeast(0))
+            } else {
+                defaultX
+            }
+            y = if (savedY >= 0f) {
+                (savedY - size / 2f).roundToInt()
+                    .coerceIn(0, (metrics.heightPixels - size).coerceAtLeast(0))
+            } else {
+                defaultY
+            }
         }
 
         windowManager.addView(view, params)
