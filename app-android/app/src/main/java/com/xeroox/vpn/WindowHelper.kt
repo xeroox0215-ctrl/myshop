@@ -73,6 +73,13 @@ class WindowHelper : AccessibilityService() {
     /** Ход джойстика: полное отклонение, X при этом не меняется. */
     private val swipeDistance = 300f
 
+    /**
+     * Компенсация увода влево: если игра считает джойстик от центра базы, а не
+     * от точки касания, палец уходит вверх-влево. Чуть смещаем конец вправо.
+     * 0.18 — примерно 10° правее вертикали.
+     */
+    private val driftRightRatio = 0.18f
+
     /** Координата джойстика: центр плавающей кнопки, поставленной на джойстик. */
     private var joystickX = 0f
     private var joystickY = 0f
@@ -311,19 +318,25 @@ class WindowHelper : AccessibilityService() {
         // иначе жест попадает в системный UI и открывает шторку.
         if (!isGameInForeground()) return
 
-        // X не меняется, свайп только вверх/вниз и не выходит за экран.
-        val height = resources.displayMetrics.heightPixels.toFloat()
-        val margin = resources.displayMetrics.density * 24f
+        // Свайп вверх/вниз и не выходит за экран; конец чуть правее —
+        // против ухода влево, когда джойстик считается от центра базы.
+        val metrics = resources.displayMetrics
+        val height = metrics.heightPixels.toFloat()
+        val width = metrics.widthPixels.toFloat()
+        val margin = metrics.density * 24f
+        val marginX = metrics.density * 32f
         val endY = if (swipeDirectionForward) {
             (joystickY - swipeDistance).coerceAtLeast(margin)
         } else {
             (joystickY + swipeDistance).coerceAtMost(height - margin)
         }
-        if (abs(endY - joystickY) < resources.displayMetrics.density * 16f) return
+        if (abs(endY - joystickY) < metrics.density * 16f) return
+        val endX = (joystickX + swipeDistance * driftRightRatio)
+            .coerceIn(marginX, (width - marginX).coerceAtLeast(marginX))
 
         val path = Path().apply {
             moveTo(joystickX, joystickY)
-            lineTo(joystickX, endY)
+            lineTo(endX, endY)
         }
 
         val gesture = GestureDescription.Builder()
