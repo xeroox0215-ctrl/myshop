@@ -10,8 +10,12 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,6 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -118,12 +123,9 @@ private fun PaywallScreen(onActivated: (Activation.Status) -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    listOf(Color(0xFF0B2038), Color(0xFF060F1C), Color(0xFF04090F))
-                )
-            )
+            .background(BgBlack)
     ) {
+        GlassBackdrop(modifier = Modifier.fillMaxSize())
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -635,12 +637,9 @@ private fun CleanerScreen(license: Activation.Status, onLogout: () -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    listOf(Color(0xFF0B2038), Color(0xFF060F1C), Color(0xFF04090F))
-                )
-            )
+            .background(BgBlack)
     ) {
+        GlassBackdrop(modifier = Modifier.fillMaxSize())
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -1138,18 +1137,35 @@ private fun SupportBanner(context: Context) {
 
 @Composable
 private fun Chip(text: String, selected: Boolean, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
     Box(
         modifier = Modifier
             .padding(end = 6.dp)
-            .background(if (selected) OkGreen else Color(0x14FFFFFF), RoundedCornerShape(999.dp))
-            .border(1.dp, if (selected) OkGreen else GlassBorder, RoundedCornerShape(999.dp))
-            .clickable { onClick() }
+            .background(
+                when {
+                    pressed -> Color(0xFFD0D0D0)
+                    selected -> Color(0xFFF2F2F2)
+                    else -> GlassWhiteSoft
+                },
+                RoundedCornerShape(999.dp),
+            )
+            .border(
+                1.dp,
+                if (selected) Color(0x66FFFFFF) else GlassBorder,
+                RoundedCornerShape(999.dp),
+            )
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+            )
             .padding(horizontal = 10.dp, vertical = 6.dp)
     ) {
         Text(
             text = text,
             fontSize = 11.sp,
-            color = if (selected) Color(0xFF04231A) else IceSoft,
+            color = if (selected) Color(0xFF0A0A0A) else TextPrimary,
         )
     }
 }
@@ -1159,7 +1175,10 @@ private fun GlassCard(content: @Composable () -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .background(Glass, RoundedCornerShape(20.dp))
+            .background(
+                Brush.verticalGradient(listOf(GlassWhite, Color(0x0AFFFFFF))),
+                RoundedCornerShape(20.dp),
+            )
             .border(1.dp, GlassBorder, RoundedCornerShape(20.dp))
             .padding(16.dp)
     ) {
@@ -1169,23 +1188,44 @@ private fun GlassCard(content: @Composable () -> Unit) {
 
 @Composable
 private fun OutlineButton(text: String, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.97f else 1f,
+        animationSpec = spring(dampingRatio = 0.6f, stiffness = 600f),
+        label = "outlineScale",
+    )
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(46.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .background(
+                if (pressed) GlassPressed else GlassWhiteSoft,
+                RoundedCornerShape(16.dp),
+            )
             .border(1.dp, GlassBorder, RoundedCornerShape(16.dp))
-            .clickable { onClick() },
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = text,
             fontSize = 14.sp,
             fontWeight = FontWeight.Bold,
-            color = IceSoft,
+            color = TextPrimary,
         )
     }
 }
 
+/** Все кнопки белые (стекло), при нажатии — серые. */
+@Suppress("UNUSED_PARAMETER")
 @Composable
 private fun GradientButton(
     text: String,
@@ -1193,19 +1233,38 @@ private fun GradientButton(
     textColor: Color,
     onClick: () -> Unit,
 ) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.97f else 1f,
+        animationSpec = spring(dampingRatio = 0.6f, stiffness = 600f),
+        label = "buttonScale",
+    )
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(50.dp)
-            .background(Brush.horizontalGradient(gradient), RoundedCornerShape(16.dp))
-            .clickable { onClick() },
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .background(
+                if (pressed) Color(0xFFD0D0D0) else Color(0xFFF4F4F4),
+                RoundedCornerShape(16.dp),
+            )
+            .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(16.dp))
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = text,
             fontSize = 16.sp,
             fontWeight = FontWeight.ExtraBold,
-            color = textColor,
+            color = Color(0xFF0A0A0A),
         )
     }
 }

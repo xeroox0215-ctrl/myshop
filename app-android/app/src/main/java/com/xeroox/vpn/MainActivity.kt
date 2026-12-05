@@ -9,7 +9,10 @@ import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
@@ -64,14 +67,18 @@ fun StartAutomationButton() {
             context.startActivity(intent)
             android.widget.Toast.makeText(context, "Найди 'NT Clear' в списке и включи", android.widget.Toast.LENGTH_LONG).show()
         },
-        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF1493)),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = Color(0xFFF4F4F4),
+            contentColor = Color(0xFF0A0A0A),
+        ),
+        shape = RoundedCornerShape(16.dp),
         modifier = Modifier
             .fillMaxWidth()
             .padding(bottom = 12.dp)
     ) {
         Text(
             text = "Включить авто-бег (Тест)",
-            color = Color.White,
+            color = Color(0xFF0A0A0A),
             fontSize = 16.sp
         )
     }
@@ -108,9 +115,14 @@ fun FloatingButtonToggle() {
                 ).show()
             }
         },
-        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E2E3A)),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = Color(0x1FFFFFFF),
+            contentColor = Color.White,
+        ),
+        shape = RoundedCornerShape(16.dp),
         modifier = Modifier
             .fillMaxWidth()
+            .border(1.dp, Color(0x2EFFFFFF), RoundedCornerShape(16.dp))
             .padding(bottom = 16.dp)
     ) {
         Text(
