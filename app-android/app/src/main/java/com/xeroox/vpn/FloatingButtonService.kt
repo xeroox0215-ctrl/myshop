@@ -11,6 +11,7 @@ import android.content.IntentFilter
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
+import android.animation.ValueAnimator
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.IBinder
@@ -43,11 +44,13 @@ class FloatingButtonService : Service() {
         private const val DRAG_SLOP_DP = 4
         private const val STOP_CHIP_TOP_DP = 48
 
-        private val ACCENT = 0xFFFF1493.toInt()
+        private val ACCENT = 0xFFF2F2F2.toInt()
+        private val ACCENT_TEXT = 0xFF14141B.toInt()
         private val STOP_BG = 0xFF2E2E3A.toInt()
-        private val CHIP_BG = 0xFFD32F2F.toInt()
-        private val MENU_BG = 0xF014141B.toInt()
-        private val INPUT_BG = 0xFF2A2A33.toInt()
+        private val CHIP_BG = 0xFF3A3A3A.toInt()
+        private val MENU_BG = 0xF00A0A0F.toInt()
+        private val INPUT_BG = 0xFF1F1F26.toInt()
+        private val GLASS_STROKE = 0x55FFFFFF.toInt()
 
         private const val DEFAULT_MINUTES = 60
     }
@@ -66,6 +69,7 @@ class FloatingButtonService : Service() {
     private var stopParams: WindowManager.LayoutParams? = null
 
     private var stateReceiverRegistered = false
+    private var shimmerAnimator: ValueAnimator? = null
 
     private var touchDownX = 0f
     private var touchDownY = 0f
@@ -126,6 +130,7 @@ class FloatingButtonService : Service() {
 
         registerStateReceiver()
         addFloatingButton()
+        startShimmer()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -136,6 +141,8 @@ class FloatingButtonService : Service() {
     }
 
     override fun onDestroy() {
+        shimmerAnimator?.cancel()
+        shimmerAnimator = null
         unregisterStateReceiver()
         hideStopChip()
         hideFloatingButton()
@@ -153,7 +160,7 @@ class FloatingButtonService : Service() {
         val size = dp(BUTTON_DP)
         val view = TextView(this).apply {
             text = "▶"
-            setTextColor(Color.WHITE)
+            setTextColor(ACCENT_TEXT)
             textSize = 22f
             gravity = Gravity.CENTER
             background = circleBackground(ACCENT)
@@ -388,7 +395,7 @@ class FloatingButtonService : Service() {
         val width = dp(MENU_WIDTH_DP)
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = roundedBackground(MENU_BG, dp(16).toFloat())
+            background = roundedBackground(MENU_BG, dp(16).toFloat()).apply { setStroke(dp(1), GLASS_STROKE) }
             setPadding(dp(8), dp(8), dp(8), dp(8))
             elevation = dp(8).toFloat()
 
@@ -442,7 +449,7 @@ class FloatingButtonService : Service() {
         onClick: () -> Unit,
     ): TextView = TextView(this).apply {
         text = title
-        setTextColor(Color.WHITE)
+        setTextColor(if (color == ACCENT) ACCENT_TEXT else Color.WHITE)
         textSize = 15f
         typeface = Typeface.DEFAULT_BOLD
         gravity = Gravity.CENTER
@@ -500,6 +507,26 @@ class FloatingButtonService : Service() {
         }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).roundToInt()
+
+    /** Мягкое «переливание» стеклянной обводки кнопок (ч/б). */
+    private fun startShimmer() {
+        shimmerAnimator?.cancel()
+        val animator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 1800L
+            repeatCount = ValueAnimator.INFINITE
+            repeatMode = ValueAnimator.REVERSE
+            addUpdateListener { a ->
+                val t = a.animatedValue as Float
+                val alpha = (0.25f + 0.5f * t)
+                val stroke = ((alpha * 255).toInt() shl 24) or 0x00FFFFFF
+                button?.background = circleBackground(ACCENT).apply { setStroke(dp(2), stroke) }
+                menu?.background = roundedBackground(MENU_BG, dp(16).toFloat()).apply { setStroke(dp(1), stroke) }
+                stopChip?.background = roundedBackground(CHIP_BG, dp(22).toFloat()).apply { setStroke(dp(1), stroke) }
+            }
+        }
+        animator.start()
+        shimmerAnimator = animator
+    }
 
     private fun circleBackground(color: Int): GradientDrawable = GradientDrawable().apply {
         shape = GradientDrawable.OVAL

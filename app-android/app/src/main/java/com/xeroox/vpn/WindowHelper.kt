@@ -202,10 +202,23 @@ class WindowHelper : AccessibilityService() {
         val height = metrics.heightPixels.toFloat()
         val marginX = metrics.density * 32f
         val marginY = metrics.density * 48f
-        joystickX = (width * BASE_X_FRACTION)
-            .coerceIn(marginX, (width - marginX).coerceAtLeast(marginX))
-        joystickY = (height * BASE_Y_FRACTION)
-            .coerceIn(marginY, (height - marginY).coerceAtLeast(marginY))
+        val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+        val savedX = prefs.getFloat(KEY_X, -1f)
+        val savedY = prefs.getFloat(KEY_Y, -1f)
+        // Если пользователь уже поставил кнопку на джойстик (drag + «Бег»),
+        // берём эту точку: она точнее фиксированных долей, особенно на планшетах.
+        if (savedX >= 0f && savedY >= 0f) {
+            joystickX = savedX.coerceIn(marginX, (width - marginX).coerceAtLeast(marginX))
+            joystickY = savedY.coerceIn(marginY, (height - marginY).coerceAtLeast(marginY))
+        } else {
+            // Доли подобраны под телефон; на планшетах (более квадратный экран)
+            // джойстик сидит ближе к левому краю и чуть ниже.
+            val aspect = width / height.coerceAtLeast(1f)
+            val fracX = if (aspect < 1.5f) 0.12f else BASE_X_FRACTION
+            val fracY = if (aspect < 1.5f) 0.55f else BASE_Y_FRACTION
+            joystickX = (width * fracX).coerceIn(marginX, (width - marginX).coerceAtLeast(marginX))
+            joystickY = (height * fracY).coerceIn(marginY, (height - marginY).coerceAtLeast(marginY))
+        }
         Log.d(TAG, "Точка джойстика: $joystickX, $joystickY (экран $width x $height)")
     }
 
