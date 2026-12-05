@@ -48,14 +48,20 @@ class WindowHelper : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
     private var swipeDirectionForward = true
 
-    private val swipeDuration = 500L
-    private val walkTime = 3000L
+    /** 3 секунды держим палец на джойстике — персонаж реально бежит. */
+    private val swipeDuration = 3000L
+
+    /** Длина одного цикла бега. */
+    private val walkTime = 4000L
+
+    /** Пауза между бегом туда и обратно. */
     private val pauseTime = 2000L
 
     /** Координата джойстика: берётся из SharedPreferences (кнопка «Сохранить точку»). */
     private var joystickX = DEFAULT_X
     private var joystickY = DEFAULT_Y
-    private val swipeDistance = 300f
+    /** До упора, на полную скорость. */
+    private val swipeDistance = 500f
 
     private val runnable = object : Runnable {
         override fun run() {
@@ -65,7 +71,8 @@ class WindowHelper : AccessibilityService() {
                 return
             }
             performWalk()
-            handler.postDelayed(this, walkTime + pauseTime)
+            // Свайп длится swipeDuration, потом пауза: следующий цикл — в обратную сторону.
+            handler.postDelayed(this, maxOf(walkTime, swipeDuration + pauseTime))
         }
     }
 
@@ -211,6 +218,7 @@ class WindowHelper : AccessibilityService() {
 
         dispatchGesture(gesture, object : GestureResultCallback() {
             override fun onCompleted(gestureDescription: GestureDescription?) {
+                // Следующий свайп — в обратную сторону (туда-обратно).
                 swipeDirectionForward = !swipeDirectionForward
             }
         }, null)
