@@ -61,7 +61,14 @@ class WindowHelper : AccessibilityService() {
     private var joystickX = DEFAULT_X
     private var joystickY = DEFAULT_Y
     /** До упора, на полную скорость. */
-    private val swipeDistance = 500f
+    private val swipeDistance = 600f
+
+    /** Спринт: быстрый двойной тап по джойстику перед бегом вперёд. */
+    private val sprintEnabled = true
+
+    /** Короткий двойной свайп вперёд: длительность и промежуток. */
+    private val tapDuration = 120L
+    private val tapGap = 100L
 
     private val runnable = object : Runnable {
         override fun run() {
@@ -205,16 +212,35 @@ class WindowHelper : AccessibilityService() {
     private fun performWalk() {
         if (!isRunning) return
 
+        // Вперёд — сначала два быстрых свайпа (спринт), потом удержание вверх.
+        if (swipeDirectionForward && sprintEnabled) {
+            dispatchSprintTap { dispatchWalkGesture() }
+        } else {
+            dispatchWalkGesture()
+        }
+    }
+
+    /** Вертикальный свайп: X не меняется вообще, только Y. */
+    private fun dispatchWalkGesture() {
+        if (!isRunning) return
+
         val endX = joystickX
-        val endY = if (swipeDirectionForward) joystickY - swipeDistance else joystickY + swipeDistance
+        val endY = if (swipeDirectionForward) {
+            joystickY - swipeDistance
+        } else {
+            // Назад — строго вниз, не влево.
+            joystickY + swipeDistance
+        }
 
-        val path = Path()
-        path.moveTo(joystickX, joystickY)
-        path.lineTo(endX, endY)
+        val path = Path().apply {
+            moveTo(joystickX, joystickY)
+            // endX == joystickX: движение строго по вертикали.
+            lineTo(endX, endY)
+        }
 
-        val gestureBuilder = GestureDescription.Builder()
-        gestureBuilder.addStroke(GestureDescription.StrokeDescription(path, 0, swipeDuration))
-        val gesture = gestureBuilder.build()
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0, swipeDuration))
+            .build()
 
         dispatchGesture(gesture, object : GestureResultCallback() {
             override fun onCompleted(gestureDescription: GestureDescription?) {
@@ -222,6 +248,35 @@ class WindowHelper : AccessibilityService() {
                 swipeDirectionForward = !swipeDirectionForward
             }
         }, null)
+    }
+
+    /** Два быстрых коротких свайпа вверх включают спринт. */
+    private fun dispatchSprintTap(onDone: () -> Unit) {
+        dispatchGesture(tapGesture(), object : GestureResultCallback() {
+            override fun onCompleted(gestureDescription: GestureDescription?) {
+                if (!isRunning) return
+                handler.postDelayed({
+                    if (!isRunning) return@postDelayed
+                    dispatchGesture(tapGesture(), object : GestureResultCallback() {
+                        override fun onCompleted(secondTap: GestureDescription?) {
+                            if (!isRunning) return
+                            onDone()
+                        }
+                    }, null)
+                }, tapGap)
+            }
+        }, null)
+    }
+
+    /** Короткий свайп строго вверх — половина хода джойстика. */
+    private fun tapGesture(): GestureDescription {
+        val path = Path().apply {
+            moveTo(joystickX, joystickY)
+            lineTo(joystickX, joystickY - swipeDistance / 2)
+        }
+        return GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0, tapDuration))
+            .build()
     }
 
     private fun extractTextFromNode(node: AccessibilityNodeInfo?): String {
