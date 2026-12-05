@@ -49,9 +49,12 @@ class WindowHelper : AccessibilityService() {
         private const val TIMER_CHANNEL_ID = "automation_timer"
         private const val TIMER_NOTIFICATION_ID = 4202
 
-        /** Дефолт на случай, если кнопка ещё не ставилась: левый нижний угол экрана. */
-        private const val DEFAULT_X_FRACTION = 0.14f
-        private const val DEFAULT_Y_FRACTION = 0.60f
+        /**
+         * Центр базы джойстика Minecraft. База закреплена и не видна, пока её не
+         * коснёшься, поэтому кнопку на неё не поставить — свайпаем прямо отсюда.
+         */
+        private const val BASE_X_FRACTION = 0.15f
+        private const val BASE_Y_FRACTION = 0.49f
     }
 
     private val prefs by lazy { getSharedPreferences(PREFS, MODE_PRIVATE) }
@@ -72,13 +75,6 @@ class WindowHelper : AccessibilityService() {
 
     /** Ход джойстика: полное отклонение, X при этом не меняется. */
     private val swipeDistance = 300f
-
-    /**
-     * Компенсация увода влево: если игра считает джойстик от центра базы, а не
-     * от точки касания, палец уходит вверх-влево. Чуть смещаем конец вправо.
-     * 0.18 — примерно 10° правее вертикали.
-     */
-    private val driftRightRatio = 0.18f
 
     /** Координата джойстика: центр плавающей кнопки, поставленной на джойстик. */
     private var joystickX = 0f
@@ -196,21 +192,20 @@ class WindowHelper : AccessibilityService() {
     }
 
     /**
-     * Берёт точку из центра плавающей кнопки (её пишет оверлей) и держит её
-     * внутри экрана: жест за границей экрана уходит в шторку и не двигает игрока.
+     * Берёт центр базы джойстика, а не центр кнопки: у Bedrock база закреплена,
+     * и если тянуть от кнопки, вектор уходит влево. Держим точку внутри экрана —
+     * жест за границей экрана уходит в шторку и не двигает игрока.
      */
     private fun loadPointFromScreen() {
         val metrics = resources.displayMetrics
         val width = metrics.widthPixels.toFloat()
         val height = metrics.heightPixels.toFloat()
-        val fallbackX = width * DEFAULT_X_FRACTION
-        val fallbackY = height * DEFAULT_Y_FRACTION
-        val safeX = prefs.getFloat(KEY_X, fallbackX)
-        val safeY = prefs.getFloat(KEY_Y, fallbackY)
         val marginX = metrics.density * 32f
         val marginY = metrics.density * 48f
-        joystickX = safeX.coerceIn(marginX, (width - marginX).coerceAtLeast(marginX))
-        joystickY = safeY.coerceIn(marginY, (height - marginY).coerceAtLeast(marginY))
+        joystickX = (width * BASE_X_FRACTION)
+            .coerceIn(marginX, (width - marginX).coerceAtLeast(marginX))
+        joystickY = (height * BASE_Y_FRACTION)
+            .coerceIn(marginY, (height - marginY).coerceAtLeast(marginY))
         Log.d(TAG, "Точка джойстика: $joystickX, $joystickY (экран $width x $height)")
     }
 
@@ -318,25 +313,20 @@ class WindowHelper : AccessibilityService() {
         // иначе жест попадает в системный UI и открывает шторку.
         if (!isGameInForeground()) return
 
-        // Свайп вверх/вниз и не выходит за экран; конец чуть правее —
-        // против ухода влево, когда джойстик считается от центра базы.
+        // Старт — центр базы джойстика, X не меняется: строго вперёд/назад.
         val metrics = resources.displayMetrics
         val height = metrics.heightPixels.toFloat()
-        val width = metrics.widthPixels.toFloat()
         val margin = metrics.density * 24f
-        val marginX = metrics.density * 32f
         val endY = if (swipeDirectionForward) {
             (joystickY - swipeDistance).coerceAtLeast(margin)
         } else {
             (joystickY + swipeDistance).coerceAtMost(height - margin)
         }
         if (abs(endY - joystickY) < metrics.density * 16f) return
-        val endX = (joystickX + swipeDistance * driftRightRatio)
-            .coerceIn(marginX, (width - marginX).coerceAtLeast(marginX))
 
         val path = Path().apply {
             moveTo(joystickX, joystickY)
-            lineTo(endX, endY)
+            lineTo(joystickX, endY)
         }
 
         val gesture = GestureDescription.Builder()
