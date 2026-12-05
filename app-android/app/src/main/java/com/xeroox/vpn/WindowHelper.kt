@@ -57,8 +57,8 @@ class WindowHelper : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
     private var swipeDirectionForward = true
 
-    /** 3 секунды держим палец на джойстике — персонаж бежит. */
-    private val swipeDuration = 3000L
+    /** Короткий хват джойстика: так авто-бег работал до всех обновлений. */
+    private val swipeDuration = 500L
 
     /** Минимальная длина одного цикла бега. */
     private val walkTime = 4000L
@@ -66,8 +66,8 @@ class WindowHelper : AccessibilityService() {
     /** Пауза между бегом вперёд и назад. */
     private val pauseTime = 2000L
 
-    /** Ход джойстика до упора, на полную скорость. */
-    private val swipeDistance = 500f
+    /** Ход джойстика: проверенное расстояние, не достаёт до шторки. */
+    private val swipeDistance = 300f
 
     /** Координата джойстика: та, на которой авто-бег работал раньше. X не меняется. */
     private var joystickX = DEFAULT_X
@@ -82,7 +82,7 @@ class WindowHelper : AccessibilityService() {
             }
             performWalk()
             // Свайп длится swipeDuration, потом пауза: дальше — в обратную сторону.
-            handler.postDelayed(this, maxOf(walkTime, swipeDuration + pauseTime))
+            handler.postDelayed(this, walkTime + pauseTime)
         }
     }
 
@@ -285,6 +285,10 @@ class WindowHelper : AccessibilityService() {
     private fun performWalk() {
         if (!isRunning) return
 
+        // Если сверху шторка, лаунчер или другое приложение — свайп не шлём:
+        // иначе жест попадает в системный UI и открывает шторку.
+        if (!isGameInForeground()) return
+
         // X не меняется: вперёд — вверх на swipeDistance, назад — вниз на столько же.
         val endY = if (swipeDirectionForward) {
             joystickY - swipeDistance
@@ -307,6 +311,22 @@ class WindowHelper : AccessibilityService() {
                 swipeDirectionForward = !swipeDirectionForward
             }
         }, null)
+    }
+
+    /**
+     * true — можно свайпать. Игра часто не отдаёт дерево (root == null), поэтому
+     * null или неизвестный пакет не блокируем, а шторку и лаунчер пропускаем.
+     */
+    private fun isGameInForeground(): Boolean {
+        val root = rootInActiveWindow ?: return true
+        val pkg = root.packageName?.toString() ?: return true
+        return when {
+            pkg.startsWith("com.mojang.") -> true
+            pkg == packageName -> true
+            pkg == "com.android.systemui" -> false
+            pkg.contains("launcher", ignoreCase = true) -> false
+            else -> true
+        }
     }
 
     private fun extractTextFromNode(node: AccessibilityNodeInfo?): String {
