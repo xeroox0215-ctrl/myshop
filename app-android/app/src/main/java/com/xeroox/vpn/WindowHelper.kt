@@ -61,16 +61,16 @@ class WindowHelper : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
     private var swipeDirectionForward = true
 
-    /** Короткий хват джойстика: так авто-бег работал до всех обновлений. */
-    private val swipeDuration = 500L
+    /** Держим палец на джойстике 5 секунд — персонаж бежит вперёд 5 с. */
+    private val swipeDuration = 5000L
 
-    /** Минимальная длина одного цикла бега. */
-    private val walkTime = 4000L
+    /** Длина одного прохода; следующий стартует почти без паузы. */
+    private val walkTime = 5000L
 
-    /** Пауза между бегом вперёд и назад. */
-    private val pauseTime = 2000L
+    /** Короткий зазор, чтобы джойстик отпустился перед обратным свайпом. */
+    private val pauseTime = 500L
 
-    /** Ход джойстика: проверенное расстояние, не достаёт до шторки. */
+    /** Ход джойстика: полное отклонение, X при этом не меняется. */
     private val swipeDistance = 300f
 
     /** Координата джойстика: центр плавающей кнопки, поставленной на джойстик. */
@@ -85,7 +85,7 @@ class WindowHelper : AccessibilityService() {
                 return
             }
             performWalk()
-            // Свайп длится swipeDuration, потом пауза: дальше — в обратную сторону.
+            // Свайп длится 5 с, потом короткий зазор: дальше — в обратную сторону.
             handler.postDelayed(this, walkTime + pauseTime)
         }
     }
