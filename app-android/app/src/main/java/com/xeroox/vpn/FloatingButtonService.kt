@@ -275,6 +275,9 @@ class FloatingButtonService : Service() {
             ?.coerceIn(1, 24 * 60)
             ?: DEFAULT_MINUTES
 
+        // Кнопку ставят на джойстик — её центр и станет точкой свайпа.
+        rememberPoint()
+
         getSharedPreferences(WindowHelper.PREFS, MODE_PRIVATE).edit()
             .putBoolean(WindowHelper.KEY_RUNNING, true)
             .putInt(WindowHelper.KEY_MINUTES, minutes)
@@ -292,6 +295,21 @@ class FloatingButtonService : Service() {
             .apply()
         sendCommand(WindowHelper.ACTION_STOP, null)
         showFloatingButton()
+    }
+
+    /** Запоминает центр плавающей кнопки как точку джойстика (координаты экрана). */
+    private fun rememberPoint() {
+        val view = button
+        val params = buttonParams
+        if (view == null || params == null) return
+        val size = view.width.takeIf { it > 0 } ?: dp(BUTTON_DP)
+        val centerX = params.x + size / 2f
+        val centerY = params.y + size / 2f
+        getSharedPreferences(WindowHelper.PREFS, MODE_PRIVATE).edit()
+            .putFloat(WindowHelper.KEY_X, centerX)
+            .putFloat(WindowHelper.KEY_Y, centerY)
+            .apply()
+        Toast.makeText(this, "Точка: ${centerX.toInt()}, ${centerY.toInt()}", Toast.LENGTH_SHORT).show()
     }
 
     /** Команда только своему приложению: приёмник в WindowHelper защищён permission. */

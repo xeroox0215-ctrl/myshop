@@ -17,6 +17,7 @@ import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Toast
+import kotlin.math.abs
 
 class WindowHelper : AccessibilityService() {
 
@@ -37,6 +38,8 @@ class WindowHelper : AccessibilityService() {
         /** Общие настройки с точкой джойстика, рубильником и таймером. */
         const val PREFS = "nt_clear_overlay"
         const val KEY_RUNNING = "automation_running"
+        const val KEY_X = "point_x"
+        const val KEY_Y = "point_y"
 
         /** Авто-стоп по таймеру: минуты из поля ввода меню. */
         const val EXTRA_MINUTES = "minutes"
@@ -46,8 +49,9 @@ class WindowHelper : AccessibilityService() {
         private const val TIMER_CHANNEL_ID = "automation_timer"
         private const val TIMER_NOTIFICATION_ID = 4202
 
-        private const val DEFAULT_X = 850f
-        private const val DEFAULT_Y = 1600f
+        /** Дефолт на случай, если кнопка ещё не ставилась: левый нижний угол экрана. */
+        private const val DEFAULT_X_FRACTION = 0.14f
+        private const val DEFAULT_Y_FRACTION = 0.60f
     }
 
     private val prefs by lazy { getSharedPreferences(PREFS, MODE_PRIVATE) }
@@ -69,9 +73,9 @@ class WindowHelper : AccessibilityService() {
     /** Ход джойстика: проверенное расстояние, не достаёт до шторки. */
     private val swipeDistance = 300f
 
-    /** Координата джойстика: та, на которой авто-бег работал раньше. X не меняется. */
-    private var joystickX = DEFAULT_X
-    private var joystickY = DEFAULT_Y
+    /** Координата джойстика: центр плавающей кнопки, поставленной на джойстик. */
+    private var joystickX = 0f
+    private var joystickY = 0f
 
     private val runnable = object : Runnable {
         override fun run() {
@@ -184,6 +188,25 @@ class WindowHelper : AccessibilityService() {
         }
     }
 
+    /**
+     * Берёт точку из центра плавающей кнопки (её пишет оверлей) и держит её
+     * внутри экрана: жест за границей экрана уходит в шторку и не двигает игрока.
+     */
+    private fun loadPointFromScreen() {
+        val metrics = resources.displayMetrics
+        val width = metrics.widthPixels.toFloat()
+        val height = metrics.heightPixels.toFloat()
+        val fallbackX = width * DEFAULT_X_FRACTION
+        val fallbackY = height * DEFAULT_Y_FRACTION
+        val safeX = prefs.getFloat(KEY_X, fallbackX)
+        val safeY = prefs.getFloat(KEY_Y, fallbackY)
+        val marginX = metrics.density * 32f
+        val marginY = metrics.density * 48f
+        joystickX = safeX.coerceIn(marginX, (width - marginX).coerceAtLeast(marginX))
+        joystickY = safeY.coerceIn(marginY, (height - marginY).coerceAtLeast(marginY))
+        Log.d(TAG, "Точка джойстика: $joystickX, $joystickY (экран $width x $height)")
+    }
+
     /** Сохраняет минуты таймера; 0 или мусор — оставляем прежнее значение. */
     private fun saveTimerMinutes(minutes: Int) {
         val value = minutes.coerceIn(1, 24 * 60)
@@ -198,10 +221,9 @@ class WindowHelper : AccessibilityService() {
     /** Старт авто-бега по кнопке «Бег». */
     private fun startAutomation() {
         prefs.edit().putBoolean(KEY_RUNNING, true).apply()
-        // Всегда начинаем с жёстко заданной точки — она работала раньше.
-        joystickX = DEFAULT_X
-        joystickY = DEFAULT_Y
+        loadPointFromScreen()
         swipeDirectionForward = true
+        Toast.makeText(this, "Свайп из: ${joystickX.toInt()}, ${joystickY.toInt()}", Toast.LENGTH_LONG).show()
         if (isRunning) {
             broadcastState()
             return
@@ -289,12 +311,15 @@ class WindowHelper : AccessibilityService() {
         // иначе жест попадает в системный UI и открывает шторку.
         if (!isGameInForeground()) return
 
-        // X не меняется: вперёд — вверх на swipeDistance, назад — вниз на столько же.
+        // X не меняется, свайп только вверх/вниз и не выходит за экран.
+        val height = resources.displayMetrics.heightPixels.toFloat()
+        val margin = resources.displayMetrics.density * 24f
         val endY = if (swipeDirectionForward) {
-            joystickY - swipeDistance
+            (joystickY - swipeDistance).coerceAtLeast(margin)
         } else {
-            joystickY + swipeDistance
+            (joystickY + swipeDistance).coerceAtMost(height - margin)
         }
+        if (abs(endY - joystickY) < resources.displayMetrics.density * 16f) return
 
         val path = Path().apply {
             moveTo(joystickX, joystickY)
