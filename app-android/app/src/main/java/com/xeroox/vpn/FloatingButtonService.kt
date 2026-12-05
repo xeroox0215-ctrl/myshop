@@ -45,7 +45,6 @@ class FloatingButtonService : Service() {
 
         private val ACCENT = 0xFFFF1493.toInt()
         private val STOP_BG = 0xFF2E2E3A.toInt()
-        private val POINT_BG = 0xFF1F6FEB.toInt()
         private val CHIP_BG = 0xFFD32F2F.toInt()
         private val MENU_BG = 0xF014141B.toInt()
         private val INPUT_BG = 0xFF2A2A33.toInt()
@@ -303,23 +302,6 @@ class FloatingButtonService : Service() {
         sendBroadcast(intent)
     }
 
-    /** Сохраняет текущую позицию кнопки как точку джойстика для WindowHelper. */
-    private fun savePoint() {
-        val view = button
-        if (view == null) {
-            Toast.makeText(this, "Кнопка не на экране", Toast.LENGTH_SHORT).show()
-            return
-        }
-        val location = IntArray(2)
-        view.getLocationOnScreen(location)
-        getSharedPreferences(WindowHelper.PREFS, MODE_PRIVATE).edit()
-            .putFloat(WindowHelper.KEY_X, location[0].toFloat())
-            .putFloat(WindowHelper.KEY_Y, location[1].toFloat())
-            .apply()
-        Toast.makeText(this, "Точка сохранена: ${location[0]}, ${location[1]}", Toast.LENGTH_SHORT).show()
-        closeMenu()
-    }
-
     // --- меню ---------------------------------------------------------------
 
     private fun toggleMenu() {
@@ -379,7 +361,6 @@ class FloatingButtonService : Service() {
 
             addView(menuButton("Бег", ACCENT, width, dp(6)) { requestStart() })
             addView(menuButton("Стоп", STOP_BG, width, dp(6)) { requestStop() })
-            addView(menuButton("Сохранить точку", POINT_BG, width, dp(6)) { savePoint() })
         }
     }
 

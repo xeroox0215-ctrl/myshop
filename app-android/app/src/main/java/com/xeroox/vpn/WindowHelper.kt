@@ -37,8 +37,6 @@ class WindowHelper : AccessibilityService() {
         /** Общие настройки с точкой джойстика, рубильником и таймером. */
         const val PREFS = "nt_clear_overlay"
         const val KEY_RUNNING = "automation_running"
-        const val KEY_X = "point_x"
-        const val KEY_Y = "point_y"
 
         /** Авто-стоп по таймеру: минуты из поля ввода меню. */
         const val EXTRA_MINUTES = "minutes"
@@ -69,9 +67,9 @@ class WindowHelper : AccessibilityService() {
     private val pauseTime = 2000L
 
     /** Ход джойстика до упора, на полную скорость. */
-    private val swipeDistance = 600f
+    private val swipeDistance = 500f
 
-    /** Координата джойстика: из SharedPreferences (кнопка «Сохранить точку»). */
+    /** Координата джойстика: та, на которой авто-бег работал раньше. X не меняется. */
     private var joystickX = DEFAULT_X
     private var joystickY = DEFAULT_Y
 
@@ -186,12 +184,6 @@ class WindowHelper : AccessibilityService() {
         }
     }
 
-    /** Читает сохранённую точку; дефолт — если ещё не сохраняли. */
-    private fun loadPointFromPrefs() {
-        joystickX = prefs.getFloat(KEY_X, DEFAULT_X)
-        joystickY = prefs.getFloat(KEY_Y, DEFAULT_Y)
-    }
-
     /** Сохраняет минуты таймера; 0 или мусор — оставляем прежнее значение. */
     private fun saveTimerMinutes(minutes: Int) {
         val value = minutes.coerceIn(1, 24 * 60)
@@ -206,7 +198,10 @@ class WindowHelper : AccessibilityService() {
     /** Старт авто-бега по кнопке «Бег». */
     private fun startAutomation() {
         prefs.edit().putBoolean(KEY_RUNNING, true).apply()
-        loadPointFromPrefs()
+        // Всегда начинаем с жёстко заданной точки — она работала раньше.
+        joystickX = DEFAULT_X
+        joystickY = DEFAULT_Y
+        swipeDirectionForward = true
         if (isRunning) {
             broadcastState()
             return
