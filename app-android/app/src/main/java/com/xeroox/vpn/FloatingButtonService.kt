@@ -15,10 +15,12 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.IBinder
 import android.provider.Settings
+import android.text.InputType
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -27,7 +29,7 @@ import kotlin.math.roundToInt
 
 /**
  * Плавающая кнопка поверх других приложений (SYSTEM_ALERT_WINDOW).
- * Меню: «Бег», «Стоп», «Сохранить точку» — команды в WindowHelper.
+ * Меню: минуты таймера, «Бег», «Стоп», «Сохранить точку».
  */
 class FloatingButtonService : Service() {
 
@@ -46,6 +48,9 @@ class FloatingButtonService : Service() {
         private val POINT_BG = 0xFF1F6FEB.toInt()
         private val CHIP_BG = 0xFFD32F2F.toInt()
         private val MENU_BG = 0xF014141B.toInt()
+        private val INPUT_BG = 0xFF2A2A33.toInt()
+
+        private const val DEFAULT_MINUTES = 60
     }
 
     private lateinit var windowManager: WindowManager
@@ -55,6 +60,8 @@ class FloatingButtonService : Service() {
 
     private var menu: LinearLayout? = null
     private var menuParams: WindowManager.LayoutParams? = null
+
+    private var minutesInput: EditText? = null
 
     private var stopChip: TextView? = null
     private var stopParams: WindowManager.LayoutParams? = null
@@ -135,6 +142,7 @@ class FloatingButtonService : Service() {
         hideFloatingButton()
         menu = null
         menuParams = null
+        minutesInput = null
         super.onDestroy()
     }
 
@@ -264,12 +272,18 @@ class FloatingButtonService : Service() {
     // --- команды ------------------------------------------------------------
 
     private fun requestStart() {
+        val minutes = minutesInput?.text?.toString()?.trim()?.toIntOrNull()
+            ?.coerceIn(1, 24 * 60)
+            ?: DEFAULT_MINUTES
+
         getSharedPreferences(WindowHelper.PREFS, MODE_PRIVATE).edit()
             .putBoolean(WindowHelper.KEY_RUNNING, true)
+            .putInt(WindowHelper.KEY_MINUTES, minutes)
             .apply()
-        sendCommand(WindowHelper.ACTION_START)
+        sendCommand(WindowHelper.ACTION_START, minutes)
         closeMenu()
         showStopChip()
+        Toast.makeText(this, "Авто-стоп через $minutes мин", Toast.LENGTH_SHORT).show()
     }
 
     private fun requestStop() {
@@ -277,14 +291,15 @@ class FloatingButtonService : Service() {
         getSharedPreferences(WindowHelper.PREFS, MODE_PRIVATE).edit()
             .putBoolean(WindowHelper.KEY_RUNNING, false)
             .apply()
-        sendCommand(WindowHelper.ACTION_STOP)
+        sendCommand(WindowHelper.ACTION_STOP, null)
         showFloatingButton()
     }
 
     /** Команда только своему приложению: приёмник в WindowHelper защищён permission. */
-    private fun sendCommand(action: String) {
+    private fun sendCommand(action: String, minutes: Int?) {
         val intent = Intent(action)
         intent.setPackage(packageName)
+        if (minutes != null) intent.putExtra(WindowHelper.EXTRA_MINUTES, minutes)
         sendBroadcast(intent)
     }
 
@@ -343,6 +358,11 @@ class FloatingButtonService : Service() {
 
     private fun closeMenu() {
         val view = menu ?: return
+        // Меню снова не забирает фокус, чтобы не блокировать игру.
+        menuParams?.let {
+            it.flags = it.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        }
+        minutesInput?.clearFocus()
         if (view.parent != null) windowManager.removeView(view)
     }
 
@@ -354,9 +374,46 @@ class FloatingButtonService : Service() {
             setPadding(dp(8), dp(8), dp(8), dp(8))
             elevation = dp(8).toFloat()
 
-            addView(menuButton("Бег", ACCENT, width, 0) { requestStart() })
+            val field = minutesInput().also { minutesInput = it }
+            addView(field)
+
+            addView(menuButton("Бег", ACCENT, width, dp(6)) { requestStart() })
             addView(menuButton("Стоп", STOP_BG, width, dp(6)) { requestStop() })
             addView(menuButton("Сохранить точку", POINT_BG, width, dp(6)) { savePoint() })
+        }
+    }
+
+    /** Поле минут: на фокус меню становится вводимым, потом снова «прозрачным». */
+    private fun minutesInput(): EditText {
+        val width = dp(MENU_WIDTH_DP)
+        return EditText(this).apply {
+            hint = "Минут: $DEFAULT_MINUTES"
+            setHintTextColor(0xFF9E9EA8.toInt())
+            setTextColor(Color.WHITE)
+            textSize = 15f
+            gravity = Gravity.CENTER
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setSingleLine(true)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = roundedBackground(INPUT_BG, dp(12).toFloat())
+            setText(
+                getSharedPreferences(WindowHelper.PREFS, MODE_PRIVATE)
+                    .getInt(WindowHelper.KEY_MINUTES, DEFAULT_MINUTES)
+                    .toString(),
+            )
+            layoutParams = LinearLayout.LayoutParams(
+                width,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            )
+            setOnFocusChangeListener { _, hasFocus ->
+                val params = menuParams ?: return@setOnFocusChangeListener
+                params.flags = if (hasFocus) {
+                    params.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+                } else {
+                    params.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                }
+                menu?.let { windowManager.updateViewLayout(it, params) }
+            }
         }
     }
 

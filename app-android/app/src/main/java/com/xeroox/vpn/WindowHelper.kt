@@ -2,6 +2,9 @@ package com.xeroox.vpn
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -31,11 +34,19 @@ class WindowHelper : AccessibilityService() {
         /** Приёмник защищён: команды может слать только это же приложение. */
         const val CONTROL_PERMISSION = "com.xeroox.vpn.permission.CONTROL_AUTOMATION"
 
-        /** Общие настройки с точкой джойстика и рубильником запуска. */
+        /** Общие настройки с точкой джойстика, рубильником и таймером. */
         const val PREFS = "nt_clear_overlay"
         const val KEY_RUNNING = "automation_running"
         const val KEY_X = "point_x"
         const val KEY_Y = "point_y"
+
+        /** Авто-стоп по таймеру: минуты из поля ввода меню. */
+        const val EXTRA_MINUTES = "minutes"
+        const val KEY_MINUTES = "timer_minutes"
+        private const val DEFAULT_MINUTES = 60
+
+        private const val TIMER_CHANNEL_ID = "automation_timer"
+        private const val TIMER_NOTIFICATION_ID = 4202
 
         private const val DEFAULT_X = 850f
         private const val DEFAULT_Y = 1600f
@@ -77,11 +88,24 @@ class WindowHelper : AccessibilityService() {
         }
     }
 
+    /** Авто-стоп по таймеру: гасит бег, сворачивает игру и показывает уведомление. */
+    private val timerRunnable = object : Runnable {
+        override fun run() {
+            Log.d(TAG, "Время вышло — останавливаем авто-бег")
+            stopByTimer()
+        }
+    }
+
     /** Слушает «Старт»/«Стоп» от плавающего меню. */
     private val commandReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
-                ACTION_START -> startAutomation()
+                ACTION_START -> {
+                    intent?.let {
+                        saveTimerMinutes(it.getIntExtra(EXTRA_MINUTES, 0))
+                    }
+                    startAutomation()
+                }
                 ACTION_STOP -> stopFromCommand(announce = true)
             }
         }
@@ -93,6 +117,7 @@ class WindowHelper : AccessibilityService() {
         receiverRegistered = false
         isRunning = false
         handler.removeCallbacks(runnable)
+        handler.removeCallbacks(timerRunnable)
         registerCommandReceiver()
         Toast.makeText(this, "NT Clear: управляй кнопками «Бег» и «Стоп»", Toast.LENGTH_SHORT).show()
     }
@@ -115,6 +140,7 @@ class WindowHelper : AccessibilityService() {
     override fun onInterrupt() {
         isRunning = false
         handler.removeCallbacks(runnable)
+        handler.removeCallbacks(timerRunnable)
     }
 
     override fun onDestroy() {
@@ -166,6 +192,17 @@ class WindowHelper : AccessibilityService() {
         joystickY = prefs.getFloat(KEY_Y, DEFAULT_Y)
     }
 
+    /** Сохраняет минуты таймера; 0 или мусор — оставляем прежнее значение. */
+    private fun saveTimerMinutes(minutes: Int) {
+        val value = minutes.coerceIn(1, 24 * 60)
+        if (minutes > 0) {
+            prefs.edit().putInt(KEY_MINUTES, value).apply()
+        }
+    }
+
+    private fun timerMinutes(): Int =
+        prefs.getInt(KEY_MINUTES, DEFAULT_MINUTES).coerceIn(1, 24 * 60)
+
     /** Старт авто-бега по кнопке «Бег». */
     private fun startAutomation() {
         prefs.edit().putBoolean(KEY_RUNNING, true).apply()
@@ -178,6 +215,12 @@ class WindowHelper : AccessibilityService() {
         handler.removeCallbacks(runnable)
         handler.post(runnable)
         broadcastState()
+
+        val minutes = timerMinutes()
+        handler.removeCallbacks(timerRunnable)
+        handler.postDelayed(timerRunnable, minutes * 60_000L)
+        Log.d(TAG, "Авто-стоп через $minutes мин")
+
         Toast.makeText(this, "Авто-бег запущен", Toast.LENGTH_SHORT).show()
     }
 
@@ -191,6 +234,47 @@ class WindowHelper : AccessibilityService() {
         if (announce && wasRunning) {
             Toast.makeText(this, "Авто-бег остановлен", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    /** Время вышло: стоп, «Домой», уведомление со звуком. */
+    private fun stopByTimer() {
+        prefs.edit().putBoolean(KEY_RUNNING, false).apply()
+        isRunning = false
+        handler.removeCallbacksAndMessages(null)
+        broadcastState()
+        performGlobalAction(GLOBAL_ACTION_HOME)
+        showTimerNotification()
+    }
+
+    /** Пуш-уведомление «Время вышло! Смените аккаунт» (звук — канал IMPORTANCE_HIGH). */
+    private fun showTimerNotification() {
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            manager.createNotificationChannel(
+                NotificationChannel(
+                    TIMER_CHANNEL_ID,
+                    "Авто-стоп по таймеру",
+                    NotificationManager.IMPORTANCE_HIGH,
+                ),
+            )
+        }
+
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, TIMER_CHANNEL_ID)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+        }
+
+        manager.notify(
+            TIMER_NOTIFICATION_ID,
+            builder
+                .setSmallIcon(android.R.drawable.ic_dialog_alert)
+                .setContentTitle("Время вышло!")
+                .setContentText("Смените аккаунт")
+                .setAutoCancel(true)
+                .build(),
+        )
     }
 
     /** Сообщает оверлею, показывать кнопку или «Стоп». */
