@@ -53,7 +53,7 @@ class WindowHelper : AccessibilityService() {
          * Центр базы джойстика Minecraft. База закреплена и не видна, пока её не
          * коснёшься, поэтому кнопку на неё не поставить — свайпаем прямо отсюда.
          */
-        private const val BASE_X_FRACTION = 0.15f
+        private const val BASE_X_FRACTION = 0.17f
         private const val BASE_Y_FRACTION = 0.49f
     }
 
@@ -63,6 +63,9 @@ class WindowHelper : AccessibilityService() {
     private var receiverRegistered = false
     private val handler = Handler(Looper.getMainLooper())
     private var swipeDirectionForward = true
+
+    /** Сторона отхода назад: чередуется, чтобы не застрять в стене. */
+    private var escapeSide = 1f
 
     /** Держим палец на джойстике 5 секунд — персонаж бежит вперёд 5 с. */
     private val swipeDuration = 5000L
@@ -313,20 +316,29 @@ class WindowHelper : AccessibilityService() {
         // иначе жест попадает в системный UI и открывает шторку.
         if (!isGameInForeground()) return
 
-        // Старт — центр базы джойстика, X не меняется: строго вперёд/назад.
+        // Вперёд — строго вертикально; назад — чуть вбок, чередуя стороны:
+        // так персонаж не застревает в стене, а сползает вдоль неё.
         val metrics = resources.displayMetrics
         val height = metrics.heightPixels.toFloat()
+        val width = metrics.widthPixels.toFloat()
         val margin = metrics.density * 24f
+        val marginX = metrics.density * 32f
         val endY = if (swipeDirectionForward) {
             (joystickY - swipeDistance).coerceAtLeast(margin)
         } else {
             (joystickY + swipeDistance).coerceAtMost(height - margin)
         }
         if (abs(endY - joystickY) < metrics.density * 16f) return
+        val endX = if (swipeDirectionForward) {
+            joystickX
+        } else {
+            val side = swipeDistance * 0.35f * escapeSide
+            (joystickX + side).coerceIn(marginX, (width - marginX).coerceAtLeast(marginX))
+        }
 
         val path = Path().apply {
             moveTo(joystickX, joystickY)
-            lineTo(joystickX, endY)
+            lineTo(endX, endY)
         }
 
         val gesture = GestureDescription.Builder()
@@ -335,8 +347,10 @@ class WindowHelper : AccessibilityService() {
 
         dispatchGesture(gesture, object : GestureResultCallback() {
             override fun onCompleted(gestureDescription: GestureDescription?) {
-                // Следующий свайп — в обратную сторону (туда-обратно).
+                // Следующий свайп — в обратную сторону (туда-обратно),
+                // а отход назад — уже с другой стороны.
                 swipeDirectionForward = !swipeDirectionForward
+                escapeSide = -escapeSide
             }
         }, null)
     }
