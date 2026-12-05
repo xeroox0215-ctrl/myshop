@@ -322,6 +322,19 @@ class FloatingButtonService : Service() {
         showFloatingButton()
     }
 
+    /** Полностью выключает авто-бег и убирает плавающую кнопку/сервис. */
+    private fun requestFinish() {
+        getSharedPreferences(WindowHelper.PREFS, MODE_PRIVATE).edit()
+            .putBoolean(WindowHelper.KEY_RUNNING, false)
+            .apply()
+        sendCommand(WindowHelper.ACTION_STOP, null)
+        hideStopChip()
+        hideFloatingButton()
+        @Suppress("DEPRECATION")
+        stopForeground(true)
+        stopSelf()
+    }
+
     /** Запоминает центр плавающей кнопки как точку джойстика (координаты экрана). */
     private fun rememberPoint() {
         val view = button
@@ -404,6 +417,7 @@ class FloatingButtonService : Service() {
 
             addView(menuButton("Бег", ACCENT, width, dp(6)) { requestStart() })
             addView(menuButton("Стоп", STOP_BG, width, dp(6)) { requestStop() })
+            addView(menuButton("Завершить", CHIP_BG, width, dp(6)) { requestFinish() })
         }
     }
 
