@@ -43,6 +43,50 @@ archived_tickets = {}    # ticket_id -> тикет, ушедший в архив
 MAX_ACTIVE_TICKETS = int(os.environ.get('MAX_ACTIVE_TICKETS', '10'))
 state_lock = threading.Lock()
 
+# Зеркало заказов на диск: если Render перезапустится, заказы не пропадут.
+ORDERS_FILE = os.path.join(BOT_DIR, "orders_store.json")
+
+
+def save_orders():
+    """Сохраняем последние заказы, чтобы перезапуск процесса их не стёр."""
+    with state_lock:
+        snapshot = [dict(o) for o in active_orders[-400:]]
+    try:
+        tmp = ORDERS_FILE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(snapshot, fh, ensure_ascii=False)
+        os.replace(tmp, ORDERS_FILE)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("Заказы не сохранились на диск: %s", exc)
+
+
+def load_orders():
+    """Поднимаем заказы с диска при старте (перезапуск Render)."""
+    try:
+        with open(ORDERS_FILE, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+    except FileNotFoundError:
+        return
+    except Exception as exc:  # noqa: BLE001
+        log.warning("Заказы с диска не прочитать: %s", exc)
+        return
+    if not isinstance(data, list):
+        return
+
+    restored = 0
+    with state_lock:
+        for raw in data:
+            if not isinstance(raw, dict):
+                continue
+            key = order_key(raw)
+            if not key or key in orders_seen:
+                continue
+            orders_seen.add(key)
+            active_orders.append(raw)
+            restored += 1
+    if restored:
+        log.info("Восстановлено заказов с диска: %s", restored)
+
 
 # ---------------------------------------------------------------- Telegram API
 def tg_call(method, payload=None, timeout=10):
@@ -67,16 +111,112 @@ def tg_call(method, payload=None, timeout=10):
     return None
 
 
+# ------------------------------------------------- очередь уведомлений админу
+# Одна попытка sendMessage теряется, если Render в этот момент засыпает,
+# перезапускается или Telegram ответил ошибкой. Поэтому уведомления кладём
+# в очередь на диск и повторяем, пока не дойдёт.
+NOTIFY_QUEUE_FILE = os.path.join(BOT_DIR, "notify_queue.json")
+notify_queue = []      # [{text, keyboard, tries, due}]
+notify_lock = threading.Lock()
+notify_wake = threading.Event()
+NOTIFY_BACKOFF = (10, 20, 40, 60, 120, 300, 600)
+NOTIFY_MAX_TRIES = 20
+
+
+def _save_notify_queue():
+    try:
+        with open(NOTIFY_QUEUE_FILE, "w", encoding="utf-8") as fh:
+            json.dump(notify_queue[-200:], fh, ensure_ascii=False)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("Очередь уведомлений не сохранилась: %s", exc)
+
+
+def _load_notify_queue():
+    try:
+        with open(NOTIFY_QUEUE_FILE, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+    except FileNotFoundError:
+        return
+    except Exception as exc:  # noqa: BLE001
+        log.warning("Очередь уведомлений не прочитать: %s", exc)
+        return
+    if not isinstance(data, list):
+        return
+    now = time.time()
+    with notify_lock:
+        for raw in data:
+            if not isinstance(raw, dict) or not str(raw.get("text") or "").strip():
+                continue
+            notify_queue.append({
+                "text": str(raw.get("text")),
+                "keyboard": raw.get("keyboard"),
+                "tries": int(raw.get("tries") or 0),
+                "due": now,
+            })
+    if notify_queue:
+        log.info("В очереди уведомлений %s неотправленных", len(notify_queue))
+
+
+def _send_admin_once(item):
+    payload = {"chat_id": ADMIN_ID, "text": item["text"], "disable_web_page_preview": True}
+    if item.get("keyboard"):
+        payload["reply_markup"] = item["keyboard"]
+    result = tg_call("sendMessage", payload, timeout=15)
+    return bool(result and result.get("ok"))
+
+
+def _notify_worker():
+    """Разгребает очередь: сразу после постановки и дальше по расписанию."""
+    while True:
+        notify_wake.wait(15)
+        notify_wake.clear()
+        with notify_lock:
+            pending = list(notify_queue)
+        for item in pending:
+            if item.get("due", 0) > time.time():
+                continue
+            ok = _send_admin_once(item)
+            with notify_lock:
+                if ok:
+                    for idx, queued in enumerate(notify_queue):
+                        if queued is item:
+                            notify_queue.pop(idx)
+                            break
+                    _save_notify_queue()
+                    continue
+                item["tries"] = item.get("tries", 0) + 1
+                if item["tries"] >= NOTIFY_MAX_TRIES:
+                    log.warning("Уведомление админу не ушло после %s попыток: %s",
+                                item["tries"], item["text"][:80])
+                    for idx, queued in enumerate(notify_queue):
+                        if queued is item:
+                            notify_queue.pop(idx)
+                            break
+                else:
+                    delay = NOTIFY_BACKOFF[min(item["tries"] - 1, len(NOTIFY_BACKOFF) - 1)]
+                    item["due"] = time.time() + delay
+                    log.warning("Уведомление админу не ушло (попытка %s), повтор через %s с",
+                                item["tries"], delay)
+                _save_notify_queue()
+
+
 def notify_admin_tg(text, keyboard=None):
-    """Уведомление админу в Telegram, не блокируя обработчик."""
+    """Уведомление админу: пишем в очередь и будим отправителя. Не блокирует обработчик."""
+    if not str(text or "").strip():
+        return
+    with notify_lock:
+        notify_queue.append({
+            "text": text,
+            "keyboard": keyboard,
+            "tries": 0,
+            "due": time.time(),
+        })
+        _save_notify_queue()
+    notify_wake.set()
 
-    def worker():
-        payload = {"chat_id": ADMIN_ID, "text": text, "disable_web_page_preview": True}
-        if keyboard:
-            payload["reply_markup"] = keyboard
-        tg_call("sendMessage", payload)
 
-    threading.Thread(target=worker, daemon=True).start()
+_load_notify_queue()
+threading.Thread(target=_notify_worker, daemon=True, name="notify-admin").start()
 
 
 # ---------------------------------------------------------------- ИИ-поддержка
@@ -1301,6 +1441,7 @@ def create_order(data):
         }
         active_orders.append(order)
 
+    save_orders()
     socketio.emit('receive_order', order, room='admins')
     notify_admin_tg(order_notification(order))
     send_order_receipt(order)
@@ -1349,6 +1490,7 @@ def set_order_status(tx_code, status):
         was_paid = order.get('status') == 'Оплачено'
         order['status'] = status
 
+    save_orders()
     socketio.emit('order_status_updated', order, room='admins')
     if order.get('userId'):
         socketio.emit('order_status_updated', order, room=f"user_{order['userId']}")
@@ -1803,6 +1945,8 @@ def api_restore():
 
                 ticket['messages'].sort(key=lambda m: m.get('ts') or 0)
 
+    if added_orders:
+        save_orders()
     log.info("restore: +%s заказов, +%s тикетов, +%s сообщений",
              added_orders, added_tickets, restored_messages)
     return jsonify({
@@ -1874,6 +2018,9 @@ def webhook():
     # Отвечаем Telegram сразу (укладываемся в таймаут), обработка — в отдельном потоке
     threading.Thread(target=handle_update, args=(data,), daemon=True).start()
     return "ok", 200
+
+
+load_orders()
 
 
 if __name__ == "__main__":

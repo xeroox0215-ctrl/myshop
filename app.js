@@ -159,6 +159,13 @@ async function flushOutbox() {
     }
 }
 setInterval(flushOutbox, 5000);
+/* вернулись в мини-апп / появилась сеть — сразу досылаем заказы, не ждём 5 секунд */
+document.addEventListener('visibilitychange', () => { if (!document.hidden) flushOutbox(); });
+window.addEventListener('online', () => flushOutbox());
+window.addEventListener('focus', () => flushOutbox());
+/* Render засыпает через 15 минут простоя, и первый заказ тогда не доходит.
+   Пока мини-апп открыт — раз в 4 минуты трогаем сервер, чтобы он не спал. */
+setInterval(() => { fetch(API_BASE + '/').catch(() => {}); }, 4 * 60 * 1000);
 
 /* копия данных админки на телефоне: если Render перезапустится — вернём на сервер */
 function cacheOrders() {

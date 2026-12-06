@@ -8,3 +8,5 @@ __pycache__/
 *.pyc
 cleaner_used.json
 admin_fake.json
+orders_store.json
+notify_queue.json
