@@ -1542,7 +1542,6 @@ def set_order_status(tx_code, status):
         order = find_order(tx_code)
         if order is None:
             return None
-        was_paid = order.get('status') == 'Оплачено'
         order['status'] = status
 
     save_orders()
@@ -1551,7 +1550,9 @@ def set_order_status(tx_code, status):
         socketio.emit('order_status_updated', order, room=f"user_{order['userId']}")
 
     # Cleaner оплачен в админ-панели — бот сам выдаёт ключ и Shizuku покупателю.
-    if status == 'Оплачено' and not was_paid:
+    # Повторное нажатие «Оплачено» пробует выдать снова, если первая попытка не дошла.
+    # Дубль ключа отсекает cleaner_delivered.
+    if status == 'Оплачено':
         threading.Thread(target=deliver_cleaner_order, args=(order,), daemon=True).start()
     return order
 
