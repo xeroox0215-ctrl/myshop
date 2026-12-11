@@ -12,7 +12,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&family=Rubik:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=17">
+    <link rel="stylesheet" href="style.css?v=18">
 </head>
 <body>
 
@@ -43,6 +43,7 @@
     <div class="app-container" id="app-container">
 
         <header class="profile-bar glass-panel">
+          <div class="profile-top">
             <div class="profile-left">
                 <div class="avatar" id="user-avatar">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20">
@@ -68,18 +69,19 @@
                     <span id="notify-dot" class="notify-dot"></span>
                 </button>
             </div>
-        </header>
+          </div>
 
-        <div class="status-strip" data-i18n-skip>
-            <span class="status-pill" id="bot-status" title="Сервер бота">
-                <span class="status-dot"></span>
-                <span id="bot-status-text">бот онлайн</span>
-            </span>
-            <button type="button" class="status-pill" id="admin-status" onclick="openSupportModal()" title="Админ на связи">
-                <span class="status-dot"></span>
-                <span id="admin-status-text">админ онлайн</span>
-            </button>
-        </div>
+          <div class="status-strip" data-i18n-skip>
+              <span class="status-pill" id="bot-status" title="Сейчас в боте">
+                  <span class="status-dot"></span>
+                  <span id="bot-status-text">… онлайн</span>
+              </span>
+              <button type="button" class="status-pill" id="admin-status" onclick="openSupportModal()" title="Админ на связи">
+                  <span class="status-dot"></span>
+                  <span id="admin-status-text">админ не в сети</span>
+              </button>
+          </div>
+        </header>
 
         <div class="top-capsule-banner animated-border">
             <div class="capsule-track" id="capsule-track">
@@ -674,6 +676,6 @@
 
     <div id="toast" class="toast" role="status"></div>
 
-    <script defer src="app.js?v=16"></script>
+    <script defer src="app.js?v=17"></script>
 </body>
 </html>

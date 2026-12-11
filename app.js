@@ -260,22 +260,26 @@ async function refreshPresence() {
     const admText = document.getElementById('admin-status-text');
 
     try {
-        const data = await api('/api/presence', { timeout: 12000 });
+        const data = await api('/api/presence', {
+            method: 'POST',
+            timeout: 12000,
+            body: { user_id: currentUser.id, admin: isAdmin }
+        });
         const botOn = !!data.bot;
         const adminOn = !!data.admin_online;
+        const online = Number(data.online || 0);
         botPill?.classList.toggle('is-off', !botOn);
         admPill?.classList.toggle('is-off', !adminOn);
-        if (botText) botText.textContent = botOn ? 'бот онлайн' : 'бот офлайн';
+        if (botText) botText.textContent = botOn ? `${online} онлайн` : 'нет связи';
         if (admText) admText.textContent = adminOn ? 'админ онлайн' : 'админ не в сети';
     } catch (e) {
         botPill?.classList.add('is-off');
         admPill?.classList.add('is-off');
-        if (botText) botText.textContent = 'бот офлайн';
+        if (botText) botText.textContent = 'нет связи';
         if (admText) admText.textContent = 'админ не в сети';
     }
 }
 
-setInterval(refreshPresence, 25000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshPresence(); });
 
 /* админ держит сокет живым, чтобы плашка «админ онлайн» не гасла */
@@ -493,6 +497,7 @@ document.addEventListener('DOMContentLoaded', () => {
     renderNews();
     refreshMyOrders();
     refreshPresence();
+    setInterval(refreshPresence, 25000);
     const deepTab = new URLSearchParams(location.search).get('tab');
     if (deepTab === 'support') openSupportModal();
 

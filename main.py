@@ -1826,17 +1826,91 @@ def api_ticket_delete(ticket_id):
     return jsonify({"ok": True, "deleted": True, "summary": summary})
 
 
+# ---------------------------------------------------------------- онлайн в боте
+# Считаем живых людей без сокета: мини-апп раз в 25 секунд шлёт heartbeat,
+# время пишем в файл — счёт верный при любом числе воркеров gunicorn.
+PRESENCE_FILE = os.path.join(BOT_DIR, "presence.json")
+PRESENCE_TTL = 90          # секунд без heartbeat — человека больше не считаем
+presence_lock = threading.Lock()
+
+
+def _presence_read():
+    try:
+        with open(PRESENCE_FILE, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        if isinstance(data, dict):
+            users = data.get("users")
+            return {
+                "users": users if isinstance(users, dict) else {},
+                "admin": float(data.get("admin") or 0),
+            }
+    except Exception:  # noqa: BLE001
+        pass
+    return {"users": {}, "admin": 0.0}
+
+
+def _presence_write(data):
+    try:
+        tmp = PRESENCE_FILE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(data, fh)
+        os.replace(tmp, PRESENCE_FILE)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("presence не сохранился: %s", exc)
+
+
+def _presence_touch(user_id, is_admin):
+    now = time.time()
+    with presence_lock:
+        data = _presence_read()
+        users = data["users"]
+        users[str(user_id or "guest")] = now
+        for uid, ts in list(users.items()):
+            try:
+                if now - float(ts) > PRESENCE_TTL * 4:
+                    users.pop(uid, None)
+            except (TypeError, ValueError):
+                users.pop(uid, None)
+        if is_admin:
+            data["admin"] = now
+        _presence_write(data)
+
+
+def _presence_snapshot():
+    now = time.time()
+    data = _presence_read()
+    online = 0
+    for ts in data["users"].values():
+        try:
+            if now - float(ts) <= PRESENCE_TTL:
+                online += 1
+        except (TypeError, ValueError):
+            continue
+    admin = now - float(data.get("admin") or 0) <= PRESENCE_TTL
+    if not admin:
+        with state_lock:
+            admin = any(now - ts < ADMIN_ONLINE_TTL for ts in list(admin_seen.values()))
+    return {
+        "bot": True,
+        "online": online,
+        "admins": 1 if admin else 0,
+        "admin_online": admin,
+    }
+
+
 @app.route('/api/presence', methods=['GET'])
 def api_presence():
-    """Живой статус для мини-аппа: сервер поднят и есть ли админ на связи."""
-    now = time.time()
-    with state_lock:
-        online = [sid for sid, ts in list(admin_seen.items()) if now - ts < ADMIN_ONLINE_TTL]
-    return jsonify({
-        "bot": True,
-        "admins": len(online),
-        "admin_online": bool(online),
-    })
+    return jsonify(_presence_snapshot())
+
+
+@app.route('/api/presence', methods=['POST'])
+def api_presence_beat():
+    """Мини-апп отметился: кто-то сейчас в боте (админ тоже)."""
+    data = request.get_json(force=True, silent=True) or {}
+    uid = data.get('user_id') or 'guest'
+    is_admin = bool(data.get('admin')) or str(uid) == str(ADMIN_ID)
+    _presence_touch(uid, is_admin)
+    return jsonify(_presence_snapshot())
 
 
 @app.route('/api/orders', methods=['GET'])
