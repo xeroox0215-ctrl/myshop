@@ -12,7 +12,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&family=Rubik:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=16">
+    <link rel="stylesheet" href="style.css?v=17">
 </head>
 <body>
 
@@ -29,7 +29,14 @@
         <div class="live-glow live-glow-1"></div>
         <div class="live-glow live-glow-2"></div>
         <div class="live-glow live-glow-3"></div>
-        <div class="snow-hills"></div>
+        <div class="holiday-balls" aria-hidden="true">
+            <span class="hball hball-red"></span>
+            <span class="hball hball-blue"></span>
+            <span class="hball hball-green"></span>
+            <span class="hball hball-red-2"></span>
+            <span class="hball hball-blue-2"></span>
+            <span class="hball hball-green-2"></span>
+        </div>
     </div>
     <canvas id="snow-canvas" aria-hidden="true"></canvas>
 
@@ -62,6 +69,17 @@
                 </button>
             </div>
         </header>
+
+        <div class="status-strip" data-i18n-skip>
+            <span class="status-pill" id="bot-status" title="Сервер бота">
+                <span class="status-dot"></span>
+                <span id="bot-status-text">бот онлайн</span>
+            </span>
+            <button type="button" class="status-pill" id="admin-status" onclick="openSupportModal()" title="Админ на связи">
+                <span class="status-dot"></span>
+                <span id="admin-status-text">админ онлайн</span>
+            </button>
+        </div>
 
         <div class="top-capsule-banner animated-border">
             <div class="capsule-track" id="capsule-track">
@@ -656,6 +674,6 @@
 
     <div id="toast" class="toast" role="status"></div>
 
-    <script defer src="app.js?v=15"></script>
+    <script defer src="app.js?v=16"></script>
 </body>
 </html>

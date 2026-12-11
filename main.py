@@ -41,6 +41,10 @@ orders_seen = set()      # txCode / id уже принятых заказов (�
 deleted_tickets = []     # id тикетов, удалённых админом (чтобы кэш их не вернул)
 archived_tickets = {}    # ticket_id -> тикет, ушедший в архив (когда список переполнен)
 MAX_ACTIVE_TICKETS = int(os.environ.get('MAX_ACTIVE_TICKETS', '10'))
+
+# Кто сейчас в сети: мини-апп админа держит сокет, а покупатели пишут в поддержку.
+admin_seen = {}         # sid -> время последней активности
+ADMIN_ONLINE_TTL = 180  # секунд без активности — считаем «не в сети»
 state_lock = threading.Lock()
 
 # Зеркало заказов на диск: если Render перезапустится, заказы не пропадут.
@@ -1530,6 +1534,12 @@ def on_join_user(data):
     join_room(f"user_{user_id}")
 
 
+@socketio.on('ping_admin')
+def on_ping_admin():
+    """Админ держит мини-апп открытым — плашка «админ онлайн» горит."""
+    admin_seen[request.sid] = time.time()
+
+
 @socketio.on('send_ticket_msg')
 def handle_ticket_msg(data):
     """Мгновенная отправка через сокет + подтверждение клиенту (ack)."""
@@ -1552,6 +1562,7 @@ def handle_close_ticket(data):
 
 @socketio.on('join_admin')
 def on_join_admin():
+    admin_seen[request.sid] = time.time()
     join_room('admins')
     emit('all_orders', active_orders, room=request.sid)
     emit('all_tickets', [ticket_summary(tid, t) for tid, t in active_tickets.items()],
@@ -1815,6 +1826,19 @@ def api_ticket_delete(ticket_id):
     return jsonify({"ok": True, "deleted": True, "summary": summary})
 
 
+@app.route('/api/presence', methods=['GET'])
+def api_presence():
+    """Живой статус для мини-аппа: сервер поднят и есть ли админ на связи."""
+    now = time.time()
+    with state_lock:
+        online = [sid for sid, ts in list(admin_seen.items()) if now - ts < ADMIN_ONLINE_TTL]
+    return jsonify({
+        "bot": True,
+        "admins": len(online),
+        "admin_online": bool(online),
+    })
+
+
 @app.route('/api/orders', methods=['GET'])
 def api_orders():
     return jsonify(active_orders)
@@ -2019,6 +2043,11 @@ def webhook():
 
 
 load_orders()
+
+
+@socketio.on('disconnect')
+def on_disconnect():
+    admin_seen.pop(request.sid, None)
 
 
 if __name__ == "__main__":

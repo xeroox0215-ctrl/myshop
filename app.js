@@ -252,6 +252,35 @@ function syncMyOrderStatus(order) {
     return true;
 }
 
+/* Живые плашки: сервер бота и админ на связи. Статус берём с сервера. */
+async function refreshPresence() {
+    const botPill = document.getElementById('bot-status');
+    const botText = document.getElementById('bot-status-text');
+    const admPill = document.getElementById('admin-status');
+    const admText = document.getElementById('admin-status-text');
+
+    try {
+        const data = await api('/api/presence', { timeout: 12000 });
+        const botOn = !!data.bot;
+        const adminOn = !!data.admin_online;
+        botPill?.classList.toggle('is-off', !botOn);
+        admPill?.classList.toggle('is-off', !adminOn);
+        if (botText) botText.textContent = botOn ? 'бот онлайн' : 'бот офлайн';
+        if (admText) admText.textContent = adminOn ? 'админ онлайн' : 'админ не в сети';
+    } catch (e) {
+        botPill?.classList.add('is-off');
+        admPill?.classList.add('is-off');
+        if (botText) botText.textContent = 'бот офлайн';
+        if (admText) admText.textContent = 'админ не в сети';
+    }
+}
+
+setInterval(refreshPresence, 25000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshPresence(); });
+
+/* админ держит сокет живым, чтобы плашка «админ онлайн» не гасла */
+setInterval(() => { if (isAdmin && socket.connected) socket.emit('ping_admin'); }, 45000);
+
 /* Заказ и его статус обновляются сами: раз в 10 секунд и при каждом возврате в апп.
    Если сокет отвалился (Render уснул) — HTTP-опрос всё равно покажет новый статус. */
 async function refreshMyOrders() {
@@ -310,6 +339,7 @@ function refreshNotifyDot() {
 socket.on('connect', () => {
     if (isAdmin) {
         socket.emit('join_admin');
+        socket.emit('ping_admin');
         loadAdminOrders();
         loadAdminTickets();
     }
@@ -462,6 +492,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     renderNews();
     refreshMyOrders();
+    refreshPresence();
     const deepTab = new URLSearchParams(location.search).get('tab');
     if (deepTab === 'support') openSupportModal();
 
