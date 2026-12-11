@@ -641,12 +641,10 @@ def handle_admin(callback):
 
 
 def main_keyboard(user_id=None):
-    """Кнопки магазина; админ-панель видит только админ."""
+    """Всё живёт в мини-аппе: бот только открывает его. Админ-панель видит админ."""
     rows = [
-        [{"text": "Открыть магазин", "web_app": {"url": WEBAPP_URL}}],
-        [{"text": "Cleaner v1.1 · Стандарт — 75 ⭐", "callback_data": "buy:std"}],
-        [{"text": "Cleaner v1.1 · Премиум — 100 ⭐", "callback_data": "buy:prm"}],
-        [{"text": "Поддержка", "callback_data": "support"}],
+        [{"text": "🛍 Открыть магазин", "web_app": {"url": WEBAPP_URL}}],
+        [{"text": "💬 Поддержка", "web_app": {"url": WEBAPP_URL + "?tab=support"}}],
     ]
     if user_id == ADMIN_ID:
         rows.append([{"text": "🛠 Админ-панель", "callback_data": "admin:panel"}])
@@ -906,11 +904,11 @@ def handle_update(update):
         if text.startswith("/start"):
             greeting = (
                 "Привет! Это магазин Xeroox Cleaner.\n\n"
-                "Cleaner v1.1 — VPN, который меняет ваш IP, и удаление всех данных Minecraft в один клик.\n"
-                "Выбери тариф ниже или открой магазин."
+                "Магазин, заказы, статус покупки и поддержка — в мини-аппе. "
+                "Открой его кнопкой ниже: страница обновляется сама, ждать и перезагружать ничего не нужно."
             )
         else:
-            greeting = "Магазин открывается кнопкой ниже. Если что-то не работает — напиши сюда."
+            greeting = "Магазин открывается кнопкой ниже. Если что-то не работает — напиши в поддержку в мини-аппе."
 
         result = tg_call(
             "sendMessage",

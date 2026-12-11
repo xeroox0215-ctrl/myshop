@@ -76,7 +76,8 @@ def call(method, payload=None, timeout=30):
 def keyboard(user_id=None):
     """Кнопки магазина: только вход в магазин."""
     rows = [
-        [{"text": "Открыть магазин", "web_app": {"url": WEBAPP_URL}}],
+        [{"text": "🛍 Открыть магазин", "web_app": {"url": WEBAPP_URL}}],
+        [{"text": "💬 Поддержка", "web_app": {"url": WEBAPP_URL + "?tab=support"}}],
     ]
     return {"inline_keyboard": rows}
 

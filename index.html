@@ -5,8 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <meta name="theme-color" content="#050c1c">
     <title>Xero Shop</title>
-    <script src="https://telegram.org/js/telegram-web-app.js"></script>
-    <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+    <script defer src="https://telegram.org/js/telegram-web-app.js"></script>
+    <script defer src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+    <link rel="preconnect" href="https://myshop-o4pl.onrender.com" crossorigin>
+    <link rel="dns-prefetch" href="https://myshop-o4pl.onrender.com">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&family=Rubik:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -603,7 +605,7 @@
                 </div>
             </div>
             <button class="send-btn" onclick="openAiChat()">Спросить ИИ-помощника</button>
-            <p class="modal-hint">Опишите проблему ниже. После отправки зайдите в колокольчик.</p>
+            <p class="modal-hint">Опишите проблему ниже — чат с поддержкой откроется сразу, ответ придёт в него же.</p>
             <textarea id="support-message" class="promo-input textarea" placeholder="Ваш текст..."></textarea>
             <button class="send-btn" onclick="createTicket()">Отправить</button>
             <button class="close-btn close-btn-muted" onclick="closeModal('support-modal')">Закрыть</button>
@@ -654,6 +656,6 @@
 
     <div id="toast" class="toast" role="status"></div>
 
-    <script src="app.js?v=14"></script>
+    <script defer src="app.js?v=15"></script>
 </body>
 </html>

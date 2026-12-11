@@ -6,12 +6,22 @@ function safeTg(fn) {
 
 safeTg(() => { tg.expand(); tg.setHeaderColor?.('#050c1c'); tg.setBackgroundColor?.('#050c1c'); });
 
-setTimeout(() => {
+/* Сплэш не держим 3 секунды: показываем, пока грузится первый экран, и сразу убираем. */
+let splashHidden = false;
+function hideSplash() {
+    if (splashHidden) return;
+    splashHidden = true;
     const splash = document.getElementById('splash-screen');
     const container = document.getElementById('app-container');
     if (splash) splash.classList.add('hidden');
     if (container) container.classList.add('visible');
-}, 2800);
+}
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => setTimeout(hideSplash, 300));
+} else {
+    setTimeout(hideSplash, 300);
+}
+setTimeout(hideSplash, 2500); /* страховка, если что-то подвисло */
 
 const API_BASE = "https://myshop-o4pl.onrender.com";
 const ADMIN_ID = 1494459013;
@@ -242,6 +252,48 @@ function syncMyOrderStatus(order) {
     return true;
 }
 
+/* Заказ и его статус обновляются сами: раз в 10 секунд и при каждом возврате в апп.
+   Если сокет отвалился (Render уснул) — HTTP-опрос всё равно покажет новый статус. */
+async function refreshMyOrders() {
+    if (document.hidden) return;
+    try {
+        const data = await api('/api/orders', { timeout: 12000 });
+        if (!Array.isArray(data)) return;
+
+        const local = JSON.parse(localStorage.getItem('myOrders')) || [];
+        const byCode = new Map();
+        data.forEach(o => { if (o && o.txCode) byCode.set(String(o.txCode), o); });
+        let changed = false;
+
+        local.forEach(o => {
+            const srv = byCode.get(String(o.txCode));
+            if (!srv || !srv.status || srv.status === o.status) return;
+            o.status = srv.status;
+            changed = true;
+            showToast(`Заказ ${o.txCode}: ${o.status}`);
+            haptic('light');
+            setNotifyDot(true);
+        });
+
+        // заказ, который ушёл на сервер, но не сохранился в памяти телефона
+        data.forEach(srv => {
+            if (!srv || !srv.txCode || srv.userId == null) return;
+            if (String(srv.userId) !== String(currentUser.id)) return;
+            if (local.some(o => String(o.txCode) === String(srv.txCode))) return;
+            local.unshift({ ...srv });
+            changed = true;
+        });
+
+        if (changed) {
+            localStorage.setItem('myOrders', JSON.stringify(local));
+            renderProfileOrders();
+        }
+    } catch (e) { /* сервер просыпается — попробуем на следующем круге */ }
+}
+
+setInterval(refreshMyOrders, 10000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshMyOrders(); });
+
 function setNotifyDot(show) {
     const dot = document.getElementById('notify-dot');
     if (!dot) return;
@@ -263,6 +315,7 @@ socket.on('connect', () => {
     }
     socket.emit('join_user', { user_id: currentUser.id });
     flushOutbox();
+    refreshMyOrders();
     if (currentTicketId) {
         socket.emit('join', { ticket_id: currentTicketId, role: isAdmin ? 'admin' : 'user', user_id: currentUser.id });
     }
@@ -383,6 +436,7 @@ socket.on('connect_error', () => console.warn('Socket недоступен, ра
 
 // ------------------------------------------------------------------ инициализация
 document.addEventListener('DOMContentLoaded', () => {
+    safeTg(() => tg.ready());
     document.getElementById('user-name').innerText = currentUser.first_name;
     document.getElementById('user-tag').innerText = currentUser.username ? '@' + currentUser.username : '';
     document.getElementById('profile-page-name').innerText = currentUser.first_name;
@@ -407,6 +461,9 @@ document.addEventListener('DOMContentLoaded', () => {
     if (LANG !== 'ru') applyLanguage();
 
     renderNews();
+    refreshMyOrders();
+    const deepTab = new URLSearchParams(location.search).get('tab');
+    if (deepTab === 'support') openSupportModal();
 
     if (isAdmin) socket.emit('join_admin');
     restoreServerState().then(() => {
@@ -419,6 +476,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
 // ------------------------------------------------------------------ навигация и модалки
 function switchTab(tabName, btnElement) {
+    if (tabName === 'profile') refreshMyOrders();
     document.querySelectorAll('.tab-content').forEach(tab => tab.classList.remove('active'));
     document.getElementById('tab-' + tabName).classList.add('active');
     document.querySelectorAll('.nav-item').forEach(btn => btn.classList.remove('active'));
@@ -1363,7 +1421,7 @@ async function openTicket(id) {
 }
 
 async function loadTicketHistory() {
-    if (!currentTicketId) return;
+    if (!currentTicketId || document.hidden) return;
     try {
         const data = await api(`/api/tickets/${currentTicketId}`);
         renderTicketHistory(data?.messages || []);
