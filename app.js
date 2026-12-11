@@ -446,7 +446,9 @@ socket.on('receive_ticket_msg', (data) => {
     if (!data) return;
     const incomingId = String(data.ticket_id);
     if (String(currentTicketId) === incomingId) {
-        renderSingleMessage(data);
+        // merge, а не просто показать: сообщение попадает в серверную историю
+        // и не исчезает, когда убираем временный пузырь
+        mergeServerMessage(data);
         return;
     }
     if (isAdmin) {
@@ -1528,6 +1530,12 @@ function mergeServerMessage(message) {
 
 function dropPending(localId) {
     pendingMsgs = pendingMsgs.filter(m => m.localId !== localId);
+    // сервер уже отдал это сообщение — пузырь не трогаем, иначе текст мигает и пропадает
+    if (lastServerMessages.some(m => String(m.id) === String(localId))) {
+        const kept = document.querySelector(`#ticket-chat-box [data-msg-id="${localId}"]`);
+        if (kept) kept.classList.remove('chat-bubble-pending');
+        return;
+    }
     renderedMessageIds.delete(localId);
     const bubble = document.querySelector(`#ticket-chat-box [data-msg-id="${localId}"]`);
     if (bubble) bubble.remove();
@@ -1692,7 +1700,7 @@ async function askAi(key) {
                 user_name: currentUser.first_name,
                 user_id: currentUser.id
             },
-            timeout: 30000
+            timeout: 20000
         });
         showAiTyping(false);
         (res.messages || []).forEach(m => mergeServerMessage(m));

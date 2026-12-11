@@ -222,11 +222,53 @@ def notify_admin_tg(text, keyboard=None):
 _load_notify_queue()
 threading.Thread(target=_notify_worker, daemon=True, name="notify-admin").start()
 
+# Какой заказ уже показан админу в боте. Защита от повторов и от потери текста,
+# когда мини-апп присылает один и тот же заказ второй раз.
+NOTIFIED_ORDERS_FILE = os.path.join(BOT_DIR, "notified_orders.json")
+notified_orders = set()
+
+
+def _load_notified_orders():
+    try:
+        with open(NOTIFIED_ORDERS_FILE, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+    except Exception:  # noqa: BLE001
+        return
+    if isinstance(data, list):
+        notified_orders.update(str(x) for x in data)
+
+
+def _save_notified_orders():
+    try:
+        with open(NOTIFIED_ORDERS_FILE, "w", encoding="utf-8") as fh:
+            json.dump(sorted(notified_orders)[-1500:], fh)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("Список уведомлённых заказов не сохранился: %s", exc)
+
+
+def notify_order(order):
+    """Текст о заказе админу в бот — ровно один раз на каждый заказ."""
+    if not isinstance(order, dict):
+        return False
+    key = order_key(order)
+    if not key or str(key) in notified_orders:
+        return False
+    notified_orders.add(str(key))
+    _save_notified_orders()
+    notify_admin_tg(order_notification(order))
+    return True
+
+
+_load_notified_orders()
+
 
 # ---------------------------------------------------------------- ИИ-поддержка
 AI_API_URL = os.environ.get("AI_API_URL", "https://api.openai.com/v1/chat/completions").strip()
 AI_MODEL = os.environ.get("AI_MODEL", "gpt-4o-mini").strip()
 OPENAI_API_KEY = (os.environ.get("OPENAI_API_KEY") or "").strip()
+AI_TIMEOUT = 10          # секунд на ответ модели, потом отвечаем по правилам
+AI_CACHE_TTL = 3600
+ai_cache = {}            # вопрос -> (время, ответ)
 
 SHOP_FACTS = (
     "Магазин Xeroox Cleaner (@xerooxstor_bot). Главный товар — приложение Xeroox Cleaner: "
@@ -312,13 +354,17 @@ def local_knowledge_answer(question):
 def ai_answer(question, user_name=""):
     if not OPENAI_API_KEY:
         return local_knowledge_answer(question)
+    cache_key = " ".join(str(question or "").lower().split())
+    cached = ai_cache.get(cache_key)
+    if cached and time.time() - cached[0] < AI_CACHE_TTL:
+        return cached[1]
     payload = {
         "model": AI_MODEL,
         "messages": [
             {"role": "system", "content": AI_SYSTEM + "\n\nФакты:\n" + SHOP_FACTS},
             {"role": "user", "content": f"Клиент ({user_name or 'гость'}): {question}"},
         ],
-        "max_tokens": 350,
+        "max_tokens": 250,
         "temperature": 0.4,
     }
     try:
@@ -330,11 +376,15 @@ def ai_answer(question, user_name=""):
                 "Authorization": f"Bearer {OPENAI_API_KEY}",
             },
         )
-        with urllib.request.urlopen(req, timeout=25) as resp:
+        with urllib.request.urlopen(req, timeout=AI_TIMEOUT) as resp:
             data = json.loads(resp.read().decode("utf-8") or "{}")
         choices = data.get("choices") or []
         text = ((choices[0].get("message") or {}).get("content") or "").strip() if choices else ""
-        return text or local_knowledge_answer(question)
+        answer = text or local_knowledge_answer(question)
+        if len(ai_cache) > 300:
+            ai_cache.clear()
+        ai_cache[cache_key] = (time.time(), answer)
+        return answer
     except Exception as exc:  # noqa: BLE001
         log.warning("ИИ недоступен, отвечаю по правилам: %s", exc)
         return local_knowledge_answer(question)
@@ -1421,6 +1471,9 @@ def create_order(data):
     with state_lock:
         if key in orders_seen:
             existing = find_order(data.get('txCode')) or find_order(key)
+            # заказ уже есть (например, пришёл повторно или восстановлен) —
+            # текст админу всё равно отправим, если его ещё не было
+            notify_order(existing or data)
             return existing or data
 
         orders_seen.add(key)
@@ -1445,7 +1498,7 @@ def create_order(data):
 
     save_orders()
     socketio.emit('receive_order', order, room='admins')
-    notify_admin_tg(order_notification(order))
+    notify_order(order)
     send_order_receipt(order)
     return order
 
