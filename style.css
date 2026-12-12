@@ -2175,7 +2175,7 @@ html[data-theme="crimson"] .winter-bg::before {
         rgba(110, 2, 20, 0.68) 300deg,
         rgba(255, 46, 64, 0.6) 360deg);
     filter: blur(48px) saturate(150%);
-    opacity: 0.3;
+    opacity: 0.22;
     will-change: transform, opacity;
     animation: crimsonSpin 34s linear infinite, crimsonPulse 11s ease-in-out infinite;
 }
@@ -2219,7 +2219,7 @@ html[data-theme="crimson"] .crimson-blob-1 {
     height: 62vmax;
     top: -24vmax;
     left: -20vmax;
-    background: radial-gradient(circle, rgba(255, 36, 52, 0.5) 0%, rgba(126, 4, 16, 0.22) 44%, transparent 72%);
+    background: radial-gradient(circle, rgba(255, 40, 56, 0.85) 0%, rgba(150, 6, 20, 0.4) 44%, transparent 72%);
     animation: blobFloat1 48s ease-in-out infinite;
 }
 html[data-theme="crimson"] .crimson-blob-2 {
@@ -2227,13 +2227,13 @@ html[data-theme="crimson"] .crimson-blob-2 {
     height: 68vmax;
     bottom: -28vmax;
     right: -26vmax;
-    background: radial-gradient(circle, rgba(0, 0, 0, 0.82) 0%, rgba(22, 0, 3, 0.45) 46%, transparent 74%);
+    background: radial-gradient(circle, rgba(0, 0, 0, 0.95) 0%, rgba(10, 0, 1, 0.7) 46%, transparent 74%);
     animation: blobFloat2 62s ease-in-out infinite;
 }
 @keyframes blobFloat1 {
-    0%, 100% { transform: translate3d(0, 0, 0) scale(1); opacity: 0.55; }
-    33%      { transform: translate3d(18vw, 14vh, 0) scale(1.12); opacity: 0.75; }
-    66%      { transform: translate3d(6vw, 28vh, 0) scale(0.94); opacity: 0.42; }
+    0%, 100% { transform: translate3d(0, 0, 0) scale(1); opacity: 0.7; }
+    33%      { transform: translate3d(18vw, 14vh, 0) scale(1.12); opacity: 0.95; }
+    66%      { transform: translate3d(6vw, 28vh, 0) scale(0.94); opacity: 0.55; }
 }
 @keyframes blobFloat2 {
     0%, 100% { transform: translate3d(0, 0, 0) scale(1); opacity: 0.7; }
