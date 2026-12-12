@@ -830,7 +830,7 @@ body {
 .avatar.premium::before, .profile-page-avatar.premium::before {
     content: '';
     position: absolute;
-    inset: -3px;
+    inset: 0;
     border-radius: inherit;
     padding: 3px;
     background: conic-gradient(from var(--ringAngle), #ff3d6e, #ff9d3d, #ffe066, #3ddc84, #3da5ff, #b066ff, #ff3d6e);
