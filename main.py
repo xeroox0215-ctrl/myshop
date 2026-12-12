@@ -720,7 +720,7 @@ def handle_admin(callback):
 def main_keyboard(user_id=None):
     """Всё живёт в мини-аппе: бот только открывает его. Админ-панель видит админ."""
     rows = [
-        [{"text": "🛍 Открыть магазин", "web_app": {"url": WEBAPP_URL}}],
+        [{"text": "🚀 Перейти на FACEIT", "web_app": {"url": WEBAPP_URL}}],
         [{"text": "💬 Поддержка", "web_app": {"url": WEBAPP_URL + "?tab=support"}}],
     ]
     if user_id == ADMIN_ID:

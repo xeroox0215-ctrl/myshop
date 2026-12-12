@@ -1152,7 +1152,7 @@ def _bot_send(chat_id, text, keyboard=None):
 
 def _app_button():
     url = getattr(core, "WEBAPP_URL", "https://xeroox0215-ctrl.github.io/myshop/")
-    return {"inline_keyboard": [[{"text": "🎮 Открыть Flare Faceit", "web_app": {"url": url}}]]}
+    return {"inline_keyboard": [[{"text": "🚀 Перейти на FACEIT", "web_app": {"url": url}}]]}
 
 
 def bot_registration_text(uid):
@@ -1178,7 +1178,7 @@ def handle_bot_registration(uid, chat_id, text):
     if prof.get("registered"):
         return False
     if not step:
-        _bot_send(chat_id, bot_registration_text(uid))
+        _bot_send(chat_id, bot_registration_text(uid), _app_button())
         return True
     if step == "nick":
         if len(text) < 2:
@@ -1224,7 +1224,7 @@ def handle_bot_registration(uid, chat_id, text):
             "inline_keyboard": [[{"text": "Прислать код", "callback_data": "reg:telegram"}]]
         })
         return True
-    _bot_send(chat_id, bot_registration_text(uid))
+    _bot_send(chat_id, bot_registration_text(uid), _app_button())
     return True
 
 
