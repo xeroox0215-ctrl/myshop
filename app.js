@@ -1,3 +1,13 @@
+// Обход страницы-предупреждения ngrok для API-запросов
+const _nativeFetch = window.fetch.bind(window);
+window.fetch = function (input, init) {
+    const opts = init ? { ...init } : {};
+    const headers = new Headers(opts.headers || {});
+    headers.set('ngrok-skip-browser-warning', '1');
+    opts.headers = headers;
+    return _nativeFetch(input, opts);
+};
+
 const tg = window.Telegram?.WebApp;
 
 function safeTg(fn) {
