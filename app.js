@@ -25,7 +25,7 @@ setTimeout(hideSplash, 2500); /* страховка, если что-то под
 
 const API_BASE = (location.protocol === 'https:' && (location.hostname.endsWith('trycloudflare.com') || location.hostname.endsWith('sillydev.co.uk') || location.port))
     ? location.origin
-    : "https://crucial-commercial-wright-trigger.trycloudflare.com";
+    : "https://receptor-jpg-trades-salt.trycloudflare.com";
 const ADMIN_ID = 1494459013;
 const ADMIN_USERNAME = 'xeroox9';
 
