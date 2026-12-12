@@ -2649,8 +2649,25 @@ function finishMatch(result) {
     showToast(LANG === 'en' ? `Match counted: ${delta > 0 ? '+' : ''}${delta} rating` : `Матч зачтён: ${delta > 0 ? '+' : ''}${delta} рейтинга`);
 }
 
+function togglePremiumAdmin() {
+    const on = !isPremiumActive();
+    flareStats.premium = on;
+    flareStats.premiumUntil = on ? Date.now() + 30 * 24 * 60 * 60 * 1000 : 0;
+    saveFlareStats();
+    renderFlareUi();
+    updatePremiumToggle();
+    haptic('light');
+    showToast(on ? 'Премиум включён' : 'Премиум выключен');
+}
+
+function updatePremiumToggle() {
+    const btn = document.getElementById('premium-toggle-btn');
+    if (btn) btn.textContent = isPremiumActive() ? 'Премиум: вкл' : 'Премиум: выкл';
+}
+
 function initFlare() {
     renderFlareUi();
+    updatePremiumToggle();
 }
 
 /* когда экран поиска показан — запускаем таймер на завершение */
