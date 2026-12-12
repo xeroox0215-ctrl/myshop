@@ -12,7 +12,7 @@ import threading
 import time
 import uuid
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, jsonify, request, send_from_directory
 
 flare_bp = Blueprint("flare", __name__)
 
@@ -49,24 +49,31 @@ MAPS = ["Dust2", "Inferno", "Mirage", "Vertigo"]
 SIDES = ["CT", "T"]
 
 FRAMES = [
-    {"id": "flare", "name": "Огонь", "colors": ["#ff7a18", "#ffd166", "#ff3d00"]},
-    {"id": "violet", "name": "Фиолет", "colors": ["#8b5cf6", "#e879f9", "#4f46e5"]},
-    {"id": "cyan", "name": "Лёд", "colors": ["#22d3ee", "#a5f3fc", "#2563eb"]},
-    {"id": "lime", "name": "Лайм", "colors": ["#a3e635", "#facc15", "#16a34a"]},
-    {"id": "rose", "name": "Роза", "colors": ["#fb7185", "#f472b6", "#e11d48"]},
+    {"id": "gold", "name": "Империал", "cls": "gold", "colors": ["#ffd166", "#b8860b", "#fff3b0"]},
+    {"id": "diamond", "name": "Алмаз", "cls": "diamond", "colors": ["#7dd3fc", "#38bdf8", "#e0f2fe"]},
+    {"id": "sun", "name": "Феникс", "cls": "sun", "colors": ["#ff8a00", "#ff3d00", "#ffd166"]},
+    {"id": "dragon", "name": "Дракон", "cls": "dragon", "colors": ["#28c76f", "#0e9f6e", "#a3e635"]},
+    {"id": "aurora", "name": "Аврора", "cls": "aurora", "colors": ["#22d3ee", "#a855f7", "#f472b6"]},
 ]
 DECOR = [
     {"id": "moon", "name": "Луна"},
     {"id": "star", "name": "Звезда"},
     {"id": "bolt", "name": "Молния"},
+    {"id": "crown", "name": "Корона"},
 ]
 FRAME_BY_ID = {f["id"]: f for f in FRAMES}
 DECOR_IDS = {d["id"] for d in DECOR}
+DEFAULT_FRAME = "aurora"
 
 profiles = {}
 matches = {}
+history = []
 queues = {"normal": [], "qual": [], "pro": []}
 admin_log_items = []
+helper_chat = []
+ARCHIVE_DIR = os.path.join(DATA_DIR, "archive")
+os.makedirs(ARCHIVE_DIR, exist_ok=True)
+LOG_ARCHIVE_AFTER = 2 * 60 * 60   # лог старше 2 часов уходит в архив
 
 
 # ------------------------------------------------------------------ файлы
@@ -102,6 +109,10 @@ def load_state():
             queues[name] = list(saved_queues.get(name) or [])
         admin_log_items.clear()
         admin_log_items.extend(data.get("log") or [])
+        history.clear()
+        history.extend(data.get("history") or [])
+        helper_chat.clear()
+        helper_chat.extend(data.get("helper_chat") or [])
 
 
 def save_state():
@@ -111,6 +122,8 @@ def save_state():
             "matches": dict(matches),
             "queues": {k: list(v) for k, v in queues.items()},
             "log": list(admin_log_items[-300:]),
+            "history": list(history[-200:]),
+            "helper_chat": list(helper_chat[-200:]),
         }
     _write_json(STATE_FILE, payload)
 
@@ -186,21 +199,31 @@ def get_profile(user_id, name=None):
                 "id": uid,
                 "name": name or "Игрок",
                 "username": "",
+                "nick": "",
+                "game_id": "",
+                "registered": False,
+                "reg_method": "",
+                "reg_at": 0,
+                "nick_changed": 0,
+                "helper": uid == str(getattr(core, "ADMIN_ID", "")),
                 "elo": 1000,
                 "games": 0,
                 "calib": 0,
                 "wins": 0,
                 "losses": 0,
                 "avatar": 0,
-                "frame": "flare",
+                "avatar_url": "",
+                "frame": DEFAULT_FRAME,
                 "decor": "",
                 "premium_until": 0,
                 "notifs": [],
+                "seen_ts": 0,
                 "created": time.time(),
             }
             profiles[uid] = prof
         elif name:
             prof["name"] = str(name)[:40]
+        prof.setdefault("frame", DEFAULT_FRAME)
         return prof
 
 
@@ -208,13 +231,16 @@ def premium_active(prof):
     return bool(prof) and float(prof.get("premium_until") or 0) > time.time()
 
 
-def push_notif(user_id, text):
+def push_notif(user_id, text, match_id=None, kind="info"):
     uid = str(user_id or "").strip()
     if not uid:
         return
     prof = get_profile(uid)
     with flare_lock:
-        prof.setdefault("notifs", []).append({"ts": time.time(), "text": str(text)[:400]})
+        item = {"ts": time.time(), "text": str(text)[:400], "kind": kind}
+        if match_id:
+            item["match_id"] = str(match_id)
+        prof.setdefault("notifs", []).append(item)
         prof["notifs"] = prof["notifs"][-30:]
     save_profiles()
     threading.Thread(
@@ -259,10 +285,24 @@ def order_has_premium(order):
 
 def profile_public(prof):
     premium = premium_active(prof)
-    frame = prof.get("frame") or "flare"
+    frame = prof.get("frame") or DEFAULT_FRAME
+    if frame not in FRAME_BY_ID:
+        frame = DEFAULT_FRAME
+    notifs = list(prof.get("notifs") or [])[-10:]
+    seen = float(prof.get("seen_ts") or 0)
+    unread = sum(1 for n in notifs if float(n.get("ts") or 0) > seen)
+    nick = prof.get("nick") or prof.get("name") or "Игрок"
     return {
         "id": prof.get("id"),
-        "name": prof.get("name") or "Игрок",
+        "name": nick,
+        "nick": nick,
+        "game_id": prof.get("game_id") or "",
+        "registered": bool(prof.get("registered")),
+        "reg_method": prof.get("reg_method") or "",
+        "nick_changed": int(prof.get("nick_changed") or 0),
+        "helper": bool(prof.get("helper")),
+        "avatar_url": prof.get("avatar_url") or "",
+        "unread": unread,
         "username": prof.get("username") or "",
         "elo": int(prof.get("elo") or 1000),
         "level": level_for(prof.get("elo")),
@@ -271,11 +311,11 @@ def profile_public(prof):
         "wins": int(prof.get("wins") or 0),
         "losses": int(prof.get("losses") or 0),
         "avatar": int(prof.get("avatar") or 0),
-        "frame": frame if premium else "flare",
+        "frame": frame,
         "decor": prof.get("decor") if premium else "",
         "premium": premium,
         "premium_until": int(prof.get("premium_until") or 0),
-        "notifs": list(prof.get("notifs") or [])[-10:],
+        "notifs": notifs,
         "frames": FRAMES,
         "decorations": DECOR,
     }
@@ -304,7 +344,8 @@ def make_player(prof, is_bot=False, name=None):
         "level": level_for(prof.get("elo")),
         "games": int(prof.get("games") or 0),
         "avatar": int(prof.get("avatar") or 0),
-        "frame": prof.get("frame") if premium_active(prof) else "flare",
+        "avatar_url": prof.get("avatar_url") or "",
+        "frame": prof.get("frame") if premium_active(prof) else DEFAULT_FRAME,
         "decor": prof.get("decor") if premium_active(prof) else "",
         "is_bot": is_bot,
         "confirmed": is_bot,
@@ -341,6 +382,10 @@ def create_match(league, players, admin=False):
         "map_picker": None,
         "side_picker": None,
         "bot_at": {},
+        "helper_in": "",
+        "rounds_a": 0,
+        "rounds_b": 0,
+        "player_results": {},
     }
     # карту выбирает сильнейший игрок первой стороны, сторону — сильнейший второй
     def strongest(p):
@@ -363,7 +408,8 @@ def create_match(league, players, admin=False):
     admin_log(f"Матч {mid} собран: лига {match['league']}, игроки: {names}")
     for p in players:
         if not p.get("is_bot"):
-            push_notif(p["id"], "Матч найден! Подтвердите участие в приложении.")
+            push_notif(p["id"], "Матч найден! Подтвердите участие в приложении.",
+                       match_id=match.get("id"), kind="match")
     return match
 
 
@@ -405,6 +451,9 @@ def public_match(match, user_id=None):
         "deadline": match.get("deadline") or 0,
         "winner": match.get("winner"),
         "helper": match.get("helper") or "",
+        "helper_in": match.get("helper_in") or "",
+        "rounds_a": int(match.get("rounds_a") or 0),
+        "rounds_b": int(match.get("rounds_b") or 0),
         "map_picker": match.get("map_picker"),
         "side_picker": match.get("side_picker"),
         "results_needed": RESULTS_NEEDED,
@@ -418,7 +467,8 @@ def public_match(match, user_id=None):
                 "level": p.get("level") or 1,
                 "elo": p.get("elo") or 1000,
                 "avatar": p.get("avatar") or 0,
-                "frame": p.get("frame") or "flare",
+                "avatar_url": p.get("avatar_url") or "",
+                "frame": p.get("frame") or DEFAULT_FRAME,
                 "decor": p.get("decor") or "",
                 "confirmed": bool(p.get("confirmed")),
                 "is_bot": bool(p.get("is_bot")),
@@ -603,7 +653,8 @@ def to_helper(match, reason):
     )
     for p in match["players"]:
         if not p.get("is_bot"):
-            push_notif(p["id"], "Хелпер проверяет ваш матч. Ожидайте решения.")
+            push_notif(p["id"], "Хелпер проверяет ваш матч. Ожидайте решения.",
+                       match_id=match.get("id"), kind="helper")
 
 
 def finish_match(match, winner, source="решение админа", helper_name=""):
@@ -613,6 +664,15 @@ def finish_match(match, winner, source="решение админа", helper_nam
     match["winner"] = winner
     match["phase_at"] = time.time()
     match["helper"] = helper_name or match.get("helper") or ""
+    # счёт раундов: победившая сторона берёт 13, вторая — случайно меньше
+    match["rounds_a"] = 13 if winner == "win" else random.choice([3, 4, 5, 6, 7, 8, 9, 10, 11])
+    match["rounds_b"] = random.choice([3, 4, 5, 6, 7, 8, 9, 10, 11]) if winner == "win" else 13
+    match["player_results"] = {
+        str(r.get("id")): r.get("result") for r in match.get("results") or []
+    }
+    history.append(history_entry(match, winner, source))
+    if len(history) > 300:
+        del history[:100]
     for p in match["players"]:
         if p.get("is_bot"):
             continue
@@ -640,8 +700,65 @@ def finish_match(match, winner, source="решение админа", helper_nam
         push_notif(
             p["id"],
             ("Матч засчитан: победа." if winner == "win" else "Матч засчитан: поражение.")
-            + f"\nИсточник: {source}. Рейтинг обновлён.",
+            + f"\nИсточник: {source}. Карта {match.get('map') or '—'}, "
+            f"счёт {match.get('rounds_a')}:{match.get('rounds_b')}. Рейтинг обновлён.",
+            match_id=match.get("id"),
+            kind="match",
         )
+
+
+def history_entry(match, winner, source=""):
+    """Снимок матча для истории: его открывает игрок или хелпер по клику."""
+    results = {str(r.get("id")): r.get("result") for r in match.get("results") or []}
+    return {
+        "id": match["id"],
+        "league": match.get("league"),
+        "map": match.get("map") or "—",
+        "side": match.get("side") or "—",
+        "code": match.get("code") or "",
+        "winner": winner,
+        "rounds_a": int(match.get("rounds_a") or 0),
+        "rounds_b": int(match.get("rounds_b") or 0),
+        "created": match.get("created") or 0,
+        "finished": time.time(),
+        "source": source,
+        "helper": match.get("helper_in") or match.get("helper") or "",
+        "players": [
+            {
+                "id": p.get("id"),
+                "name": p.get("name"),
+                "level": p.get("level") or 1,
+                "elo": p.get("elo") or 1000,
+                "avatar": p.get("avatar") or 0,
+                "avatar_url": p.get("avatar_url") or "",
+                "frame": p.get("frame") or DEFAULT_FRAME,
+                "decor": p.get("decor") or "",
+                "side": "a" if i < 5 else "b",
+                "is_bot": bool(p.get("is_bot")),
+                "confirmed": bool(p.get("confirmed")),
+                "result": results.get(str(p.get("id"))) or "",
+                "shot": bool(results.get(str(p.get("id")))),
+            }
+            for i, p in enumerate(match.get("players") or [])
+        ],
+    }
+
+
+def archive_old_logs():
+    """Лог старше двух часов складываем в архив на диске."""
+    cutoff = time.time() - LOG_ARCHIVE_AFTER
+    with flare_lock:
+        old = [x for x in admin_log_items if float(x.get("ts") or 0) < cutoff]
+        if not old:
+            return
+        admin_log_items[:] = [x for x in admin_log_items if float(x.get("ts") or 0) >= cutoff]
+    day = time.strftime("%Y-%m-%d", time.gmtime(old[0].get("ts") or time.time()))
+    path = os.path.join(ARCHIVE_DIR, f"logs-{day}.json")
+    saved = _read_json(path, [])
+    if not isinstance(saved, list):
+        saved = []
+    saved.extend(old)
+    _write_json(path, saved[-5000:])
 
 
 tick_status = {"ts": 0, "error": "", "count": 0}
@@ -663,6 +780,10 @@ def start_worker():
             finally:
                 if fh is not None:
                     release_state(fh)
+            try:
+                archive_old_logs()
+            except Exception:  # noqa: BLE001
+                pass
             time.sleep(1.0)
 
     threading.Thread(target=loop, daemon=True).start()
@@ -818,7 +939,8 @@ def api_match_room():
     save_matches()
     for p in match["players"]:
         if not p.get("is_bot"):
-            push_notif(p["id"], f"Код комнаты: {code}. Заходите в игру!")
+            push_notif(p["id"], f"Код комнаты: {code}. Заходите в игру!",
+                       match_id=match.get("id"), kind="match")
     admin_log(f"Матч {match['id']}: хост {player_of(match, uid)['name']} создал комнату {code}.")
     return jsonify({"ok": True, "match": public_match(match, uid)})
 
@@ -841,7 +963,8 @@ def api_match_start():
     save_matches()
     for p in match["players"]:
         if not p.get("is_bot"):
-            push_notif(p["id"], f"Матч начался! Карта {match.get('map')}, комната {match.get('code')}.")
+            push_notif(p["id"], f"Матч начался! Карта {match.get('map')}, комната {match.get('code')}.",
+                       match_id=match.get("id"), kind="match")
     admin_log(f"Матч {match['id']} начался: карта {match.get('map')}, комната {match.get('code')}.")
     return jsonify({"ok": True, "match": public_match(match, uid)})
 
@@ -960,7 +1083,7 @@ def api_match_helper():
     save_matches()
     for p in match["players"]:
         if not p.get("is_bot"):
-            push_notif(p["id"], match["helper"])
+            push_notif(p["id"], match["helper"], match_id=match.get("id"), kind="helper")
     admin_log(f"Хелпер {helper} взял матч {match['id']} на проверку.")
     return jsonify({"ok": True, "match": public_match(match, uid)})
 
@@ -1012,6 +1135,396 @@ def api_players():
                 "avatar": pub["avatar"], "level": pub["level"], "premium": pub["premium"],
             }
     return jsonify({"ok": True, "players": out})
+
+
+# ------------------------------------------------------- регистрация в боте
+def bot_registered(uid):
+    prof = profiles.get(str(uid or ""))
+    return bool(prof and prof.get("registered"))
+
+
+def _bot_send(chat_id, text, keyboard=None):
+    payload = {"chat_id": chat_id, "text": text, "disable_web_page_preview": True}
+    if keyboard:
+        payload["reply_markup"] = keyboard
+    threading.Thread(target=core.tg_call, args=("sendMessage", payload), daemon=True).start()
+
+
+def _app_button():
+    url = getattr(core, "WEBAPP_URL", "https://xeroox0215-ctrl.github.io/myshop/")
+    return {"inline_keyboard": [[{"text": "🎮 Открыть Flare Faceit", "web_app": {"url": url}}]]}
+
+
+def bot_registration_text(uid):
+    """Первый шаг: без регистрации играть нельзя."""
+    prof = get_profile(uid)
+    with flare_lock:
+        prof["tg_step"] = "nick"
+    save_profiles()
+    return (
+        "Привет! Это Flare Faceit — твой FACEIT в Telegram.\n\n"
+        "Чтобы зайти и играть, нужно зарегистрироваться.\n\n"
+        "Шаг 1. Введите ник в игре (сообщением)."
+    )
+
+
+def handle_bot_registration(uid, chat_id, text):
+    """Диалог регистрации в боте. True — сообщение обработано."""
+    if not uid or not chat_id:
+        return False
+    prof = get_profile(uid)
+    step = str(prof.get("tg_step") or "")
+    text = (text or "").strip()
+    if prof.get("registered"):
+        return False
+    if not step:
+        _bot_send(chat_id, bot_registration_text(uid))
+        return True
+    if step == "nick":
+        if len(text) < 2:
+            _bot_send(chat_id, "Ник слишком короткий. Напиши ник в игре ещё раз.")
+            return True
+        with flare_lock:
+            prof["reg_nick"] = text[:20]
+            prof["tg_step"] = "game_id"
+        save_profiles()
+        admin_log(f"Регистрация: {text[:20]} (ID {uid}) ввёл ник в боте.", tg=False)
+        _bot_send(chat_id, "Шаг 2. Введите ID в игре (например 76561198000000000 или ник в FACEIT).")
+        return True
+    if step == "game_id":
+        if len(text) < 2:
+            _bot_send(chat_id, "ID слишком короткий. Напиши ещё раз.")
+            return True
+        with flare_lock:
+            prof["reg_game_id"] = text[:40]
+            prof["tg_step"] = "method"
+        save_profiles()
+        _bot_send(
+            chat_id,
+            "Шаг 3. Как пришлём код? Нажми кнопку ниже.",
+            {"inline_keyboard": [[
+                {"text": "G Google", "callback_data": "reg:google"},
+                {"text": "Telegram", "callback_data": "reg:telegram"},
+            ]]},
+        )
+        return True
+    if step == "code":
+        code = str(prof.get("reg_code") or "")
+        age = time.time() - float(prof.get("reg_code_ts") or 0)
+        if text == code and age <= 10 * 60:
+            ok = _finish_registration(prof)
+            _bot_send(
+                chat_id,
+                f"✅ Готово, {prof.get('nick')}! Ты зарегистрирован.\n"
+                "Открой приложение и начинай играть.",
+                _app_button(),
+            )
+            return True
+        _bot_send(chat_id, "Код неверный или истёк. Нажми кнопку ниже, чтобы получить новый.", {
+            "inline_keyboard": [[{"text": "Прислать код", "callback_data": "reg:telegram"}]]
+        })
+        return True
+    _bot_send(chat_id, bot_registration_text(uid))
+    return True
+
+
+def _finish_registration(prof):
+    with flare_lock:
+        prof["registered"] = True
+        prof["nick"] = prof.get("reg_nick") or prof.get("nick") or "Игрок"
+        prof["name"] = prof["nick"]
+        prof["game_id"] = prof.get("reg_game_id") or ""
+        prof["reg_at"] = time.time()
+        prof["reg_code"] = ""
+        prof["tg_step"] = "done"
+    save_profiles()
+    admin_log(
+        f"✅ Зарегистрирован игрок {prof.get('nick')} (ID {prof.get('id')}, игра {prof.get('game_id')}, "
+        f"способ {prof.get('reg_method') or 'telegram'})."
+    )
+    return True
+
+
+def handle_bot_reg_callback(uid, chat_id, data):
+    if not uid or not chat_id:
+        return False
+    prof = get_profile(uid)
+    if prof.get("registered"):
+        return False
+    method = "google" if data.endswith("google") else "telegram"
+    code = f"{random.randint(0, 999999):06d}"
+    with flare_lock:
+        prof["reg_code"] = code
+        prof["reg_code_ts"] = time.time()
+        prof["reg_method"] = method
+        prof["tg_step"] = "code"
+    save_profiles()
+    _bot_send(
+        chat_id,
+        f"Код подтверждения: {code}\nОтправь его сюда. Код живёт 10 минут.",
+    )
+    admin_log(f"Регистрация: {prof.get('reg_nick') or prof.get('nick')} запросил код через {method}.", tg=False)
+    return True
+
+
+# ------------------------------------------------------- живое соединение
+def is_helper(uid):
+    uid = str(uid or "")
+    if not uid:
+        return False
+    if uid == str(getattr(core, "ADMIN_ID", "")):
+        return True
+    prof = profiles.get(uid) or {}
+    return bool(prof.get("helper"))
+
+
+@flare_bp.route("/api/keepalive", methods=["GET"])
+def api_keepalive():
+    """Клиент стучит сюда, чтобы Render не засыпал."""
+    return jsonify({"ok": True, "ts": time.time(), "tick": tick_status.get("ts", 0)})
+
+
+# ------------------------------------------------------- регистрация
+@flare_bp.route("/api/register/start", methods=["POST"])
+def api_register_start():
+    data = request.get_json(force=True, silent=True) or {}
+    uid = str(data.get("user_id") or "").strip()
+    nick = str(data.get("nick") or "").strip()[:20]
+    game_id = str(data.get("game_id") or "").strip()[:40]
+    method = "google" if str(data.get("method")) == "google" else "telegram"
+    if not uid:
+        return jsonify({"ok": False, "error": "no_user_id"}), 400
+    if len(nick) < 2:
+        return jsonify({"ok": False, "error": "bad_nick"}), 400
+    if len(game_id) < 2:
+        return jsonify({"ok": False, "error": "bad_game_id"}), 400
+    prof = get_profile(uid, nick)
+    if prof.get("registered"):
+        return jsonify({"ok": True, "profile": profile_public(prof), "already": True})
+    code = f"{random.randint(0, 999999):06d}"
+    with flare_lock:
+        prof["reg_code"] = code
+        prof["reg_code_ts"] = time.time()
+        prof["reg_nick"] = nick
+        prof["reg_game_id"] = game_id
+        prof["reg_method"] = method
+    save_profiles()
+    threading.Thread(
+        target=core.tg_call,
+        args=("sendMessage", {
+            "chat_id": uid,
+            "text": (
+                "🎮 Регистрация в Flare Faceit\n\n"
+                f"Ник: {nick}\nID в игре: {game_id}\n\n"
+                f"Код подтверждения: {code}\n"
+                "Введите его в мини-аппе. Код живёт 10 минут."
+            ),
+            "disable_web_page_preview": True,
+        }),
+        daemon=True,
+    ).start()
+    admin_log(f"Регистрация: {nick} (ID {uid}, игра {game_id}) запросил код через {method}.", tg=False)
+    return jsonify({"ok": True, "sent": True, "method": method})
+
+
+@flare_bp.route("/api/register/verify", methods=["POST"])
+def api_register_verify():
+    data = request.get_json(force=True, silent=True) or {}
+    uid = str(data.get("user_id") or "").strip()
+    code = str(data.get("code") or "").strip()
+    prof = get_profile(uid)
+    if not prof:
+        return jsonify({"ok": False, "error": "no_profile"}), 400
+    want = str(prof.get("reg_code") or "")
+    age = time.time() - float(prof.get("reg_code_ts") or 0)
+    if not want or code != want:
+        return jsonify({"ok": False, "error": "bad_code"}), 400
+    if age > 10 * 60:
+        return jsonify({"ok": False, "error": "code_expired"}), 400
+    with flare_lock:
+        prof["registered"] = True
+        prof["nick"] = prof.get("reg_nick") or prof.get("nick") or "Игрок"
+        prof["name"] = prof["nick"]
+        prof["game_id"] = prof.get("reg_game_id") or prof.get("game_id") or ""
+        prof["reg_method"] = prof.get("reg_method") or "telegram"
+        prof["reg_at"] = time.time()
+        prof["reg_code"] = ""
+    save_profiles()
+    admin_log(
+        f"✅ Зарегистрирован игрок {prof.get('nick')} (ID {uid}, игра {prof.get('game_id')}, "
+        f"способ {prof.get('reg_method')})."
+    )
+    push_notif(uid, f"Регистрация завершена. Добро пожаловать, {prof.get('nick')}!")
+    return jsonify({"ok": True, "profile": profile_public(prof)})
+
+
+# ------------------------------------------------------- профиль: ник и уведомления
+@flare_bp.route("/api/profile/nickname", methods=["POST"])
+def api_profile_nickname():
+    data = request.get_json(force=True, silent=True) or {}
+    uid = str(data.get("user_id") or "").strip()
+    nick = str(data.get("nick") or "").strip()[:20]
+    prof = get_profile(uid)
+    if not prof:
+        return jsonify({"ok": False, "error": "no_profile"}), 400
+    if len(nick) < 2:
+        return jsonify({"ok": False, "error": "bad_nick"}), 400
+    if int(prof.get("nick_changed") or 0) >= 1:
+        return jsonify({"ok": False, "error": "nick_once"}), 403
+    old = prof.get("nick") or prof.get("name")
+    with flare_lock:
+        prof["nick"] = nick
+        prof["name"] = nick
+        prof["nick_changed"] = 1
+    save_profiles()
+    admin_log(f"Игрок {old} (ID {uid}) сменил ник на {nick} (один раз).")
+    push_notif(uid, f"Ник изменён на {nick}. Следующая смена — через поддержку.")
+    return jsonify({"ok": True, "profile": profile_public(prof)})
+
+
+@flare_bp.route("/api/profile/seen-notifications", methods=["POST"])
+def api_profile_seen():
+    data = request.get_json(force=True, silent=True) or {}
+    prof = get_profile(data.get("user_id"))
+    if not prof:
+        return jsonify({"ok": False}), 400
+    with flare_lock:
+        prof["seen_ts"] = time.time()
+    save_profiles()
+    return jsonify({"ok": True})
+
+
+@flare_bp.route("/api/avatar/<name>")
+def api_avatar_file(name):
+    return send_from_directory(os.path.join(DATA_DIR, "avatars"), name)
+
+
+@flare_bp.route("/api/profile/avatar", methods=["POST"])
+def api_profile_avatar():
+    """Анимированный аватар (GIF/WebP) — только с премиумом."""
+    uid = str(request.form.get("user_id") or "")
+    prof = get_profile(uid)
+    if not prof:
+        return jsonify({"ok": False, "error": "no_profile"}), 400
+    if not premium_active(prof):
+        return jsonify({"ok": False, "error": "premium_only"}), 403
+    file = request.files.get("avatar")
+    if not file or not file.filename:
+        return jsonify({"ok": False, "error": "no_file"}), 400
+    ext = os.path.splitext(file.filename)[1].lower()
+    if ext not in (".gif", ".png", ".jpg", ".jpeg", ".webp"):
+        return jsonify({"ok": False, "error": "bad_type"}), 400
+    folder = os.path.join(DATA_DIR, "avatars")
+    os.makedirs(folder, exist_ok=True)
+    name = f"{uid}-{uuid.uuid4().hex[:8]}{ext}"
+    file.save(os.path.join(folder, name))
+    with flare_lock:
+        prof["avatar_url"] = "/api/avatar/" + name
+    save_profiles()
+    admin_log(f"Игрок {prof.get('nick') or prof.get('name')} поставил анимированный аватар.", tg=False)
+    return jsonify({"ok": True, "profile": profile_public(prof)})
+
+
+# ------------------------------------------------------- история и карточка матча
+@flare_bp.route("/api/matches/history", methods=["GET"])
+def api_matches_history():
+    uid = str(request.args.get("user_id") or "")
+    helper = is_helper(uid)
+    items = []
+    for entry in reversed(history[-200:]):
+        if helper or any(str(p.get("id")) == uid for p in entry.get("players") or []):
+            items.append(entry)
+    return jsonify({"ok": True, "history": items[:50], "all": helper})
+
+
+@flare_bp.route("/api/match/info", methods=["GET"])
+def api_match_info():
+    mid = str(request.args.get("match_id") or "")
+    uid = str(request.args.get("user_id") or "")
+    with flare_lock:
+        live = matches.get(mid)
+    if live and live.get("phase") != "done":
+        return jsonify({"ok": True, "match": public_match(live, uid), "live": True})
+    for entry in reversed(history):
+        if str(entry.get("id")) == mid:
+            return jsonify({"ok": True, "match": entry, "live": False})
+    if live:
+        return jsonify({"ok": True, "match": public_match(live, uid), "live": False})
+    return jsonify({"ok": False, "error": "no_match"}), 404
+
+
+# ------------------------------------------------------- хелперы
+@flare_bp.route("/api/helper/state", methods=["GET"])
+def api_helper_state():
+    uid = str(request.args.get("user_id") or "")
+    if not is_helper(uid):
+        return jsonify({"ok": False, "error": "forbidden"}), 403
+    with flare_lock:
+        chat = list(helper_chat[-60:])
+        log = list(admin_log_items[-60:])
+        live = [public_match(m, uid) for m in matches.values() if m.get("phase") != "done"]
+    return jsonify({"ok": True, "chat": chat, "log": log, "matches": live})
+
+
+@flare_bp.route("/api/helper/chat", methods=["POST"])
+def api_helper_chat_send():
+    data = request.get_json(force=True, silent=True) or {}
+    uid = str(data.get("user_id") or "")
+    if not is_helper(uid):
+        return jsonify({"ok": False, "error": "forbidden"}), 403
+    text = str(data.get("text") or "").strip()[:400]
+    if not text:
+        return jsonify({"ok": False, "error": "empty"}), 400
+    prof = profiles.get(uid) or {}
+    with flare_lock:
+        helper_chat.append({
+            "ts": time.time(),
+            "user_id": uid,
+            "name": prof.get("nick") or prof.get("name") or "Хелпер",
+            "text": text,
+        })
+        del helper_chat[:-200]
+    return jsonify({"ok": True, "chat": list(helper_chat[-60:])})
+
+
+@flare_bp.route("/api/helper/grant", methods=["POST"])
+def api_helper_grant():
+    data = request.get_json(force=True, silent=True) or {}
+    if str(data.get("user_id")) != str(core.ADMIN_ID):
+        return jsonify({"ok": False, "error": "forbidden"}), 403
+    target = str(data.get("target_id") or "").strip()
+    prof = get_profile(target)
+    if not prof:
+        return jsonify({"ok": False, "error": "no_profile"}), 400
+    with flare_lock:
+        prof["helper"] = not bool(prof.get("helper"))
+        state = bool(prof["helper"])
+    save_profiles()
+    admin_log(f"Хелпер {'выдан' if state else 'снят'}: {prof.get('nick') or prof.get('name')} (ID {target}).")
+    push_notif(target, "Тебе выдан доступ хелпера." if state else "Доступ хелпера снят.")
+    return jsonify({"ok": True, "helper": state})
+
+
+@flare_bp.route("/api/match/intervene", methods=["POST"])
+def api_match_intervene():
+    data = request.get_json(force=True, silent=True) or {}
+    uid = str(data.get("user_id") or "")
+    if not is_helper(uid):
+        return jsonify({"ok": False, "error": "forbidden"}), 403
+    match = matches.get(str(data.get("match_id") or ""))
+    if not match:
+        return jsonify({"ok": False, "error": "no_match"}), 404
+    prof = profiles.get(uid) or {}
+    name = prof.get("nick") or prof.get("name") or "Хелпер"
+    match["helper_in"] = name
+    match["helper"] = f"Хелпер {name} зашёл к вам и проверяет ваш матч."
+    save_matches()
+    for p in match["players"]:
+        if not p.get("is_bot"):
+            push_notif(p["id"], f"🛡 Хелпер {name} зашёл к вам и проверяет ваш матч. Не выходите из игры.",
+                       match_id=match.get("id"), kind="helper")
+    admin_log(f"Хелпер {name} вмешался в матч {match.get('id')}.")
+    return jsonify({"ok": True, "match": public_match(match, uid)})
 
 
 @flare_bp.before_request

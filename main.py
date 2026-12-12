@@ -941,6 +941,12 @@ def handle_update(update):
             handle_cleaner_buy(callback)
             return
 
+        flare_mod = sys.modules.get("flare_server")
+        if callback and str(callback.get("data") or "").startswith("reg:"):
+            if flare_mod:
+                flare_mod.handle_bot_reg_callback(sender_id, chat_id, str(callback.get("data")))
+                return
+
         if callback and str(callback.get("data") or "").startswith("unban:"):
             uid = str(callback.get("data")).split(":", 1)[1]
             was_banned = unban_user(uid)
@@ -955,6 +961,15 @@ def handle_update(update):
                 "reply_markup": {"inline_keyboard": []},
             })
             return
+
+        # без регистрации играть нельзя: бот ведёт диалог регистрации
+        if flare_mod and sender_id:
+            if text.startswith("/start") and not flare_mod.bot_registered(sender_id):
+                flare_mod.handle_bot_registration(sender_id, chat_id, "")
+                return
+            if message and text and not text.startswith("/") and not flare_mod.bot_registered(sender_id):
+                if flare_mod.handle_bot_registration(sender_id, chat_id, text):
+                    return
 
         if text.startswith("/start"):
             greeting = (

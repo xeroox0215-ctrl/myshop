@@ -1,7 +1,14 @@
 /* ============================================================
-   FLARE FACEIT — всё на сервере: профиль, рамки, матчи, премиум
+   FLARE FACEIT — всё на сервере: профиль, матчи, рамки, премиум,
+   история матчей, хелперы и регистрация.
    ============================================================ */
 const FLARE_MAPS = ['Dust2', 'Inferno', 'Mirage', 'Vertigo'];
+const FLARE_MAP_IMG = {
+    Dust2: 'assets/maps/dust2.jpg',
+    Inferno: 'assets/maps/inferno.jpg',
+    Mirage: 'assets/maps/mirage.jpg',
+    Vertigo: 'assets/maps/vertigo.jpg'
+};
 const FLARE_SIDES = ['CT', 'T'];
 
 const LEAGUES = {
@@ -11,23 +18,32 @@ const LEAGUES = {
 };
 
 const DEFAULT_FRAMES = [
-    { id: 'flare', name: 'Огонь', colors: ['#ff7a18', '#ffd166', '#ff3d00'] },
-    { id: 'violet', name: 'Фиолет', colors: ['#8b5cf6', '#e879f9', '#4f46e5'] },
-    { id: 'cyan', name: 'Лёд', colors: ['#22d3ee', '#a5f3fc', '#2563eb'] },
-    { id: 'lime', name: 'Лайм', colors: ['#a3e635', '#facc15', '#16a34a'] },
-    { id: 'rose', name: 'Роза', colors: ['#fb7185', '#f472b6', '#e11d48'] }
+    { id: 'gold', name: 'Империал', cls: 'gold' },
+    { id: 'diamond', name: 'Алмаз', cls: 'diamond' },
+    { id: 'sun', name: 'Феникс', cls: 'sun' },
+    { id: 'dragon', name: 'Дракон', cls: 'dragon' },
+    { id: 'aurora', name: 'Аврора', cls: 'aurora' }
 ];
 const DEFAULT_DECOR = [
     { id: 'moon', name: 'Луна' },
     { id: 'star', name: 'Звезда' },
-    { id: 'bolt', name: 'Молния' }
+    { id: 'bolt', name: 'Молния' },
+    { id: 'crown', name: 'Корона' }
 ];
+const AVATAR_GLYPHS = ['', 'F', 'I', 'N', 'T', 'X', 'A', 'Z', 'K', 'R'];
 
 let profile = {
-    name: currentUser.first_name || 'Игрок', elo: 1000, level: 1, calib: 0, games: 0,
-    wins: 0, losses: 0, avatar: 0, frame: 'flare', decor: '', premium: false,
-    premium_until: 0, notifs: [], frames: DEFAULT_FRAMES, decorations: DEFAULT_DECOR
+    name: currentUser.first_name || 'Игрок', nick: '', game_id: '', registered: false,
+    elo: 1000, level: 1, calib: 0, games: 0, wins: 0, losses: 0, avatar: 0,
+    avatar_url: '', frame: 'aurora', decor: '', premium: false, unread: 0,
+    helper: false, nick_changed: 0, premium_until: 0, notifs: [],
+    frames: DEFAULT_FRAMES, decorations: DEFAULT_DECOR
 };
+try {
+    const cached = JSON.parse(localStorage.getItem('flareProfile') || 'null');
+    if (cached && String(cached.id) === String(currentUser.id)) profile = { ...profile, ...cached };
+} catch (e) { /* нет кэша */ }
+
 let currentLeague = localStorage.getItem('flareLeague') || 'normal';
 let matchState = { phase: 'idle', queue: 0, wait: 0, match: null };
 let matchPollTimer = null;
@@ -37,42 +53,96 @@ let countdownStart = Date.now();
 let pickedShot = null;
 let notifSignature = '';
 let profilePollTimer = null;
-let mapFlashTimer = null;
+let keepAliveTimer = null;
+let lastPing = 0;
+let historyCache = [];
+let helperTimer = null;
+let helperTab = 'rules';
+let lastFlash = 0;
 
+/* ---------------------------------------------------- мелкие утилиты */
 function leagueLabel(code) {
     const item = LEAGUES[code] || LEAGUES.normal;
     return LANG === 'en' ? item.en : item.ru;
 }
 
-function setLeague(code) {
-    if (!LEAGUES[code]) return;
-    currentLeague = code;
-    localStorage.setItem('flareLeague', code);
-    haptic('light');
-    renderFlareUi();
+function levelImg(level, cls) {
+    const lvl = Math.max(1, Math.min(10, Number(level) || 1));
+    return `<img class="faceit-level ${cls || ''}" src="assets/faceit/level-${lvl}.svg" alt="Уровень FACEIT ${lvl}" width="64" height="64">`;
 }
 
-function frameColors(id) {
-    const list = profile.frames && profile.frames.length ? profile.frames : DEFAULT_FRAMES;
-    return (list.find(f => f.id === id) || list[0] || DEFAULT_FRAMES[0]).colors;
-}
-
-function applyAvatarVisual() {
-    const colors = frameColors(profile.premium ? profile.frame : 'flare');
-    const decor = profile.premium ? (profile.decor || '') : '';
-    ['user-avatar', 'profile-page-avatar'].forEach(id => {
-        const el = document.getElementById(id);
-        if (!el) return;
-        el.classList.toggle('premium', !!profile.premium);
-        el.dataset.decor = decor;
-        el.style.setProperty('--fr1', colors[0]);
-        el.style.setProperty('--fr2', colors[1]);
-        el.style.setProperty('--fr3', colors[2]);
-    });
+function frameClass(id) {
+    const item = (profile.frames || DEFAULT_FRAMES).find(f => f.id === id);
+    const cls = (item && item.cls) || id || 'aurora';
+    return 'frame-' + cls;
 }
 
 function avatarGlyph(id) {
-    return ['?', 'F', 'I', 'N', 'T'][id] || '?';
+    return AVATAR_GLYPHS[Number(id) || 0] || '?';
+}
+
+function avatarInner(p) {
+    if (p && p.avatar_url) {
+        return `<img class="av-photo" src="${API_BASE}${p.avatar_url}" alt="" loading="lazy">`;
+    }
+    const glyph = avatarGlyph(p && p.avatar);
+    if (!glyph) {
+        return `<svg viewBox="0 0 24 24" width="45%" height="45%" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>`;
+    }
+    return `<span class="av-glyph">${glyph}</span>`;
+}
+
+function applyAvatarVisual() {
+    ['user-avatar', 'profile-page-avatar'].forEach(id => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        const frame = profile.premium ? (profile.frame || 'aurora') : 'aurora';
+        const base = id === 'user-avatar' ? 'avatar' : 'profile-page-avatar';
+        el.className = base + ' avatar-frame ' + frameClass(frame);
+        el.dataset.decor = profile.premium ? (profile.decor || '') : '';
+        el.dataset.premium = profile.premium ? '1' : '0';
+        el.innerHTML = avatarInner(profile) + '<i class="frame-ring" aria-hidden="true"></i><i class="frame-sparks" aria-hidden="true"><b></b><b></b><b></b><b></b><b></b><b></b></i>';
+    });
+}
+
+/* Аватар игрока в матче: фото или буква, рамка, украшение, уровень и эло. */
+function playerAvatarHtml(p) {
+    const frame = (p && p.frame) || 'aurora';
+    return `<span class="p-avatar ${frameClass(frame)}" data-decor="${(p && p.decor) || ''}">
+        <span class="p-av-in">${avatarInner(p)}</span>
+        <i class="frame-ring" aria-hidden="true"></i>
+        <i class="frame-sparks" aria-hidden="true"><b></b><b></b><b></b><b></b></i>
+        <span class="p-level">${p && p.level ? p.level : 1}</span>
+    </span>`;
+}
+
+/* ---------------------------------------------------- мгновенный отклик */
+function flashNow() {
+    const now = Date.now();
+    if (now - lastFlash < 120) return;
+    lastFlash = now;
+    document.body.classList.remove('flare-flash');
+    void document.body.offsetWidth;
+    document.body.classList.add('flare-flash');
+    setTimeout(() => document.body.classList.remove('flare-flash'), 220);
+}
+
+async function wakeServer() {
+    if (Date.now() - lastPing < 25000) return;
+    lastPing = Date.now();
+    try { await api('/api/keepalive', { timeout: 9000 }); } catch (e) { /* проснётся позже */ }
+}
+
+function startKeepAlive() {
+    clearInterval(keepAliveTimer);
+    wakeServer();
+    keepAliveTimer = setInterval(wakeServer, 170000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) wakeServer(); });
+}
+
+/* ---------------------------------------------------- профиль */
+function cacheProfile() {
+    try { localStorage.setItem('flareProfile', JSON.stringify(profile)); } catch (e) { /* полный диск */ }
 }
 
 function renderFlareUi() {
@@ -87,14 +157,32 @@ function renderFlareUi() {
 
     const eloEl = document.getElementById('play-elo');
     if (eloEl) eloEl.textContent = String(profile.elo);
-    const lvlEl = document.getElementById('play-level');
-    if (lvlEl) lvlEl.textContent = String(profile.level);
+    const lvlEl = document.getElementById('play-level-badge');
+    if (lvlEl) lvlEl.innerHTML = levelImg(profile.level);
+
+    const headName = document.getElementById('user-name');
+    if (headName) headName.textContent = profile.nick || profile.name || 'Игрок';
+    const headTag = document.getElementById('user-tag');
+    if (headTag) headTag.textContent = profile.game_id ? `ID: ${profile.game_id} · Эло ${profile.elo}` : `ID: ${currentUser.id}`;
+
+    const pageName = document.getElementById('profile-page-name');
+    if (pageName) pageName.textContent = profile.nick || profile.name || 'Игрок';
+    const pageId = document.getElementById('profile-page-id');
+    if (pageId) pageId.textContent = `ID: ${currentUser.id}${profile.game_id ? ' · ' + profile.game_id : ''}`;
+    const pageElo = document.getElementById('profile-page-elo');
+    if (pageElo) pageElo.innerHTML = `<b>${profile.elo}</b> эло`;
+    const badge = document.getElementById('profile-level-badge');
+    if (badge) badge.innerHTML = levelImg(profile.level, 'big');
 
     renderProfileStats();
     renderAvatarPicker();
     renderFrames();
     renderDecor();
     applyAvatarVisual();
+    renderNotifyDot(profile.unread);
+    const helperBtn = document.getElementById('btn-helpers');
+    if (helperBtn) helperBtn.style.display = isHelper() ? 'flex' : 'none';
+    cacheProfile();
 }
 
 function renderProfileStats() {
@@ -108,38 +196,38 @@ function renderProfileStats() {
     if (note) {
         if (calib >= 10) {
             note.textContent = LANG === 'en'
-                ? `Calibrated. Rating ${profile.elo}, ${profile.wins}W / ${profile.losses}L.`
-                : `Калибровка пройдена. Рейтинг ${profile.elo}, победы ${profile.wins} / поражения ${profile.losses}.`;
+                ? `Calibrated. Elo ${profile.elo}, ${profile.wins}W / ${profile.losses}L.`
+                : `Калибровка пройдена. Эло ${profile.elo}, победы ${profile.wins} / поражения ${profile.losses}.`;
         } else {
             note.textContent = LANG === 'en'
                 ? `Play ${10 - calib} more games to get your rating.`
-                : `Сыграй ещё ${10 - calib} игр, чтобы получить рейтинг.`;
+                : `Сыграй ещё ${10 - calib} игр, чтобы получить эло.`;
         }
     }
-
-    const badge = document.getElementById('profile-level-badge');
-    if (badge) badge.textContent = String(profile.level);
 }
 
 function renderAvatarPicker() {
     const box = document.getElementById('avatar-picker');
     if (!box) return;
-    const avatars = ['Стандарт', 'Пламя', 'Лёд', 'Неон', 'Токсик'];
-    box.innerHTML = avatars.map((name, id) => {
+    const names = ['Стандарт', 'Пламя', 'Лёд', 'Неон', 'Токсик', 'Золото', 'Аметист', 'Изумруд', 'Сталь', 'Рубин'];
+    box.innerHTML = names.map((name, id) => {
         const locked = id !== 0 && !profile.premium;
-        const selected = Number(profile.avatar || 0) === id;
-        const colors = frameColors(profile.frame || 'flare');
-        return `<button class="avatar-opt av-grad-${id}${selected ? ' selected' : ''}${locked ? ' locked' : ''}" onclick="selectAvatar(${id})"
-            style="--fr1:${colors[0]};--fr2:${colors[1]};--fr3:${colors[2]}">
-            <span class="av-inner">${id === 0 ? '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>' : avatarGlyph(id)}</span>
+        const selected = Number(profile.avatar || 0) === id && !profile.avatar_url;
+        const glyph = AVATAR_GLYPHS[id];
+        return `<button class="avatar-opt av-grad-${id}${selected ? ' selected' : ''}${locked ? ' locked' : ''}"
+            onclick="selectAvatar(${id})" title="${name}">
+            ${glyph ? `<span class="av-inner">${glyph}</span>` : '<span class="av-inner">Стандарт</span>'}
+            ${locked ? '<span class="av-lock">PREMIUM</span>' : ''}
         </button>`;
     }).join('');
     const hint = document.getElementById('avatar-hint');
     if (hint) {
         hint.textContent = profile.premium
-            ? (LANG === 'en' ? 'Premium is active. Pick any avatar.' : 'Премиум активен. Выбирай любой аватар.')
+            ? (LANG === 'en' ? 'Premium is active. Pick any avatar or upload an animated one.' : 'Премиум активен. Выбирай любой аватар или загрузи анимированный.')
             : (LANG === 'en' ? 'Animated avatars open with Premium.' : 'Анимированные аватары открываются с премиум статусом.');
     }
+    const up = document.getElementById('avatar-upload-row');
+    if (up) up.style.display = profile.premium ? 'flex' : 'none';
 }
 
 function renderFrames() {
@@ -148,15 +236,16 @@ function renderFrames() {
     const list = profile.frames && profile.frames.length ? profile.frames : DEFAULT_FRAMES;
     box.innerHTML = list.map(f => {
         const active = profile.premium && profile.frame === f.id;
-        const style = `--fr1:${f.colors[0]};--fr2:${f.colors[1]};--fr3:${f.colors[2]}`;
-        return `<button class="frame-opt${active ? ' selected' : ''}${profile.premium ? '' : ' locked'}" style="${style}" onclick="selectFrame('${f.id}')">
-            <span class="frame-dot"></span><span class="frame-name">${f.name}</span>
+        return `<button class="frame-card${active ? ' selected' : ''}${profile.premium ? '' : ' locked'}" onclick="selectFrame('${f.id}')">
+            <span class="frame-preview frame-${f.cls || f.id}"><i></i></span>
+            <span class="frame-name">${f.name}</span>
+            ${f.id === 'gold' ? '<span class="frame-tag">ЛЕГЕНДА</span>' : ''}
         </button>`;
     }).join('');
     const hint = document.getElementById('frame-hint');
     if (hint) hint.textContent = profile.premium
-        ? (LANG === 'en' ? 'Color is visible to other players.' : 'Цвет видят другие игроки в матчах.')
-        : (LANG === 'en' ? 'Frame colors need Premium.' : 'Цвет обводки открывается с премиум статусом.');
+        ? (LANG === 'en' ? 'Animated frame is visible to other players.' : 'Анимированную рамку видят другие игроки в матчах.')
+        : (LANG === 'en' ? 'Frames need Premium.' : 'Рамки открываются с премиум статусом.');
 }
 
 function renderDecor() {
@@ -171,7 +260,7 @@ function renderDecor() {
     }).join('');
     const hint = document.getElementById('decor-hint');
     if (hint) hint.textContent = profile.premium
-        ? (LANG === 'en' ? 'Decoration sits on your avatar in matches.' : 'Украшение анимировано на твоей аватарке в матчах.')
+        ? (LANG === 'en' ? 'Decoration flies around your avatar.' : 'Украшение летает вокруг твоей аватарки в матчах.')
         : (LANG === 'en' ? 'Decorations need Premium.' : 'Украшения открываются с премиум статусом.');
 }
 
@@ -200,7 +289,9 @@ function selectAvatar(id) {
         return;
     }
     haptic('light');
+    flashNow();
     profile.avatar = id;
+    profile.avatar_url = '';
     renderAvatarPicker();
     applyAvatarVisual();
     savePrefs({ avatar: id });
@@ -212,6 +303,7 @@ function selectFrame(id) {
         return;
     }
     haptic('light');
+    flashNow();
     profile.frame = id;
     renderFrames();
     applyAvatarVisual();
@@ -224,21 +316,25 @@ function selectDecor(id) {
         return;
     }
     haptic('light');
+    flashNow();
     profile.decor = profile.decor === id ? '' : id;
     renderDecor();
     applyAvatarVisual();
     savePrefs({ decor: profile.decor });
 }
 
-async function loadProfile() {
+async function loadProfile(silent) {
     try {
-        const res = await api(`/api/profile?user_id=${encodeURIComponent(currentUser.id)}`, { timeout: 12000 });
+        const res = await api(`/api/profile?user_id=${encodeURIComponent(currentUser.id)}`, { timeout: 9000 });
         if (res && res.profile) {
             profile = { ...profile, ...res.profile };
             renderFlareUi();
-            syncNotifs(res.profile.notifs || []);
+            syncNotifs(profile.notifs || []);
+            syncRegistration();
         }
-    } catch (e) { /* сервер просыпается */ }
+    } catch (e) {
+        if (!silent) showToast(LANG === 'en' ? 'Server is waking up…' : 'Сервер просыпается…');
+    }
 }
 
 function syncNotifs(list) {
@@ -253,17 +349,195 @@ function syncNotifs(list) {
     renderUserNotifs(list);
 }
 
+function renderNotifyDot(count) {
+    const dot = document.getElementById('notify-dot');
+    if (!dot) return;
+    const n = Number(count) || 0;
+    dot.classList.toggle('visible', n > 0);
+    dot.dataset.count = n > 9 ? '9+' : String(n);
+    document.querySelector('.notify-btn')?.classList.toggle('has-unread', n > 0);
+}
+
 function renderUserNotifs(list) {
     const box = document.getElementById('user-notify-list');
     if (!box) return;
     const items = (list || []).slice().reverse();
     box.innerHTML = items.length
-        ? items.map(n => `<div class="notify-item"><p class="notify-item-last">${escapeHtml(n.text)}</p>
-            <p class="notify-item-meta">${new Date((n.ts || 0) * 1000).toLocaleString()}</p></div>`).join('')
+        ? items.map(n => `<div class="notify-item${n.match_id ? ' notify-match' : ''}" ${n.match_id ? `onclick="openMatchInfo('${n.match_id}')"` : ''}>
+            <p class="notify-item-last">${escapeHtml(n.text)}</p>
+            <p class="notify-item-meta">${new Date((n.ts || 0) * 1000).toLocaleString()}${n.match_id ? ' · открыть матч ›' : ''}</p>
+        </div>`).join('')
         : '<p class="empty-hint">Уведомлений пока нет.</p>';
 }
 
-/* ---------------------------------------------------- поиск и ход матча */
+/* ---------------------------------------------------- настройки профиля */
+function openSettings() {
+    haptic('light');
+    const nick = document.getElementById('settings-nick');
+    if (nick) {
+        nick.value = profile.nick || profile.name || '';
+        nick.disabled = !!profile.nick_changed;
+    }
+    const nickHint = document.getElementById('settings-nick-hint');
+    if (nickHint) {
+        nickHint.textContent = profile.nick_changed
+            ? 'Ник уже менялся. Следующая смена — через поддержку.'
+            : 'Ник можно сменить один раз. Потом — через поддержку.';
+    }
+    const gameId = document.getElementById('settings-game-id');
+    if (gameId) gameId.textContent = profile.game_id || '—';
+    const mail = document.getElementById('settings-method');
+    if (mail) mail.textContent = profile.reg_method === 'google' ? 'Google' : 'Telegram';
+    openModal('settings-modal');
+}
+
+async function saveNickname() {
+    const input = document.getElementById('settings-nick');
+    const nick = (input?.value || '').trim();
+    if (nick.length < 2) { showToast('Ник слишком короткий'); return; }
+    flashNow();
+    try {
+        const res = await api('/api/profile/nickname', {
+            method: 'POST', body: { user_id: currentUser.id, nick }, timeout: 12000
+        });
+        if (!res || !res.profile) throw new Error('bad');
+        profile = { ...profile, ...res.profile };
+        renderFlareUi();
+        openSettings();
+        showToast('Ник сохранён');
+    } catch (e) {
+        showToast(e.status === 403 ? 'Ник можно менять один раз' : 'Не получилось, попробуй ещё');
+    }
+}
+
+async function uploadAvatar() {
+    const input = document.getElementById('avatar-file');
+    const file = input?.files?.[0];
+    if (!file) { showToast('Выбери файл аватара'); return; }
+    if (!profile.premium) { showToast('Анимированный аватар — с премиумом'); return; }
+    flashNow();
+    const form = new FormData();
+    form.append('user_id', String(currentUser.id));
+    form.append('avatar', file);
+    try {
+        const res = await fetch(API_BASE + '/api/profile/avatar', { method: 'POST', body: form });
+        const data = await res.json();
+        if (!data.ok) throw new Error(data.error || 'bad');
+        profile = { ...profile, ...data.profile };
+        renderFlareUi();
+        showToast('Аватар обновлён');
+    } catch (e) {
+        showToast('Аватар не загрузился');
+    }
+}
+
+function logoutAccount() {
+    localStorage.removeItem('flareProfile');
+    localStorage.removeItem('flareRegDraft');
+    haptic('heavy');
+    closeModal('settings-modal');
+    profile.registered = false;
+    profile.nick = '';
+    profile.game_id = '';
+    openRegistration(true);
+    showToast('Вы вышли из аккаунта');
+}
+
+/* ---------------------------------------------------- регистрация */
+function regDraft() {
+    try { return JSON.parse(localStorage.getItem('flareRegDraft') || '{}') || {}; } catch (e) { return {}; }
+}
+function saveRegDraft(obj) {
+    localStorage.setItem('flareRegDraft', JSON.stringify(obj));
+}
+
+function openRegistration(reset) {
+    if (reset) {
+        saveRegDraft({});
+        document.getElementById('reg-nick').value = '';
+        document.getElementById('reg-game-id').value = '';
+    }
+    regStep(1);
+    const box = document.getElementById('register-overlay');
+    if (box) box.classList.add('active');
+}
+
+function syncRegistration() {
+    const box = document.getElementById('register-overlay');
+    if (!box) return;
+    if (profile.registered) box.classList.remove('active');
+    else if (!box.classList.contains('active')) openRegistration(false);
+}
+
+function regStep(step) {
+    document.querySelectorAll('.reg-step').forEach(el => el.classList.remove('active'));
+    const el = document.getElementById('reg-step-' + step);
+    if (el) el.classList.add('active');
+    const dots = document.querySelectorAll('.reg-dot');
+    dots.forEach((d, i) => d.classList.toggle('done', i < step - 1));
+}
+
+function regNext(toStep) {
+    const draft = regDraft();
+    if (toStep === 2) {
+        const nick = (document.getElementById('reg-nick').value || '').trim();
+        if (nick.length < 2) { showToast('Введи ник в игре'); return; }
+        draft.nick = nick;
+        saveRegDraft(draft);
+    }
+    if (toStep === 3) {
+        const gid = (document.getElementById('reg-game-id').value || '').trim();
+        if (gid.length < 2) { showToast('Введи ID в игре'); return; }
+        draft.game_id = gid;
+        saveRegDraft(draft);
+    }
+    haptic('light');
+    flashNow();
+    regStep(toStep);
+}
+
+async function regSendCode(method) {
+    const draft = regDraft();
+    if (!draft.nick || !draft.game_id) { regStep(1); return; }
+    flashNow();
+    if (method === 'google') {
+        showToast('Вход через Google ещё не подключён. Код придёт в Telegram.');
+    }
+    try {
+        const res = await api('/api/register/start', {
+            method: 'POST',
+            body: { user_id: currentUser.id, nick: draft.nick, game_id: draft.game_id, method },
+            timeout: 12000
+        });
+        if (!res || !res.ok) throw new Error('bad');
+        saveRegDraft({ ...draft, method });
+        regStep(4);
+        showToast('Код отправлен в Telegram');
+    } catch (e) {
+        showToast('Не получилось отправить код, попробуй ещё');
+    }
+}
+
+async function regVerify() {
+    const code = (document.getElementById('reg-code').value || '').trim();
+    if (code.length !== 6) { showToast('Код из 6 цифр'); return; }
+    flashNow();
+    try {
+        const res = await api('/api/register/verify', {
+            method: 'POST', body: { user_id: currentUser.id, code }, timeout: 12000
+        });
+        if (!res || !res.ok) throw new Error('bad');
+        profile = { ...profile, ...res.profile };
+        renderFlareUi();
+        syncRegistration();
+        loadProfile(true);
+        showToast('Регистрация завершена');
+    } catch (e) {
+        showToast(e.status === 400 ? 'Неверный или устаревший код' : 'Попробуй ещё раз');
+    }
+}
+
+/* ---------------------------------------------------- матч: поиск */
 function openMatchFlow() {
     haptic('medium');
     pickedShot = null;
@@ -274,19 +548,19 @@ function openMatchFlow() {
     }
     renderMatchState();
     startMatchWatch();
+    wakeServer();
 }
 
 function closeMatchModal() {
     closeModal('match-modal');
     stopMatchWatch();
-    stopMapFlash();
     clearInterval(countdownTimer);
 }
 
 function startMatchWatch() {
     stopMatchWatch();
     fetchMatchState();
-    matchPollTimer = setInterval(fetchMatchState, 900);
+    matchPollTimer = setInterval(fetchMatchState, 1600);
 }
 
 function stopMatchWatch() {
@@ -295,17 +569,23 @@ function stopMatchWatch() {
 }
 
 async function fetchMatchState() {
-    if (!document.getElementById('match-modal')?.classList.contains('active')) return;
+    const modal = document.getElementById('match-modal');
+    const open = modal && modal.classList.contains('active');
+    if (!open && !matchState.match) return;
     try {
         const st = await api(`/api/match/state?user_id=${encodeURIComponent(currentUser.id)}&league=${currentLeague}`, { timeout: 8000 });
         if (!st || !st.ok) return;
         const before = matchState.phase;
         matchState = { phase: st.phase, queue: st.queue || 0, wait: st.wait || 0, match: st.match };
         if (matchState.phase === 'done' && before !== 'done') {
-            loadProfile();
+            loadProfile(true);
             haptic('heavy');
+            openResultSummary(matchState.match);
         }
-        if (matchState.phase === 'confirm' && before === 'queue') haptic('heavy');
+        if (matchState.phase === 'confirm' && before === 'queue') {
+            haptic('heavy');
+            flashNow();
+        }
         renderMatchState();
     } catch (e) { /* ждём следующий тик */ }
 }
@@ -314,18 +594,28 @@ function matchSignature() {
     const m = matchState.match || {};
     return [
         matchState.phase, matchState.queue, m.id, m.phase, m.map, m.side, m.code,
-        m.confirmed, (m.players || []).map(p => p.id + (p.confirmed ? '1' : '0')).join(','),
+        m.confirmed, (m.players || []).map(p => p.id + (p.confirmed ? '1' : '0') + (p.avatar_url || '')).join(','),
         m.results_count, m.winner, m.helper, m.my_result, m.no_limit ? 1 : 0,
-        m.deadline, m.host_id
+        m.deadline, m.host_id, m.helper_in, m.rounds_a, m.rounds_b
     ].join('|');
 }
 
+function mapCardHtml(name, onclick, extra) {
+    return `<button class="map-card" ${onclick || ''}>
+        <span class="map-photo" style="background-image:url('${FLARE_MAP_IMG[name] || ''}')"></span>
+        <span class="map-name">${name}</span>
+        ${extra || ''}
+    </button>`;
+}
+
 function playerRowHtml(p, me) {
-    const colors = frameColors(p.frame || 'flare');
+    const frame = p.frame || 'aurora';
     return `<div class="match-player${p.is_host ? ' is-host' : ''}${me ? ' is-me' : ''}">
-        <span class="p-avatar" data-decor="${p.decor || ''}" style="--fr1:${colors[0]};--fr2:${colors[1]};--fr3:${colors[2]}">${avatarGlyph(p.avatar)}${p.decor ? `<i class="p-decor decor-${p.decor}"></i>` : ''}</span>
-        <span class="p-name">${escapeHtml(p.name || 'Игрок')}</span>
-        <span class="p-lvl">${p.level}</span>
+        ${playerAvatarHtml(p)}
+        <span class="p-main">
+            <span class="p-name">${escapeHtml(p.name || 'Игрок')}</span>
+            <span class="p-elo">${p.elo} эло</span>
+        </span>
         ${p.confirmed ? '<span class="p-ok">✓</span>' : '<span class="p-wait">…</span>'}
     </div>`;
 }
@@ -354,20 +644,19 @@ function renderMatchState() {
         body.innerHTML = `
             <h2 class="modal-title">${isEn ? 'Start matchmaking?' : 'Начать поиск матча?'}</h2>
             <p class="match-league-line">${isEn ? 'League' : 'Лига'}: <b>${leagueLabel(currentLeague)}</b></p>
-            <div class="match-maps">${FLARE_MAPS.map(x => `<span class="match-map-chip">${x}</span>`).join('')}</div>
+            <div class="map-gallery">${FLARE_MAPS.map(x => mapCardHtml(x)).join('')}</div>
             <p class="match-note">${isEn ? '10 players, 5 vs 5. Map and side are picked after the match is found.' : '10 игроков, 5 на 5. Карту и сторону выбирают после того, как матч найдётся.'}</p>
             <button class="send-btn btn-play" onclick="startSearch()">${isEn ? 'Find match' : 'Начать поиск'}</button>`;
     } else if (phase === 'queue') {
-        const n = Math.min(10, matchState.queue);
+        const n = Math.min(10, matchState.queue || 1);
         body.innerHTML = `
-            <h2 class="modal-title">${isEn ? 'Finding players' : 'Подбор игроков'}</h2>
+            <h2 class="modal-title">${isEn ? 'Waiting for players' : 'Ждём игроков'}</h2>
             <div class="queue-count"><b>${n}</b><span>/10</span></div>
             <div class="queue-bar"><i style="width:${n * 10}%"></i></div>
             <p class="match-status">${isEn ? 'Players join the same match. Wait a little.' : 'Игроки заходят в тот же матч. Подожди немного.'}</p>
-            <div class="match-veto veto-flash">${FLARE_MAPS.map(x => `<span class="match-map-chip">${x}</span>`).join('')}</div>
+            <div class="map-strip">${FLARE_MAPS.map(x => `<span class="map-mini" style="background-image:url('${FLARE_MAP_IMG[x]}')"><b>${x}</b></span>`).join('')}</div>
             <p class="match-timer"><span id="match-countdown">${matchState.wait}s</span></p>
             <button class="close-btn close-btn-muted" onclick="cancelMatch()">${isEn ? 'Cancel' : 'Отменить'}</button>`;
-        startMapFlash();
         startCountdown();
     } else if (phase === 'confirm') {
         const myId = String(currentUser.id);
@@ -381,7 +670,6 @@ function renderMatchState() {
             <button class="send-btn btn-approve" ${ready ? 'disabled' : ''} onclick="confirmMatch()">
                 ${ready ? (isEn ? 'Waiting for others…' : 'Ждём остальных…') : (isEn ? 'I am in' : 'Я участвую')}
             </button>`;
-        stopMapFlash();
     } else if (phase === 'pick') {
         const myId = String(currentUser.id);
         const canMap = String(m.map_picker) === myId && !m.map;
@@ -389,8 +677,9 @@ function renderMatchState() {
         body.innerHTML = `
             <h2 class="modal-title">${isEn ? 'Map and side' : 'Карта и сторона'}</h2>
             <p class="match-status">${isEn ? 'Map' : 'Карта'}: <b>${m.map || '—'}</b> · ${isEn ? 'Side' : 'Сторона'}: <b>${m.side || '—'}</b></p>
+            ${m.map ? `<div class="picked-map" style="background-image:url('${FLARE_MAP_IMG[m.map] || ''}')"><b>${m.map}</b><span>${m.side || ''}</span></div>` : ''}
             ${canMap ? `<div class="pick-block"><span class="section-label">${isEn ? 'You pick the map' : 'Ты выбираешь карту'}</span>
-                <div class="pick-row">${FLARE_MAPS.map(x => `<button class="pick-btn" onclick="pickMatch('map','${x}')">${x}</button>`).join('')}</div></div>` : ''}
+                <div class="pick-maps">${FLARE_MAPS.map(x => mapCardHtml(x, `onclick="pickMatch('map','${x}')"`)).join('')}</div></div>` : ''}
             ${canSide ? `<div class="pick-block"><span class="section-label">${isEn ? 'You pick the side' : 'Ты выбираешь сторону'}</span>
                 <div class="pick-row">${FLARE_SIDES.map(x => `<button class="pick-btn" onclick="pickMatch('side','${x}')">${x}</button>`).join('')}</div></div>` : ''}
             ${!canMap && !canSide ? `<p class="match-note">${isEn ? 'The strongest players of each team choose map and side.' : 'Карту выбирает сильнейший игрок первой стороны, сторону — второй.'}</p>` : ''}
@@ -400,10 +689,11 @@ function renderMatchState() {
         body.innerHTML = `
             <h2 class="modal-title">${isEn ? 'Create the room' : 'Создайте комнату'}</h2>
             <div class="room-brief">
-                <span>${isEn ? 'Mode' : 'Режим'}: <b>${isEn ? 'Premier, 13 rounds' : 'Премьер, 13 раундов'}</b></span>
-                <span>${isEn ? 'Map' : 'Карта'}: <b>${m.map || '—'}</b></span>
-                <span>${isEn ? 'Side' : 'Сторона'}: <b>${m.side || '—'}</b></span>
+                <span><i>${isEn ? 'Mode' : 'Режим'}</i><b>${isEn ? 'Premier, 13 rounds' : 'Премьер, 13 раундов'}</b></span>
+                <span><i>${isEn ? 'Map' : 'Карта'}</i><b>${m.map || '—'}</b></span>
+                <span><i>${isEn ? 'Side' : 'Сторона'}</i><b>${m.side || '—'}</b></span>
             </div>
+            ${m.map ? `<div class="picked-map small" style="background-image:url('${FLARE_MAP_IMG[m.map] || ''}')"><b>${m.map}</b></div>` : ''}
             ${m.code ? `<div class="room-code"><span>${isEn ? 'Room code' : 'Код комнаты'}</span><b id="room-code-value">${escapeHtml(m.code)}</b>
                 <button class="copy-mini" onclick="copyRoomCode()">${isEn ? 'Copy' : 'Копировать'}</button></div>
                 <p class="room-go">${isEn ? 'Join the game!' : 'Заходите в игру!'}</p>` : ''}
@@ -421,6 +711,7 @@ function renderMatchState() {
         body.innerHTML = `
             <h2 class="modal-title">${isEn ? 'Match is live' : 'Матч идёт'}</h2>
             <p class="match-status">${isEn ? 'Map' : 'Карта'} <b>${m.map || '—'}</b> · ${isEn ? 'Room' : 'Комната'} <b>${escapeHtml(m.code || '—')}</b> · ${isEn ? 'Side' : 'Сторона'} <b>${m.side || '—'}</b></p>
+            ${m.helper_in ? `<p class="helper-in">🛡 ${escapeHtml(m.helper_in)} зашёл к вам и проверяет матч</p>` : ''}
             <p class="match-timer">${m.no_limit ? (isEn ? 'No time limit' : 'Без ограничения времени')
                 : (isEn ? `Results in ${formatLeft(left)}` : `Результат через ${formatLeft(left)}`)}</p>
             ${mine ? `<div class="result-done">${isEn ? 'Your result sent' : 'Твой результат отправлен'}: <b>${mine === 'win' ? (isEn ? 'win' : 'победа') : (isEn ? 'loss' : 'поражение')}</b></div>` : ''}
@@ -442,22 +733,35 @@ function renderMatchState() {
         body.innerHTML = `
             <h2 class="modal-title">${isEn ? 'Helper check' : 'Проверка хелпера'}</h2>
             <p class="match-status">${escapeHtml(m.helper || (isEn ? 'Helper checks your match, wait.' : 'Хелпер проверяет ваш матч, ожидайте.'))}</p>
-            <p class="match-note">${isEn ? 'The decision comes to your notifications.' : 'Решение придёт в уведомления.'}</p>
+            <p class="match-note">${isEn ? 'The decision comes to your notifications.' : 'Решение придёт в уведомления и в бота.'}</p>
             <button class="close-btn close-btn-muted" onclick="closeMatchModal()">${isEn ? 'Close' : 'Закрыть'}</button>`;
     } else if (phase === 'done') {
-        const win = m && m.winner === 'win';
-        body.innerHTML = `
-            <span class="match-found-badge">${isEn ? 'Match finished' : 'Матч завершён'}</span>
-            <h2 class="modal-title">${win ? (isEn ? 'Victory' : 'Победа') : (isEn ? 'Defeat' : 'Поражение')}</h2>
-            <p class="match-status">${isEn ? 'Rating' : 'Рейтинг'}: <b>${profile.elo}</b> · ${isEn ? 'level' : 'уровень'} ${profile.level}</p>
-            <p class="match-note">${isEn ? 'Map' : 'Карта'}: ${(m && m.map) || '—'}. ${isEn ? 'Result is saved on the server.' : 'Результат сохранён на сервере.'}</p>
-            <button class="close-btn close-btn-muted" onclick="closeMatchModal()">${isEn ? 'Close' : 'Закрыть'}</button>`;
+        body.innerHTML = resultCardHtml(m, isEn);
     }
 }
 
 function formatLeft(sec) {
     const s = Math.max(0, Math.round(sec));
     return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+function resultCardHtml(m, isEn) {
+    const win = m && m.winner === 'win';
+    const rounds = m && m.rounds_a ? `${m.rounds_a}:${m.rounds_b}` : '—';
+    return `
+        <span class="match-found-badge ${win ? 'badge-win' : 'badge-lose'}">${isEn ? 'Match finished' : 'Матч завершён'}</span>
+        <h2 class="modal-title">${win ? (isEn ? 'Victory' : 'Победа') : (isEn ? 'Defeat' : 'Поражение')}</h2>
+        <div class="result-score">${rounds}</div>
+        <p class="match-status">${isEn ? 'Elo' : 'Эло'}: <b>${profile.elo}</b> · ${isEn ? 'level' : 'уровень'} ${profile.level}</p>
+        <p class="match-note">${isEn ? 'Map' : 'Карта'}: ${(m && m.map) || '—'}. ${isEn ? 'Result is saved on the server.' : 'Результат сохранён на сервере.'}</p>
+        <button class="send-btn" onclick="openMatchHistory()">${isEn ? 'Match history' : 'История матчей'}</button>
+        <button class="close-btn close-btn-muted" onclick="closeMatchModal()">${isEn ? 'Close' : 'Закрыть'}</button>`;
+}
+
+function openResultSummary(m) {
+    if (!m) return;
+    openModal('match-modal');
+    renderMatchState();
 }
 
 function startCountdown() {
@@ -481,23 +785,10 @@ function startCountdown() {
     }, 500);
 }
 
-function startMapFlash() {
-    stopMapFlash();
-    let i = 0;
-    mapFlashTimer = setInterval(() => {
-        const chips = document.querySelectorAll('#match-body .match-veto .match-map-chip');
-        chips.forEach(c => c.classList.remove('hot'));
-        if (chips.length) chips[i++ % chips.length].classList.add('hot');
-    }, 110);
-}
-
-function stopMapFlash() {
-    clearInterval(mapFlashTimer);
-    mapFlashTimer = null;
-}
-
 async function startSearch() {
     haptic('medium');
+    flashNow();
+    await wakeServer();
     countdownStart = Date.now();
     matchState = { phase: 'queue', queue: 1, wait: 0, match: null };
     matchRenderSig = '';
@@ -508,11 +799,11 @@ async function startSearch() {
             method: 'POST',
             body: {
                 user_id: currentUser.id,
-                name: currentUser.first_name,
+                name: profile.nick || currentUser.first_name,
                 username: currentUser.username || '',
                 league: currentLeague
             },
-            timeout: 12000
+            timeout: 15000
         });
         if (res) {
             matchState = { phase: res.phase, queue: res.queue || 0, wait: res.wait || 0, match: res.match };
@@ -525,15 +816,25 @@ async function startSearch() {
 }
 
 async function cancelMatch() {
-    stopMapFlash();
+    haptic('light');
+    flashNow();
     stopMatchWatch();
     matchState = { phase: 'idle', queue: 0, wait: 0, match: null };
     try { await api('/api/match/leave', { method: 'POST', body: { user_id: currentUser.id } }); } catch (e) { /* ok */ }
-    closeModal('match-modal');
+    matchRenderSig = '';
+    renderMatchState();
 }
 
 async function confirmMatch() {
     haptic('medium');
+    flashNow();
+    if (matchState.match) {
+        const me = (matchState.match.players || []).find(p => p.id === String(currentUser.id));
+        if (me) me.confirmed = true;
+        matchState.match.confirmed = Math.min(10, (matchState.match.confirmed || 0) + 1);
+        matchRenderSig = '';
+        renderMatchState();
+    }
     try {
         const res = await api('/api/match/confirm', {
             method: 'POST', body: { user_id: currentUser.id }, timeout: 12000
@@ -549,6 +850,13 @@ async function confirmMatch() {
 
 async function pickMatch(kind, value) {
     haptic('light');
+    flashNow();
+    if (matchState.match) {
+        matchState.match[kind] = value;
+        if (matchState.match.map && matchState.match.side) matchState.phase = 'room';
+        matchRenderSig = '';
+        renderMatchState();
+    }
     try {
         const res = await api('/api/match/pick', {
             method: 'POST', body: { user_id: currentUser.id, kind, value }, timeout: 12000
@@ -566,24 +874,29 @@ async function createRoom() {
     const input = document.getElementById('room-code-input');
     const code = (input?.value || '').trim();
     if (!code) { showToast(LANG === 'en' ? 'Enter the room code' : 'Введи код комнаты'); return; }
-    await roomRequest('/api/match/room', { user_id: currentUser.id, code });
-    showToast(LANG === 'en' ? 'Code sent to all players' : 'Код отправлен всем игрокам');
+    flashNow();
+    try {
+        await api('/api/match/room', {
+            method: 'POST', body: { user_id: currentUser.id, code }, timeout: 12000
+        });
+        if (matchState.match) matchState.match.code = code;
+        matchRenderSig = '';
+        renderMatchState();
+        showToast(LANG === 'en' ? 'Code sent to all players' : 'Код отправлен всем игрокам');
+    } catch (e) { showToast(LANG === 'en' ? 'Try again' : 'Попробуй ещё раз'); }
 }
 
 async function startMatchGame() {
-    await roomRequest('/api/match/start', { user_id: currentUser.id });
+    flashNow();
     haptic('heavy');
-}
-
-async function roomRequest(path, body) {
     try {
-        const res = await api(path, { method: 'POST', body, timeout: 12000 });
-        if (res && res.match) {
-            matchState.match = res.match;
-            matchState.phase = res.match.phase;
-            matchRenderSig = '';
-            renderMatchState();
+        await api('/api/match/start', { method: 'POST', body: { user_id: currentUser.id }, timeout: 12000 });
+        if (matchState.match) {
+            matchState.match.started_at = Date.now() / 1000;
+            matchState.phase = 'live';
         }
+        matchRenderSig = '';
+        renderMatchState();
     } catch (e) { showToast(LANG === 'en' ? 'Try again' : 'Попробуй ещё раз'); }
 }
 
@@ -613,6 +926,7 @@ async function sendMatchResult(result) {
         return;
     }
     haptic('medium');
+    flashNow();
     const form = new FormData();
     form.append('user_id', String(currentUser.id));
     form.append('result', result);
@@ -632,10 +946,206 @@ async function sendMatchResult(result) {
     }
 }
 
+/* ---------------------------------------------------- история матчей */
+async function openMatchHistory() {
+    haptic('light');
+    const box = document.getElementById('history-list');
+    if (box) box.innerHTML = '<p class="empty-hint">Загрузка...</p>';
+    openModal('history-modal');
+    flashNow();
+    try {
+        const res = await api(`/api/matches/history?user_id=${currentUser.id}`, { timeout: 12000 });
+        historyCache = (res && res.history) || [];
+        renderHistoryList();
+    } catch (e) {
+        if (box) box.innerHTML = '<p class="empty-hint">Сервер просыпается, подожди.</p>';
+    }
+}
+
+function renderHistoryList() {
+    const box = document.getElementById('history-list');
+    if (!box) return;
+    const me = String(currentUser.id);
+    box.innerHTML = historyCache.length ? historyCache.map((h, i) => {
+        const mine = (h.players || []).find(p => String(p.id) === me);
+        const win = h.winner === 'win';
+        const score = h.rounds_a ? `${h.rounds_a}:${h.rounds_b}` : '—';
+        return `<button class="history-card" onclick="openHistoryItem(${i})">
+            <span class="history-photo" style="background-image:url('${FLARE_MAP_IMG[h.map] || ''}')"></span>
+            <span class="history-main">
+                <b>${escapeHtml(h.map || '—')}</b>
+                <i>${new Date((h.finished || 0) * 1000).toLocaleString()}</i>
+            </span>
+            <span class="history-score">${score}</span>
+            <span class="history-tag ${win ? 'win' : 'lose'}">${mine ? (win ? 'Победа' : 'Поражение') : (win ? 'CT' : 'T')}</span>
+        </button>`;
+    }).join('') : '<p class="empty-hint">Матчей пока нет.</p>';
+}
+
+function openHistoryItem(index) {
+    const h = historyCache[index];
+    if (!h) return;
+    const isEn = LANG === 'en';
+    const hostName = (h.players || []).find(p => p.confirmed)?.name || '';
+    const rows = (h.players || []).map(p => `
+        <div class="match-player${p.result ? ' has-result' : ''}">
+            ${playerAvatarHtml(p)}
+            <span class="p-main">
+                <span class="p-name">${escapeHtml(p.name || 'Игрок')}</span>
+                <span class="p-elo">${p.elo} эло · ${p.side === 'a' ? 'CT' : 'T'}</span>
+            </span>
+            <span class="p-res ${p.result === 'win' ? 'ok' : (p.result === 'lose' ? 'bad' : '')}">${p.result === 'win' ? 'W' : (p.result === 'lose' ? 'L' : '·')}</span>
+        </div>`).join('');
+    const body = document.getElementById('match-info-body');
+    if (!body) return;
+    body.innerHTML = `
+        <div class="picked-map" style="background-image:url('${FLARE_MAP_IMG[h.map] || ''}')"><b>${escapeHtml(h.map || '—')}</b><span>${h.rounds_a || 0}:${h.rounds_b || 0}</span></div>
+        <p class="match-status">${isEn ? 'Result' : 'Итог'}: <b>${h.winner === 'win' ? 'победа' : 'поражение'}</b> · ${isEn ? 'side' : 'сторона'} <b>${h.side || '—'}</b></p>
+        <p class="match-note">${isEn ? 'Finished' : 'Завершён'}: ${new Date((h.finished || 0) * 1000).toLocaleString()}${h.code ? ' · ' + escapeHtml(h.code) : ''}</p>
+        <p class="match-note">${isEn ? 'Source' : 'Источник'}: ${escapeHtml(h.source || '—')}</p>
+        ${h.helper ? `<p class="helper-in">🛡 ${escapeHtml(h.helper)}</p>` : ''}
+        <p class="match-note">${isEn ? 'Confirmed' : 'Подтвердили'}: ${(h.players || []).filter(p => p.confirmed).length}/10${hostName ? ' · ' + escapeHtml(hostName) : ''}</p>
+        <div class="match-history-players">${rows}</div>
+        ${isHelper() ? `<button class="send-btn btn-approve" onclick="interveneMatch('${h.id}')">Вмешаться в матч</button>` : ''}
+        <button class="close-btn close-btn-muted" onclick="closeModal('match-info-modal')">Закрыть</button>`;
+    openModal('match-info-modal');
+}
+
+async function openMatchInfo(matchId) {
+    if (!matchId) return;
+    haptic('light');
+    closeModal('notify-modal');
+    flashNow();
+    try {
+        const res = await api(`/api/match/info?match_id=${matchId}&user_id=${currentUser.id}`, { timeout: 12000 });
+        if (!res || !res.ok) throw new Error('bad');
+        if (res.live) {
+            matchState = { phase: res.match.phase, queue: 0, wait: 0, match: res.match };
+            matchRenderSig = '';
+            openModal('match-modal');
+            renderMatchState();
+            startMatchWatch();
+            return;
+        }
+        historyCache = [res.match];
+        openHistoryItem(0);
+    } catch (e) {
+        showToast('Матч не найден');
+    }
+}
+
+/* ---------------------------------------------------- хелперы */
+function isHelper() {
+    return !!profile.helper || String(currentUser.id) === String(ADMIN_ID);
+}
+
+function openHelpers(tab) {
+    if (!isHelper()) {
+        showToast('Раздел только для хелперов');
+        return;
+    }
+    haptic('light');
+    helperTab = tab || 'rules';
+    openModal('helpers-modal');
+    renderHelperTabs();
+    if (helperTab !== 'rules') loadHelperState();
+    clearInterval(helperTimer);
+    helperTimer = setInterval(() => {
+        if (document.getElementById('helpers-modal')?.classList.contains('active')) loadHelperState(true);
+    }, 4000);
+}
+
+function renderHelperTabs() {
+    document.querySelectorAll('.helper-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === helperTab));
+    document.querySelectorAll('.helper-pane').forEach(p => p.classList.toggle('active', p.dataset.pane === helperTab));
+}
+
+function switchHelperTab(tab) {
+    helperTab = tab;
+    haptic('light');
+    renderHelperTabs();
+    if (tab !== 'rules') loadHelperState();
+}
+
+async function loadHelperState(silent) {
+    try {
+        const res = await api(`/api/helper/state?user_id=${currentUser.id}`, { timeout: 12000 });
+        if (!res || !res.ok) return;
+        renderHelperChat(res.chat || []);
+        renderHelperLog(res.log || [], res.matches || []);
+    } catch (e) {
+        if (!silent) showToast('Сервер просыпается');
+    }
+}
+
+function renderHelperChat(list) {
+    const box = document.getElementById('helper-chat-box');
+    if (!box) return;
+    box.innerHTML = list.length ? list.map(m => `
+        <div class="helper-msg${String(m.user_id) === String(currentUser.id) ? ' mine' : ''}">
+            <b>${escapeHtml(m.name)}</b>
+            <p>${escapeHtml(m.text)}</p>
+            <i>${new Date((m.ts || 0) * 1000).toLocaleTimeString()}</i>
+        </div>`).join('') : '<p class="empty-hint">Сообщений нет.</p>';
+    box.scrollTop = box.scrollHeight;
+}
+
+async function sendHelperMsg() {
+    const input = document.getElementById('helper-chat-input');
+    const text = (input?.value || '').trim();
+    if (!text) return;
+    input.value = '';
+    flashNow();
+    try {
+        const res = await api('/api/helper/chat', {
+            method: 'POST', body: { user_id: currentUser.id, text }, timeout: 12000
+        });
+        if (res && res.chat) renderHelperChat(res.chat);
+    } catch (e) { showToast('Сообщение не ушло'); }
+}
+
+function renderHelperLog(log, liveMatches) {
+    const box = document.getElementById('helper-log-list');
+    if (!box) return;
+    const liveIds = new Set((liveMatches || []).map(m => m.id));
+    box.innerHTML = log.length ? log.slice().reverse().map((x, i) => {
+        const mid = (String(x.text).match(/Матч ([a-f0-9]{6,12})/) || [])[1];
+        const open = mid && liveIds.has(mid);
+        return `<button class="helper-log-line${open ? ' live' : ''}" ${mid ? `onclick="openHelperMatch('${mid}')"` : ''}>
+            <span>${new Date((x.ts || 0) * 1000).toLocaleTimeString()}</span>
+            <b>${escapeHtml(x.text)}</b>
+            ${open ? '<i class="live-dot"></i>' : ''}
+        </button>`;
+    }).join('') : '<p class="empty-hint">Лог пуст.</p>';
+}
+
+async function openHelperMatch(matchId) {
+    haptic('light');
+    flashNow();
+    try {
+        const res = await api(`/api/match/info?match_id=${matchId}&user_id=${currentUser.id}`, { timeout: 12000 });
+        if (!res || !res.ok) throw new Error('bad');
+        historyCache = [res.match];
+        openHistoryItem(0);
+    } catch (e) { showToast('Матч не найден'); }
+}
+
+async function interveneMatch(matchId) {
+    haptic('heavy');
+    flashNow();
+    try {
+        await api('/api/match/intervene', {
+            method: 'POST', body: { user_id: currentUser.id, match_id: matchId }, timeout: 12000
+        });
+        showToast('Игроки получили сообщение о хелпере');
+    } catch (e) { showToast('Не получилось вмешаться'); }
+}
+
 /* ---------------------------------------------------- админ-матч и логи */
 async function openAdminMatch() {
     haptic('medium');
     openModal('admin-match-modal');
+    flashNow();
     await loadAdminMatches();
 }
 
@@ -668,6 +1178,8 @@ function renderAdminMatches(res) {
             <p class="admin-match-meta">${escapeHtml(names)}</p>
             <p class="admin-match-meta">Скриншоты: ${m.results_count}/${m.results_needed}${m.winner ? ' · итог: ' + (m.winner === 'win' ? 'победа' : 'поражение') : ''}</p>
             <div class="admin-match-actions">
+                <button class="mini-btn" onclick="openHelperMatch('${m.id}')">Открыть</button>
+                ${m.phase !== 'done' ? `<button class="mini-btn" onclick="interveneMatch('${m.id}')">Вмешаться</button>` : ''}
                 ${m.phase !== 'done' ? `<button class="mini-btn" onclick="adminHelperMatch('${m.id}')">Хелпер</button>` : ''}
                 ${m.phase !== 'done' ? `<button class="mini-btn ok" onclick="adminFinishMatch('${m.id}','win')">Победа</button>
                 <button class="mini-btn bad" onclick="adminFinishMatch('${m.id}','lose')">Поражение</button>` : ''}
@@ -678,15 +1190,33 @@ function renderAdminMatches(res) {
 
 async function adminInstantMatch() {
     haptic('medium');
+    flashNow();
+    await wakeServer();
+    matchState = {
+        phase: 'pick', queue: 10, wait: 0,
+        match: {
+            id: 'local', phase: 'pick', players: [], map_picker: String(currentUser.id),
+            side_picker: '', confirmed: 10, map: '', side: '', code: '', no_limit: true,
+            results_count: 0, results_needed: 5, host_id: String(currentUser.id)
+        }
+    };
+    matchRenderSig = '';
+    closeModal('admin-match-modal');
+    openModal('match-modal');
+    renderMatchState();
+    startMatchWatch();
     try {
-        await api('/api/match/admin', {
+        const res = await api('/api/match/admin', {
             method: 'POST',
-            body: { user_id: currentUser.id, name: currentUser.first_name, league: currentLeague },
-            timeout: 12000
+            body: { user_id: currentUser.id, name: profile.nick || currentUser.first_name, league: currentLeague },
+            timeout: 15000
         });
+        if (res && res.match) {
+            matchState = { phase: res.match.phase, queue: 10, wait: 0, match: res.match };
+            matchRenderSig = '';
+            renderMatchState();
+        }
         showToast('Админ-матч создан: 10/10, без ограничений');
-        closeModal('admin-match-modal');
-        openMatchFlow();
     } catch (e) {
         showToast('Не получилось: сервер просыпается');
     }
@@ -696,7 +1226,7 @@ async function adminHelperMatch(id) {
     try {
         await api('/api/match/helper', {
             method: 'POST',
-            body: { user_id: currentUser.id, match_id: id, helper: currentUser.first_name || 'Админ' },
+            body: { user_id: currentUser.id, match_id: id, helper: profile.nick || currentUser.first_name || 'Админ' },
             timeout: 12000
         });
         showToast('Матч ушёл хелперу');
@@ -708,7 +1238,7 @@ async function adminFinishMatch(id, result) {
     try {
         await api('/api/match/helper', {
             method: 'POST',
-            body: { user_id: currentUser.id, match_id: id, action: 'finish', result, helper: currentUser.first_name || 'Админ' },
+            body: { user_id: currentUser.id, match_id: id, action: 'finish', result, helper: profile.nick || currentUser.first_name || 'Админ' },
             timeout: 12000
         });
         showToast('Результат выставлен');
@@ -731,16 +1261,50 @@ async function grantPremiumById() {
     } catch (e) { showToast('Не удалось выдать'); }
 }
 
-function initFlare() {
-    renderFlareUi();
-    loadProfile();
-    clearInterval(profilePollTimer);
-    profilePollTimer = setInterval(loadProfile, 5000);
+async function grantHelperById() {
+    const input = document.getElementById('admin-helper-id');
+    const target = (input?.value || '').trim();
+    if (!target) { showToast('Введи ID игрока'); return; }
+    try {
+        const res = await api('/api/helper/grant', {
+            method: 'POST', body: { user_id: currentUser.id, target_id: target }, timeout: 12000
+        });
+        showToast(res && res.helper ? 'Хелпер выдан' : 'Доступ хелпера снят');
+        input.value = '';
+    } catch (e) { showToast('Не удалось'); }
 }
 
-document.addEventListener('DOMContentLoaded', () => {
-    if (new URLSearchParams(location.search).get('tab') === 'match') openMatchFlow();
-});
+/* ---------------------------------------------------- уведомления и поиск */
+/* app.js открывает окно уведомлений сам; мы дописываем свои данные и снимаем красную точку. */
+window.flareNotifyOpened = function () {
+    renderUserNotifs(profile.notifs || []);
+    flashNow();
+    try {
+        api('/api/profile/seen-notifications', {
+            method: 'POST', body: { user_id: currentUser.id }, timeout: 9000
+        });
+    } catch (e) { /* не критично */ }
+    profile.unread = 0;
+    renderNotifyDot(0);
+};
+
+function setLeague(code) {
+    if (!LEAGUES[code]) return;
+    currentLeague = code;
+    localStorage.setItem('flareLeague', code);
+    haptic('light');
+    flashNow();
+    renderFlareUi();
+}
+
+function initFlare() {
+    renderFlareUi();
+    loadProfile(true);
+    startKeepAlive();
+    clearInterval(profilePollTimer);
+    profilePollTimer = setInterval(() => loadProfile(true), 7000);
+    setTimeout(() => { if (!profile.registered) openRegistration(false); }, 800);
+}
 
 function copyWinterCode(e) {
     e?.stopPropagation?.();
@@ -752,3 +1316,8 @@ function copyWinterCode(e) {
     }
     haptic('light');
 }
+
+document.addEventListener('DOMContentLoaded', () => {
+    initFlare();
+    if (new URLSearchParams(location.search).get('tab') === 'match') openMatchFlow();
+});

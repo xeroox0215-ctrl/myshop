@@ -1362,6 +1362,7 @@ function openNotificationsModal() {
     }
     openModal('notify-modal');
     setNotifyDot(false);
+    if (typeof window.flareNotifyOpened === 'function') window.flareNotifyOpened();
 
     if (isAdmin) {
         notifyView = 'active';

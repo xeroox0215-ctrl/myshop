@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+<defs>
+<linearGradient id="g2" x1="0" y1="0" x2="1" y2="1">
+<stop offset="0" stop-color="#3ee06a"/><stop offset="1" stop-color="#3ee06a" stop-opacity="0.45"/>
+</linearGradient>
+<radialGradient id="r2" cx="0.5" cy="0.35" r="0.7">
+<stop offset="0" stop-color="#3ee06a" stop-opacity="0.28"/><stop offset="1" stop-color="#0b0d12" stop-opacity="0"/>
+</radialGradient>
+</defs>
+<circle cx="32" cy="32" r="30" fill="#0b0d12"/>
+<circle cx="32" cy="32" r="30" fill="url(#r2)"/>
+<circle cx="32" cy="32" r="29" fill="none" stroke="url(#g2)" stroke-width="3"/>
+<path d="M32 10 L50 18 V33 C50 44 42 51 32 55 C22 51 14 44 14 33 V18 Z" fill="#0b0d12" stroke="#3ee06a" stroke-width="2" opacity="0.95"/>
+<path d="M32 13 L47 20 V33 C47 42 41 48 32 52 C23 48 17 42 17 33 V20 Z" fill="url(#g2)" opacity="0.16"/>
+<text x="32" y="39" text-anchor="middle" font-family="Arial Black, Arial, sans-serif" font-size="26" font-weight="900" fill="#ffffff">2</text>
+<path transform="rotate(-90.0 32 32) translate(32 6) scale(1.15)" d="M0 -3.2 L0.9 -0.8 L3.4 -0.8 L1.4 0.6 L2.2 3.1 L0 1.6 L-2.2 3.1 L-1.4 0.6 L-3.4 -0.8 L-0.9 -0.8 Z" fill="#3ee06a" opacity="0.95"/>
+</svg>
