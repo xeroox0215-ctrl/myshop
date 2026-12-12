@@ -33,9 +33,9 @@ if (document.readyState === 'loading') {
 }
 setTimeout(hideSplash, 2500); /* страховка, если что-то подвисло */
 
-const API_BASE = (location.protocol === 'https:' && (location.hostname.endsWith('trycloudflare.com') || location.hostname.endsWith('sillydev.co.uk') || location.port))
+const API_BASE = (location.protocol === 'http:' || location.protocol === 'https:')
     ? location.origin
-    : "https://receptor-jpg-trades-salt.trycloudflare.com";
+    : "https://garden-squeeze-riches.ngrok-free.dev";
 const ADMIN_ID = 1494459013;
 const ADMIN_USERNAME = 'xeroox9';
 
