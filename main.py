@@ -2215,6 +2215,44 @@ def on_disconnect():
     admin_seen.pop(request.sid, None)
 
 
+def _delete_webhook():
+    """Снимаем webhook, чтобы polling мог забирать updates (нужно для хостов без HTTPS)."""
+    try:
+        tg_call("deleteWebhook", {"drop_pending_updates": False}, timeout=10)
+        log.info("Webhook снят, включён polling")
+    except Exception as exc:  # noqa: BLE001
+        log.warning("Не удалось снять webhook: %s", exc)
+
+
+def _poll_bot():
+    """Long-polling Telegram: забираем updates сами, без webhook."""
+    offset = 0
+    _delete_webhook()
+    time.sleep(1)
+    while True:
+        try:
+            result = tg_call(
+                "getUpdates",
+                {"offset": offset, "timeout": 25, "allowed_updates": ["message", "callback_query", "edited_message"]},
+                timeout=35,
+            )
+            if result and result.get("ok"):
+                for upd in result.get("result") or []:
+                    uid = upd.get("update_id")
+                    if isinstance(uid, int):
+                        offset = max(offset, uid + 1)
+                    threading.Thread(target=handle_update, args=(upd,), daemon=True).start()
+            else:
+                time.sleep(3)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Polling ошибка: %s", exc)
+            time.sleep(5)
+
+
+# Запускаем polling в фоне — бот работает без webhook/HTTPS.
+threading.Thread(target=_poll_bot, daemon=True, name="bot-polling").start()
+
+
 if __name__ == "__main__":
-    port = int(os.environ.get("PORT", 10000))
+    port = int(os.environ.get("PORT") or os.environ.get("SERVER_PORT") or 10000)
     socketio.run(app, host="0.0.0.0", port=port, allow_unsafe_werkzeug=True)
