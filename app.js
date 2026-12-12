@@ -490,7 +490,6 @@ document.addEventListener('DOMContentLoaded', () => {
     startCarousel();
     initSnow();
     initFlare();
-    renderDaily();
     if (LANG !== 'ru') applyLanguage();
 
     renderNews();
@@ -516,8 +515,6 @@ function switchTab(tabName, btnElement) {
     document.getElementById('tab-' + tabName).classList.add('active');
     document.querySelectorAll('.nav-item').forEach(btn => btn.classList.remove('active'));
     if (btnElement) btnElement.classList.add('active');
-    // экран ежедневной награды открывается с главной — оставляем «Главная» активной
-    else if (tabName === 'daily') document.querySelector('.nav-item')?.classList.add('active');
 }
 
 // ------------------------------------------------------------------ темы оформления
@@ -642,53 +639,18 @@ function startCarousel() {
 
 // ------------------------------------------------------------------ каталог товаров
 const SHOP_PRODUCTS = {
-    cleaner_std: {
-        title: 'Cleaner v1.1 · Стандарт', tag: 'VPN + чистка', price: 75,
-        prices: '75⭐',
-        desc: 'Xeroox Cleaner v1.1 Стандарт: наш VPN, который меняет ваш IP когда захотите, и удаление всех данных Minecraft в один клик. Для очистки нужен Shizuku — доступ выдаётся после покупки.',
-        bullets: ['Меняйте IP когда захотите', 'Удаление данных Minecraft в один клик', 'Shizuku выдаётся после покупки']
-    },
-    cleaner_prm: {
-        title: 'Cleaner v1.1 · Премиум', tag: 'VPN + данные устройства', price: 100,
-        prices: '100⭐',
-        desc: 'Xeroox Cleaner v1.1 Премиум: всё из Стандарта плюс смена данных устройства — модель и локаль, которыми приложение представляется. Ещё больше контроля над «личностью» устройства.',
-        bullets: ['Всё из Стандарта', 'Смена данных устройства', 'VPN + очистка Minecraft']
-    },
-    ware: {
-        title: 'Ware Client', tag: 'Конфиг', price: 100,
-        prices: '100⭐ · 100₽ · 65 грн',
-        desc: 'Чит-клиент Ware для Minecraft: бинды, ESP, KillAura, X-Ray и готовые конфиги под популярные сервера. Настраивается под свой стиль игры за пару минут.',
-        bullets: ['Minecraft 1.8 — 1.21', 'Готовые конфиги в комплекте', 'Инструкция по установке']
-    },
-    protohack: {
-        title: 'ProtoHack', tag: 'Конфиг', price: 50,
-        prices: '50⭐ · 50₽ · 65 грн',
-        desc: 'Лёгкий чит для PvP: авто-клик, крит-хит и бинды на расходку. Не лагает и ставится за пять минут.',
-        bullets: ['Бинды на расходку', 'Крит-хит и авто-клик', 'Мало весит — не лагает']
-    },
-    nerkapb: {
-        title: 'Нерка + ПБ', tag: 'Кит', price: 200,
-        prices: '200⭐ · 200₽ · 100 грн',
-        desc: 'Кит для PvP: Нерка и ПБ с полным набором расходников на выбор. Всё собрано под реальный бой, без лишнего.',
-        bullets: ['Нерка + ПБ', 'Фулл расходы на выбор', 'Сбор под свой стиль']
-    },
-    vlastka: {
-        title: 'Властка + Viva', tag: 'Кит', price: 75,
-        prices: '75⭐ · 50₽ · 35 грн',
-        desc: 'Кит для PvP: обычная Властка и Viva плюс фулл расходы. Быстрый старт в бою без долгого фарма.',
-        bullets: ['Властка + Viva', 'Фулл расходы', 'Готов к бою сразу']
-    },
     premium: {
         title: 'Flare Premium', tag: 'Премиум', price: 250,
         prices: '250⭐',
-        desc: 'Премиум статус Flare на 30 дней: анимированный аватар на выбор и радужная обводка профиля в подарок. Статус выделяет тебя в матчах и в профиле.',
-        bullets: ['Анимированный аватар', 'Радужная обводка в подарок', '30 дней статуса']
+        desc: 'Премиум статус Flare на 30 дней: цвет обводки аватара на выбор и три анимированных украшения. Статус сохраняется на сервере и виден другим игрокам в матчах.',
+        bullets: ['Цвет обводки на выбор', 'Три украшения аватара', '30 дней статуса на сервере']
     }
 };
 
 // ------------------------------------------------------------------ корзина
 let cart = [];
 try { cart = JSON.parse(localStorage.getItem('shopCart')) || []; } catch (e) { cart = []; }
+cart = cart.filter(it => it && SHOP_PRODUCTS[it.id]);
 let cartCheckout = false;
 
 function cartCount() {
@@ -1335,9 +1297,9 @@ async function createTicket() {
     document.getElementById('support-message').value = '';
     document.getElementById('notify-dot')?.classList.add('visible');
 
-    // тикет и текст показываются сразу, отправка идёт в фоне
+    // сначала открываем чат и рисуем текст, потом отправляем на сервер
     closeModal('support-modal');
-    openTicket(ticketId);
+    await openTicket(ticketId);
     sendTicketText(ticketId, payload);
 }
 
@@ -1395,6 +1357,9 @@ function renderNotificationsList() {
 function openNotificationsModal() {
     const container = document.getElementById('notifications-list');
     container.innerHTML = '<p class="empty-hint">Загрузка...</p>';
+    if (!isAdmin && typeof renderUserNotifs === 'function') {
+        renderUserNotifs((typeof profile !== 'undefined' && profile.notifs) || []);
+    }
     openModal('notify-modal');
     setNotifyDot(false);
 
@@ -1491,6 +1456,13 @@ async function openTicket(id) {
     closeModal('notify-modal');
     openModal('ticket-modal');
 
+    // локальный кэш показываем сразу: даже если сервер просыпается,
+    // игрок видит свой текст, а не пустой чат
+    const cached = readJSON('ticketMsgCache', {})[currentTicketId];
+    if (cached && Array.isArray(cached.messages) && cached.messages.length) {
+        renderTicketView(cached.messages);
+    }
+
     await loadTicketHistory();
     startTicketPolling();
 }
@@ -1567,15 +1539,10 @@ function mergeServerMessage(message) {
 
 function dropPending(localId) {
     pendingMsgs = pendingMsgs.filter(m => m.localId !== localId);
-    // сервер уже отдал это сообщение — пузырь не трогаем, иначе текст мигает и пропадает
-    if (lastServerMessages.some(m => String(m.id) === String(localId))) {
-        const kept = document.querySelector(`#ticket-chat-box [data-msg-id="${localId}"]`);
-        if (kept) kept.classList.remove('chat-bubble-pending');
-        return;
-    }
-    renderedMessageIds.delete(localId);
+    // пузырь не удаляем: сервер вернёт сообщение с тем же id, а если история
+    // ещё не пришла — текст останется на экране вместо пустого чата
     const bubble = document.querySelector(`#ticket-chat-box [data-msg-id="${localId}"]`);
-    if (bubble) bubble.remove();
+    if (bubble) bubble.classList.remove('chat-bubble-pending');
 }
 
 function renderSingleMessage(data) {
@@ -1687,6 +1654,25 @@ const AI_QUESTIONS = {
     }
 };
 
+const AI_LOCAL = {
+    buy: {
+        ru: 'Открой «Магазин», выбери товар и нажми «Купить». Корзина соберёт всё, потом нажми «Оформить» и выбери способ оплаты. Заказ создастся сразу.',
+        en: 'Open Shop, pick a product and tap Buy. Then open the cart, tap Checkout and pick a payment method. The order is created at once.'
+    },
+    pay: {
+        ru: 'Оплата звёздами Telegram или переводом. После оплаты пришли чек в этот чат — админ проверит и нажмёт «Оплачено».',
+        en: 'Pay with Telegram Stars or a transfer. After payment send the receipt to this chat; the admin checks it and marks it as paid.'
+    },
+    order: {
+        ru: 'Статус заказа виден в «Профиль» → «Мои заказы». Если статус «Ожидает проверки» — админ ещё проверяет оплату.',
+        en: 'Order status is in Profile → My orders. If it says pending, the admin is still checking the payment.'
+    },
+    terms: {
+        ru: 'Выдача вручную, обычно 5–30 минут. Премиум включается сразу после подтверждения оплаты и приходит уведомлением в бот.',
+        en: 'Delivery is manual, usually 5–30 minutes. Premium turns on right after payment is confirmed and you get a bot notification.'
+    }
+};
+
 function ensureTicket(firstText) {
     if (currentTicketId) return String(currentTicketId);
     const ticketId = String(Date.now());
@@ -1727,7 +1713,10 @@ async function askAi(key) {
     const question = q[LANG] || q.ru;
     haptic('light');
     const ticketId = ensureTicket(question);
-    showAiTyping(true);
+    // мгновенный ответ на устройстве, без ожидания сети
+    const localAnswer = AI_LOCAL[key]?.[LANG] || AI_LOCAL[key]?.ru || '';
+    const tempId = 'ai-local-' + Date.now();
+    if (localAnswer) mergeServerMessage({ id: tempId, from: 'ИИ', text: localAnswer });
     try {
         const res = await api('/api/ai/support', {
             method: 'POST',
@@ -1739,13 +1728,15 @@ async function askAi(key) {
             },
             timeout: 20000
         });
-        showAiTyping(false);
+        // заменяем мгновенный пузырь серверным, чтобы не было дубля
+        document.querySelector(`#ticket-chat-box [data-msg-id="${tempId}"]`)?.remove();
+        renderedMessageIds.delete(tempId);
+        lastServerMessages = lastServerMessages.filter(m => String(m.id) !== tempId);
         (res.messages || []).forEach(m => mergeServerMessage(m));
         if (res.answer && !(res.messages || []).length) {
             mergeServerMessage({ id: 'ai-' + Date.now(), from: 'ИИ', text: res.answer });
         }
     } catch (e) {
-        showAiTyping(false);
         showToast(e.status === 403
             ? tr('Доступ ограничен', 'Access restricted', 'Қолжетімділік шектелген')
             : tr('ИИ не отвечает — попробуйте позже', 'AI is unavailable — try later', 'ИИ жауап бермейді'));
@@ -2132,7 +2123,6 @@ function applyLanguage() {
     document.querySelectorAll('.lang-btn, .lang-big').forEach(btn => {
         btn.classList.toggle('active', btn.dataset.lang === LANG);
     });
-    renderDaily();
     if (typeof renderFlareUi === 'function') renderFlareUi();
 }
 
@@ -2142,167 +2132,6 @@ function setLang(lang) {
     haptic('light');
     applyLanguage();
 }
-
-// ------------------------------------------------------------------ ежедневная награда
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-const DAILY_PRIZES = [
-    { tag: '−5%', pct: 5, ru: 'Скидка 5% на всё', en: '5% off everything' },
-    { tag: '−8%', pct: 8, ru: 'Скидка 8% на всё', en: '8% off everything' },
-    { tag: 'KA', pct: 0, ru: 'Ручная настройка KillAura', en: 'Manual KillAura setup' }
-];
-
-let dailyState = readJSON('dailyState', null);
-if (!dailyState || typeof dailyState !== 'object') dailyState = { day: 0, lastAt: 0, total: 0 };
-if (typeof dailyState.day !== 'number' || dailyState.day < 0 || dailyState.day > 2) dailyState.day = 0;
-if (typeof dailyState.lastAt !== 'number') dailyState.lastAt = 0;
-let dailyAdminMode = readJSON('dailyAdminMode', false) === true;
-
-function dailyCanClaim(index) {
-    if (!DAILY_PRIZES[index]) return false;
-    if (isAdmin && dailyAdminMode) return true;
-    if (index !== dailyState.day) return false;
-    if (!dailyState.lastAt) return index === 0;
-    return Date.now() >= dailyState.lastAt + DAY_MS;
-}
-
-function dailyWaitLabel() {
-    const left = Math.max(0, dailyState.lastAt + DAY_MS - Date.now());
-    const minutes = Math.max(1, Math.ceil(left / 60000));
-    const h = Math.floor(minutes / 60);
-    const m = minutes % 60;
-    if (LANG === 'en') return h > 0 ? `in ${h}h ${m}m` : `in ${m}m`;
-    if (LANG === 'kk') return h > 0 ? `${h}с ${m}м кейін` : `${m}м кейін`;
-    return h > 0 ? `через ${h}ч ${m}м` : `через ${m}м`;
-}
-
-function renderDaily() {
-    const box = document.getElementById('daily-days');
-    if (!box) return;
-
-    box.innerHTML = DAILY_PRIZES.map((prize, i) => {
-        const claimed = i < dailyState.day;
-        const ready = !claimed && dailyCanClaim(i);
-        const state = claimed ? 'claimed' : ready ? 'ready' : 'locked';
-        const label = claimed ? tr('Получено', 'Claimed', 'Алынды') : ready ? tr('Забрать', 'Claim', 'Алу') : dailyWaitLabel();
-        const name = LANG === 'en' ? prize.en : prize.ru;
-        return `<button type="button" class="day-card is-${state}" onclick="claimDaily(${i})">
-            <span class="day-num">${tr('День', 'Day')} ${i + 1}</span>
-            <span class="day-value">${prize.tag}</span>
-            <span class="day-name">${escapeHtml(name)}</span>
-            <span class="day-state">${escapeHtml(label)}</span>
-        </button>`;
-    }).join('');
-
-    const strip = document.getElementById('daily-strip');
-    if (strip) strip.classList.toggle('is-ready', dailyCanClaim(dailyState.day));
-
-    const adminBtn = document.getElementById('daily-admin-btn');
-    if (adminBtn) {
-        adminBtn.style.display = isAdmin ? 'inline-block' : 'none';
-        adminBtn.classList.toggle('on', dailyAdminMode);
-        adminBtn.textContent = dailyAdminMode
-            ? tr('Админ-режим: вкл', 'Admin mode: on')
-            : tr('Админ-режим: выкл', 'Admin mode: off');
-    }
-
-    const hint = document.getElementById('daily-hint');
-    if (hint) {
-        hint.textContent = dailyAdminMode
-            ? tr('Админ-режим: забирайте награды без ожидания, для теста.', 'Admin mode: claim without waiting, for testing.')
-            : tr('Первый день доступен сразу, каждый следующий — через 24 часа.', 'Day one is available right away, each next one — in 24 hours.');
-    }
-}
-
-function grantDailyDiscount(percent) {
-    const code = 'DAY' + percent + '-' + Math.random().toString(36).slice(2, 6).toUpperCase();
-    promoCodes.push({ code: code, uses: 1, discount: percent });
-    localStorage.setItem('promoCodes', JSON.stringify(promoCodes));
-    userDiscount = percent;
-    userPromoCode = code;
-    localStorage.setItem('userDiscount', userDiscount);
-    localStorage.setItem('userPromo', userPromoCode);
-    applyDiscountToPrices();
-    return code;
-}
-
-function openDailyDM() {
-    const text = encodeURIComponent(LANG === 'en'
-        ? 'Daily reward, day 3 — please help me set up KillAura in ProtoHack'
-        : 'Забрал награду 3-й день — помогите настроить KillAura в ProtoHack');
-    const url = `https://t.me/${ADMIN_USERNAME}?text=${text}`;
-    safeTg(() => {
-        if (tg.openTelegramLink) tg.openTelegramLink(url);
-        else window.open(url, '_blank');
-    });
-}
-
-function reportDailyClaim(index, reward) {
-    api('/api/reward', {
-        method: 'POST',
-        body: {
-            user_id: currentUser.id,
-            user_name: currentUser.first_name || '',
-            username: currentUser.username || '',
-            day: index + 1,
-            reward: reward,
-            admin: (isAdmin && dailyAdminMode) ? 'да' : 'нет',
-            ts: new Date().toLocaleString('ru-RU')
-        },
-        timeout: 12000
-    }).catch(() => { /* сервер проснётся позже — награда уже выдана */ });
-}
-
-function claimDaily(index) {
-    const prize = DAILY_PRIZES[index];
-    if (!prize) return;
-    if (!dailyCanClaim(index)) {
-        haptic('light');
-        showToast(index < dailyState.day
-            ? tr('Эта награда уже забрана', 'This reward is already claimed')
-            : tr('Ещё не время — зайдите позже', 'Not yet — come back later'));
-        return;
-    }
-
-    let rewardText;
-    if (prize.pct > 0) {
-        const code = grantDailyDiscount(prize.pct);
-        rewardText = `${prize.pct}% (${code})`;
-        showToast(tr(`Промокод ${code} — скидка ${prize.pct}% уже в магазине`,
-            `Promo ${code} — ${prize.pct}% off is already live`));
-    } else {
-        rewardText = 'KillAura setup (ProtoHack)';
-        openDailyDM();
-        showToast(tr('Награда забрана — напишите @xeroox9', 'Claimed — message @xeroox9'));
-    }
-
-    dailyState.day = index >= 2 ? 0 : index + 1;
-    dailyState.lastAt = Date.now();
-    dailyState.total = (dailyState.total || 0) + 1;
-    writeJSON('dailyState', dailyState);
-
-    haptic('medium');
-    renderDaily();
-    reportDailyClaim(index, rewardText);
-}
-
-function toggleDailyAdmin() {
-    if (!isAdmin) return;
-    dailyAdminMode = !dailyAdminMode;
-    writeJSON('dailyAdminMode', dailyAdminMode);
-    if (dailyAdminMode) {
-        dailyState = { day: 0, lastAt: 0, total: dailyState.total || 0 };
-        writeJSON('dailyState', dailyState);
-    }
-    renderDaily();
-    showToast(dailyAdminMode
-        ? tr('Админ-режим включён: награды без ожидания', 'Admin mode on: no wait between rewards')
-        : tr('Админ-режим выключен', 'Admin mode off'));
-}
-
-setInterval(() => {
-    if (document.getElementById('tab-daily')?.classList.contains('active')) renderDaily();
-}, 30000);
 
 // ------------------------------------------------------------------ снег
 function initSnow() {
@@ -2385,295 +2214,3 @@ function initSnow() {
     frame();
 }
 
-/* ============================================================
-   FLARE FACEIT — лиги, поиск матча, калибровка, премиум
-   ============================================================ */
-const FLARE_MAPS = ['Mirage', 'Dust2', 'Inferno', 'Nuke', 'Ancient', 'Anubis', 'Overpass', 'Vertigo', 'Train'];
-
-const LEAGUES = {
-    normal: { ru: 'Обычная', en: 'Normal' },
-    qual: { ru: 'Квалификация', en: 'Qualification' },
-    pro: { ru: 'Про Лига', en: 'Pro League' }
-};
-
-const AVATARS = [
-    { id: 0, ru: 'Стандарт', en: 'Default', cls: '', glyph: '?' },
-    { id: 1, ru: 'Пламя', en: 'Flame', cls: 'av-grad-1', glyph: 'F' },
-    { id: 2, ru: 'Лёд', en: 'Ice', cls: 'av-grad-2', glyph: 'I' },
-    { id: 3, ru: 'Неон', en: 'Neon', cls: 'av-grad-3', glyph: 'N' },
-    { id: 4, ru: 'Токсик', en: 'Toxic', cls: 'av-grad-4', glyph: 'T' }
-];
-
-let flareStats = readJSON('flareStats', null) || {
-    games: 0, calib: 0, elo: 1000, wins: 0, losses: 0, avatar: 0,
-    premium: false, premiumUntil: 0
-};
-let currentLeague = localStorage.getItem('flareLeague') || 'normal';
-
-function saveFlareStats() { writeJSON('flareStats', flareStats); }
-
-function isPremiumActive() {
-    if (!flareStats.premium) return false;
-    if (flareStats.premiumUntil && Date.now() > flareStats.premiumUntil) {
-        flareStats.premium = false;
-        saveFlareStats();
-        return false;
-    }
-    return true;
-}
-
-function flareLevel(elo) {
-    // 1000 — стартовый рейтинг, 1300 и выше — самый высокий уровень
-    return Math.max(1, Math.min(10, 1 + Math.floor((Number(elo) - 1000) / 100)));
-}
-
-function leagueLabel(code) {
-    const item = LEAGUES[code] || LEAGUES.normal;
-    return LANG === 'en' ? item.en : item.ru;
-}
-
-function setLeague(code) {
-    if (!LEAGUES[code]) return;
-    currentLeague = code;
-    localStorage.setItem('flareLeague', code);
-    haptic('light');
-    renderFlareUi();
-}
-
-function renderFlareUi() {
-    const nameEl = document.getElementById('league-current-name');
-    if (nameEl) nameEl.textContent = leagueLabel(currentLeague);
-
-    document.querySelectorAll('.league-chip').forEach(chip => {
-        chip.classList.toggle('active', chip.dataset.league === currentLeague);
-        const code = chip.dataset.league;
-        if (LEAGUES[code]) chip.textContent = leagueLabel(code);
-    });
-
-    const eloEl = document.getElementById('play-elo');
-    if (eloEl) eloEl.textContent = String(flareStats.elo);
-    const lvlEl = document.getElementById('play-level');
-    if (lvlEl) lvlEl.textContent = String(flareLevel(flareStats.elo));
-
-    renderProfileStats();
-    renderAvatarPicker();
-    applyPremiumVisual();
-}
-
-function renderProfileStats() {
-    const calib = Math.min(10, Number(flareStats.calib) || 0);
-    const count = document.getElementById('calib-count');
-    if (count) count.textContent = `${calib}/10`;
-    const fill = document.getElementById('calib-fill');
-    if (fill) fill.style.width = (calib * 10) + '%';
-
-    const note = document.getElementById('calib-note');
-    if (note) {
-        if (calib >= 10) {
-            note.textContent = LANG === 'en'
-                ? `Calibrated. Rating ${flareStats.elo}, ${flareStats.wins}W / ${flareStats.losses}L.`
-                : `Калибровка пройдена. Рейтинг ${flareStats.elo}, победы ${flareStats.wins} / поражения ${flareStats.losses}.`;
-        } else {
-            note.textContent = LANG === 'en'
-                ? `Play ${10 - calib} more games to get your rating.`
-                : `Сыграй ещё ${10 - calib} игр, чтобы получить рейтинг.`;
-        }
-    }
-
-    const badge = document.getElementById('profile-level-badge');
-    if (badge) badge.textContent = String(flareLevel(flareStats.elo));
-
-    document.querySelectorAll('.league-chip').forEach(chip => {
-        chip.classList.toggle('active', chip.dataset.league === currentLeague);
-    });
-}
-
-function renderAvatarPicker() {
-    const box = document.getElementById('avatar-picker');
-    if (!box) return;
-    const premium = isPremiumActive();
-    box.innerHTML = AVATARS.map(av => {
-        const locked = av.id !== 0 && !premium;
-        const selected = Number(flareStats.avatar || 0) === av.id;
-        return `<button class="avatar-opt${selected ? ' selected' : ''}${locked ? ' locked' : ''}" onclick="selectAvatar(${av.id})">
-            <span class="av-inner ${av.cls}">${av.id === 0 ? '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>' : av.glyph}</span>
-        </button>`;
-    }).join('');
-    const hint = document.getElementById('avatar-hint');
-    if (hint) {
-        hint.textContent = premium
-            ? (LANG === 'en' ? 'Pick any avatar. Premium is active.' : 'Выбирай любой аватар. Премиум активен.')
-            : (LANG === 'en' ? 'Animated avatars open with Premium.' : 'Анимированные аватары открываются с премиум статусом.');
-    }
-}
-
-function selectAvatar(id) {
-    if (id !== 0 && !isPremiumActive()) {
-        showToast(LANG === 'en' ? 'Premium is required' : 'Нужен премиум статус');
-        haptic('light');
-        return;
-    }
-    flareStats.avatar = id;
-    saveFlareStats();
-    haptic('light');
-    renderAvatarPicker();
-    applyAvatarVisual();
-}
-
-function applyAvatarVisual() {
-    const list = document.getElementById('avatar-picker')?.querySelectorAll('.avatar-opt') || [];
-    list.forEach((el, i) => el.classList.toggle('selected', i === Number(flareStats.avatar || 0)));
-}
-
-function applyPremiumVisual() {
-    const premium = isPremiumActive();
-    ['user-avatar', 'profile-page-avatar'].forEach(id => {
-        document.getElementById(id)?.classList.toggle('premium', premium);
-    });
-    applyAvatarVisual();
-}
-
-function copyWinterCode(e) {
-    e?.stopPropagation?.();
-    const done = () => showToast(LANG === 'en' ? 'Promo WINTER copied' : 'Промокод WINTER скопирован');
-    if (navigator.clipboard?.writeText) {
-        navigator.clipboard.writeText('WINTER').then(done).catch(() => fallbackCopy('WINTER', done));
-    } else {
-        fallbackCopy('WINTER', done);
-    }
-    haptic('light');
-}
-
-/* ---- поиск матча ---- */
-let searchTimers = [];
-let searchStartedAt = 0;
-let searchMap = 'Mirage';
-
-function clearSearchTimers() {
-    searchTimers.forEach(t => clearInterval(t) || clearTimeout(t));
-    searchTimers = [];
-}
-
-function showMatchStep(step) {
-    ['confirm', 'search', 'found'].forEach(name => {
-        const el = document.getElementById('match-step-' + name);
-        if (el) el.hidden = name !== step;
-    });
-}
-
-function openMatchFlow() {
-    haptic('medium');
-    const nameEl = document.getElementById('match-league-name');
-    if (nameEl) nameEl.textContent = leagueLabel(currentLeague);
-    const maps = document.getElementById('match-maps-confirm');
-    if (maps) {
-        maps.innerHTML = FLARE_MAPS.slice(0, 6)
-            .map(m => `<span class="match-map-chip">${m}</span>`).join('');
-    }
-    showMatchStep('confirm');
-    openModal('match-modal');
-}
-
-function startSearch() {
-    haptic('medium');
-    showMatchStep('search');
-    clearSearchTimers();
-    searchStartedAt = Date.now();
-
-    const veto = document.getElementById('match-veto');
-    const status = document.getElementById('match-status');
-    const timer = document.getElementById('match-timer');
-    if (veto) {
-        veto.innerHTML = FLARE_MAPS.map(m => `<span class="match-map-chip" data-map="${m}">${m}</span>`).join('');
-        veto.classList.add('veto-flash');
-    }
-    if (status) status.textContent = LANG === 'en' ? 'Searching for players…' : 'Ищем игроков…';
-
-    const chips = () => veto ? Array.from(veto.children) : [];
-    const highlight = setInterval(() => {
-        chips().forEach(c => c.classList.remove('hot'));
-        const pick = chips()[Math.floor(Math.random() * chips().length)];
-        if (pick) pick.classList.add('hot');
-    }, 90);
-    const tick = setInterval(() => {
-        const s = Math.floor((Date.now() - searchStartedAt) / 1000);
-        if (timer) {
-            timer.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-        }
-    }, 250);
-    searchTimers = [highlight, tick];
-}
-
-function cancelSearch() {
-    clearSearchTimers();
-    document.getElementById('match-veto')?.classList.remove('veto-flash');
-    closeModal('match-modal');
-    showMatchStep('confirm');
-}
-
-function finishSearch() {
-    clearSearchTimers();
-    const veto = document.getElementById('match-veto');
-    if (veto) {
-        veto.classList.remove('veto-flash');
-        Array.from(veto.children).forEach(c => c.classList.remove('hot'));
-    }
-    searchMap = FLARE_MAPS[Math.floor(Math.random() * FLARE_MAPS.length)];
-    showMatchStep('found');
-    const mapEl = document.getElementById('match-map-name');
-    if (mapEl) mapEl.textContent = searchMap;
-
-    const teams = document.getElementById('match-teams');
-    if (teams) {
-        const nick = currentUser.first_name || 'Player';
-        const row = (left, right) => `<div class="match-team-row"><span>${left}</span><b>${right}</b></div>`;
-        teams.innerHTML = row(nick, LANG === 'en' ? 'YOUR TEAM' : 'ТВОЯ КОМАНДА')
-            + row('5 v 5', leagueLabel(currentLeague).toUpperCase())
-            + row(LANG === 'en' ? 'Map' : 'Карта', searchMap);
-    }
-    haptic('heavy');
-}
-
-function finishMatch(result) {
-    flareStats.games = (Number(flareStats.games) || 0) + 1;
-    flareStats.calib = Math.min(10, (Number(flareStats.calib) || 0) + 1);
-    const delta = result === 'win' ? 25 : -25;
-    flareStats.elo = Math.max(100, (Number(flareStats.elo) || 1000) + delta);
-    if (result === 'win') flareStats.wins = (Number(flareStats.wins) || 0) + 1;
-    else flareStats.losses = (Number(flareStats.losses) || 0) + 1;
-    saveFlareStats();
-    renderFlareUi();
-    closeModal('match-modal');
-    showMatchStep('confirm');
-    haptic('medium');
-    showToast(LANG === 'en' ? `Match counted: ${delta > 0 ? '+' : ''}${delta} rating` : `Матч зачтён: ${delta > 0 ? '+' : ''}${delta} рейтинга`);
-}
-
-function togglePremiumAdmin() {
-    const on = !isPremiumActive();
-    flareStats.premium = on;
-    flareStats.premiumUntil = on ? Date.now() + 30 * 24 * 60 * 60 * 1000 : 0;
-    saveFlareStats();
-    renderFlareUi();
-    updatePremiumToggle();
-    haptic('light');
-    showToast(on ? 'Премиум включён' : 'Премиум выключен');
-}
-
-function updatePremiumToggle() {
-    const btn = document.getElementById('premium-toggle-btn');
-    if (btn) btn.textContent = isPremiumActive() ? 'Премиум: вкл' : 'Премиум: выкл';
-}
-
-function initFlare() {
-    renderFlareUi();
-    updatePremiumToggle();
-}
-
-/* когда экран поиска показан — запускаем таймер на завершение */
-const matchSearchWatcher = setInterval(() => {
-    const step = document.getElementById('match-step-search');
-    if (!step || step.hidden) return;
-    if (!searchStartedAt) return;
-    if (Date.now() - searchStartedAt > 1400) finishSearch();
-}, 120);

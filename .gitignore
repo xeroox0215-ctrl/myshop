@@ -10,3 +10,5 @@ cleaner_used.json
 admin_fake.json
 orders_store.json
 notify_queue.json
+backups/
+flare_data/

@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <meta name="theme-color" content="#0b0b0d">
+    <meta name="theme-color" content="#08080a">
     <title>Flare Faceit</title>
     <script defer src="https://telegram.org/js/telegram-web-app.js"></script>
     <script defer src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
@@ -13,7 +13,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="style.css?v=32">
-    <link rel="stylesheet" href="flare.css?v=34">
+    <link rel="stylesheet" href="flare.css?v=40">
 </head>
 <body>
 
@@ -34,7 +34,7 @@
         <header class="profile-bar glass-panel">
           <div class="profile-top">
             <div class="profile-left">
-                <div class="avatar" id="user-avatar">
+                <div class="avatar" id="user-avatar" data-decor="">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20">
                         <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
                         <circle cx="12" cy="7" r="4"></circle>
@@ -127,23 +127,6 @@
                 </button>
                 <p class="play-note">Нажми, подтверди лигу — и мы начнём поиск матча.</p>
             </section>
-
-            <button class="daily-strip glass-panel" id="daily-strip" onclick="switchTab('daily')">
-                <span class="daily-strip-ico">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <rect x="3.5" y="9" width="17" height="12" rx="2.4"></rect>
-                        <path d="M2.5 9h19v4h-19z"></path>
-                        <path d="M12 9v12"></path>
-                        <path d="M12 9H8.6a2.3 2.3 0 1 1 0-4.6C11.6 4.4 12 9 12 9z"></path>
-                        <path d="M12 9h3.4a2.3 2.3 0 1 0 0-4.6C12.4 4.4 12 9 12 9z"></path>
-                    </svg>
-                </span>
-                <span class="daily-strip-main">
-                    <b>Ежедневная награда</b>
-                    <i>−5% · −8% · KillAura</i>
-                </span>
-                <span class="daily-strip-go" id="daily-strip-go">Забрать</span>
-            </button>
         </main>
 
         <main class="content-area tab-content" id="tab-more">
@@ -153,7 +136,7 @@
                 <span class="support-banner-snow" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
                 <span class="support-banner-text">
                     <b>Поддержка 24/7</b>
-                    <i>Ответим в чате, поможем с заказом</i>
+                    <i>Ответим в чате, поможем с матчем и заказом</i>
                 </span>
                 <span class="support-banner-go" aria-hidden="true">›</span>
             </button>
@@ -193,7 +176,7 @@
                     <div class="menu-icon">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path><polyline points="9 12 11 14 15 10"></polyline></svg>
                     </div>
-                    <div class="menu-info"><h3>Админ-Панель</h3><p>Заказы и тикеты</p></div>
+                    <div class="menu-info"><h3>Админ-Панель</h3><p>Заказы, тикеты, матчи</p></div>
                     <span class="menu-chevron" aria-hidden="true"></span>
                 </button>
             </div>
@@ -214,171 +197,24 @@
                                 <span class="shop-row-title">Премиум статус</span>
                                 <span class="shop-tag is-premium">30 дней</span>
                             </div>
-                            <p class="shop-price" data-base="250"><b class="price-val">250<i class="ico-star"></i></b><span class="shop-alt">Анимированный аватар + радужная обводка</span></p>
+                            <p class="shop-price" data-base="250"><b class="price-val">250<i class="ico-star"></i></b><span class="shop-alt">Цвет обводки + 3 украшения</span></p>
                         </div>
                         <button class="buy-small-btn" onclick="event.stopPropagation(); addToCart('premium')">Купить</button>
                     </div>
                 </div>
+                <p class="shop-foot">После оплаты админ нажимает «Оплачено» — премиум включается на сервере, а игрок получает уведомление в боте.</p>
             </section>
 
             <section class="glass-panel panel-pad shop-section">
-                <h3 class="section-label">Xeroox Cleaner</h3>
-                <div class="shop-list">
-                    <div class="shop-row" onclick="openProductModal('cleaner_std')">
-                        <div class="shop-ico is-config">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l9-9"></path><path d="M13 4l7 7-3 3-7-7z"></path><path d="M9 15l2 2"></path></svg>
-                        </div>
-                        <div class="shop-row-main">
-                            <div class="shop-row-head">
-                                <span class="shop-row-title">Cleaner v1.1 · Стандарт</span>
-                                <span class="shop-tag">VPN + чистка</span>
-                            </div>
-                            <p class="shop-price" data-base="75"><b class="price-val">75<i class="ico-star"></i></b><span class="shop-alt">VPN и данные Minecraft</span></p>
-                        </div>
-                        <button class="buy-small-btn" onclick="event.stopPropagation(); addToCart('cleaner_std')">Купить</button>
-                    </div>
-                    <div class="shop-row" onclick="openProductModal('cleaner_prm')">
-                        <div class="shop-ico is-kit">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v6c0 4.4-3 8.3-7 9-4-.7-7-4.6-7-9V6z"></path><path d="M9.5 12l1.8 1.8 3.4-3.6"></path></svg>
-                        </div>
-                        <div class="shop-row-main">
-                            <div class="shop-row-head">
-                                <span class="shop-row-title">Cleaner v1.1 · Премиум</span>
-                                <span class="shop-tag is-kit">+ данные устройства</span>
-                            </div>
-                            <p class="shop-price" data-base="100"><b class="price-val">100<i class="ico-star"></i></b><span class="shop-alt">Стандарт + данные устройства</span></p>
-                        </div>
-                        <button class="buy-small-btn" onclick="event.stopPropagation(); addToCart('cleaner_prm')">Купить</button>
-                    </div>
+                <h3 class="section-label">Украшения премиума</h3>
+                <div class="decor-preview">
+                    <div class="decor-preview-item"><span class="decor-art decor-moon"></span><b>Луна</b><i>медленно вращается</i></div>
+                    <div class="decor-preview-item"><span class="decor-art decor-star"></span><b>Звезда</b><i>мерцает</i></div>
+                    <div class="decor-preview-item"><span class="decor-art decor-bolt"></span><b>Молния</b><i>вспыхивает</i></div>
                 </div>
+                <p class="shop-foot">Украшение ставят на аватар в профиле. Его видят все игроки в матче.</p>
             </section>
 
-            <section class="glass-panel panel-pad shop-section">
-                <h3 class="section-label">Конфиги</h3>
-                <div class="shop-list">
-                    <div class="shop-row" onclick="openProductModal('ware')">
-                        <div class="shop-ico is-config">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l-5 6 5 6"></path><path d="M15 6l5 6-5 6"></path></svg>
-                        </div>
-                        <div class="shop-row-main">
-                            <div class="shop-row-head">
-                                <span class="shop-row-title">Ware Client</span>
-                                <span class="shop-tag">Конфиг</span>
-                            </div>
-                            <p class="shop-price" data-base="100"><b class="price-val">100<i class="ico-star"></i></b><span class="shop-alt">100₽ · 65 грн</span></p>
-                        </div>
-                        <button class="buy-small-btn" onclick="event.stopPropagation(); addToCart('ware')">Купить</button>
-                    </div>
-                    <div class="shop-row" onclick="openProductModal('protohack')">
-                        <div class="shop-ico is-config">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 12h8"></path><path d="M8 8h8"></path><path d="M8 16h5"></path><rect x="3.5" y="3.5" width="17" height="17" rx="4"></rect></svg>
-                        </div>
-                        <div class="shop-row-main">
-                            <div class="shop-row-head">
-                                <span class="shop-row-title">ProtoHack</span>
-                                <span class="shop-tag">Конфиг</span>
-                            </div>
-                            <p class="shop-price" data-base="50"><b class="price-val">50<i class="ico-star"></i></b><span class="shop-alt">50₽ · 65 грн</span></p>
-                        </div>
-                        <button class="buy-small-btn" onclick="event.stopPropagation(); addToCart('protohack')">Купить</button>
-                    </div>
-                </div>
-            </section>
-
-            <section class="glass-panel panel-pad shop-section">
-                <h3 class="section-label">Киты для PvP</h3>
-                <div class="shop-list">
-                    <div class="shop-row" onclick="openProductModal('nerkapb')">
-                        <div class="shop-ico is-kit">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v6c0 4.4-3 8.3-7 9-4-.7-7-4.6-7-9V6z"></path><path d="M9.5 12l1.8 1.8 3.4-3.6"></path></svg>
-                        </div>
-                        <div class="shop-row-main">
-                            <div class="shop-row-head">
-                                <span class="shop-row-title">Нерка + ПБ</span>
-                                <span class="shop-tag is-kit">Кит</span>
-                            </div>
-                            <p class="shop-price" data-base="200"><b class="price-val">200<i class="ico-star"></i></b><span class="shop-alt">200₽ · 100 грн</span></p>
-                        </div>
-                        <button class="buy-small-btn" onclick="event.stopPropagation(); addToCart('nerkapb')">Купить</button>
-                    </div>
-                    <div class="shop-row" onclick="openProductModal('vlastka')">
-                        <div class="shop-ico is-kit">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l6.5-6.5"></path><path d="M13.5 3.5l7 7-2.5 2.5-7-7z"></path><path d="M11 6l7 7"></path></svg>
-                        </div>
-                        <div class="shop-row-main">
-                            <div class="shop-row-head">
-                                <span class="shop-row-title">Властка + Viva</span>
-                                <span class="shop-tag is-kit">Кит</span>
-                            </div>
-                            <p class="shop-price" data-base="75"><b class="price-val">75<i class="ico-star"></i></b><span class="shop-alt">50₽ · 35 грн</span></p>
-                        </div>
-                        <button class="buy-small-btn" onclick="event.stopPropagation(); addToCart('vlastka')">Купить</button>
-                    </div>
-                </div>
-            </section>
-
-            <section class="glass-panel panel-pad shop-section" data-ads="1">
-                <h3 class="section-label">Реклама в ТГК</h3>
-                <div class="shop-list">
-                    <div class="shop-row is-ads-row" onclick="openBuyMenu('Реклама 24ч', 50)">
-                        <div class="shop-ico is-ads">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10v4a1 1 0 0 0 1 1h2l4 4V5L7 9H5a1 1 0 0 0-1 1z"></path><path d="M15.5 9.2a4 4 0 0 1 0 5.6"></path><path d="M18.5 6.4a8 8 0 0 1 0 11.2"></path></svg>
-                        </div>
-                        <div class="shop-row-main">
-                            <div class="shop-row-head">
-                                <span class="shop-row-title">24 часа</span>
-                                <span class="shop-tag is-ads">ТГК</span>
-                            </div>
-                            <p class="shop-price" data-base="50"><b class="price-val">50<i class="ico-star"></i></b><span class="shop-alt">пост в канале</span></p>
-                        </div>
-                        <button class="buy-small-btn" onclick="event.stopPropagation(); openBuyMenu('Реклама 24ч', 50)">Купить</button>
-                    </div>
-                    <div class="shop-row is-ads-row" onclick="openBuyMenu('Реклама 48ч', 90)">
-                        <div class="shop-ico is-ads">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10v4a1 1 0 0 0 1 1h2l4 4V5L7 9H5a1 1 0 0 0-1 1z"></path><path d="M15.5 9.2a4 4 0 0 1 0 5.6"></path><path d="M18.5 6.4a8 8 0 0 1 0 11.2"></path></svg>
-                        </div>
-                        <div class="shop-row-main">
-                            <div class="shop-row-head">
-                                <span class="shop-row-title">48 часов</span>
-                                <span class="shop-tag is-ads">ТГК</span>
-                            </div>
-                            <p class="shop-price" data-base="90"><b class="price-val">90<i class="ico-star"></i></b><span class="shop-alt">пост в канале</span></p>
-                        </div>
-                        <button class="buy-small-btn" onclick="event.stopPropagation(); openBuyMenu('Реклама 48ч', 90)">Купить</button>
-                    </div>
-                    <div class="shop-row is-ads-row" onclick="openBuyMenu('Реклама 7д', 150)">
-                        <div class="shop-ico is-ads">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10v4a1 1 0 0 0 1 1h2l4 4V5L7 9H5a1 1 0 0 0-1 1z"></path><path d="M15.5 9.2a4 4 0 0 1 0 5.6"></path><path d="M18.5 6.4a8 8 0 0 1 0 11.2"></path></svg>
-                        </div>
-                        <div class="shop-row-main">
-                            <div class="shop-row-head">
-                                <span class="shop-row-title">7 дней</span>
-                                <span class="shop-tag is-ads">ТГК</span>
-                            </div>
-                            <p class="shop-price" data-base="150"><b class="price-val">150<i class="ico-star"></i></b><span class="shop-alt">закреп в канале</span></p>
-                        </div>
-                        <button class="buy-small-btn" onclick="event.stopPropagation(); openBuyMenu('Реклама 7д', 150)">Купить</button>
-                    </div>
-                </div>
-            </section>
-            <section class="glass-panel panel-pad shop-section" data-ads="1">
-                <h3 class="section-label">Реклама в Ютубе</h3>
-                <div class="shop-list">
-                    <div class="shop-row is-ads-row" onclick="openBuyMenu('Реклама в Ютубе', 125)">
-                        <div class="shop-ico is-ads">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="3"></rect><path d="M10 9l5 3-5 3V9z"></path></svg>
-                        </div>
-                        <div class="shop-row-main">
-                            <div class="shop-row-head">
-                                <span class="shop-row-title">Баннер в видео</span>
-                                <span class="shop-tag is-ads">YouTube</span>
-                            </div>
-                            <p class="shop-price" data-base="125"><b class="price-val">125<i class="ico-star"></i></b><span class="shop-alt">баннер в углу видео · доход с рекламы</span></p>
-                        </div>
-                        <button class="buy-small-btn" onclick="event.stopPropagation(); openBuyMenu('Реклама в Ютубе', 125)">Купить</button>
-                    </div>
-                </div>
-            </section>
             <div class="shop-strip">
                 <span class="shop-strip-glow"></span>
                 <span class="shop-strip-text">Оплата звёздами Telegram · выдача 5–30 минут</span>
@@ -401,24 +237,10 @@
             </div>
         </main>
 
-        <main class="content-area tab-content" id="tab-daily">
-            <h2 class="tab-title">Ежедневная награда</h2>
-            <div class="glass-panel panel-pad daily-panel">
-                <p class="daily-head">Промокоды забирайте в ежедневной награде — они начисляются автоматически, сразу на аккаунт. В разделе «Магазин» вы увидите, что скидка уже применена.</p>
-                <div class="daily-days" id="daily-days" data-i18n-skip></div>
-                <p class="daily-hint" id="daily-hint">Первый день доступен сразу, каждый следующий — через 24 часа.</p>
-                <button class="daily-admin" id="daily-admin-btn" onclick="toggleDailyAdmin()" style="display: none;">Админ-режим: выкл</button>
-            </div>
-            <button class="daily-back" onclick="exitDaily()">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 5 8 12l6.5 7"></path></svg>
-                В главное меню
-            </button>
-        </main>
-
         <main class="content-area tab-content" id="tab-profile">
             <section class="profile-page glass-panel">
                 <div class="profile-head">
-                    <div class="profile-page-avatar" id="profile-page-avatar">
+                    <div class="profile-page-avatar" id="profile-page-avatar" data-decor="">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="34" height="34">
                             <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
                             <circle cx="12" cy="7" r="4"></circle>
@@ -455,21 +277,22 @@
                 <p class="avatar-hint" id="avatar-hint">Анимированные аватары открываются с премиум статусом.</p>
             </section>
 
+            <section class="glass-panel panel-pad">
+                <h3 class="section-label">Цвет обводки</h3>
+                <div class="frame-picker" id="frame-picker" data-i18n-skip></div>
+                <p class="avatar-hint" id="frame-hint">Цвет обводки открывается с премиум статусом.</p>
+            </section>
+
+            <section class="glass-panel panel-pad">
+                <h3 class="section-label">Украшение аватара</h3>
+                <div class="decor-picker" id="decor-picker" data-i18n-skip></div>
+                <p class="avatar-hint" id="decor-hint">Украшения открываются с премиум статусом.</p>
+            </section>
+
             <div class="profile-history glass-panel panel-pad">
                 <h3 class="section-label">Мои заказы</h3>
                 <div id="profile-orders-list" class="stack"></div>
             </div>
-
-            <a class="cleaner-entry" href="cleaner.html">
-                <span class="cleaner-entry-icon">
-                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l9-9"></path><path d="M13 4l7 7-3 3-7-7z"></path></svg>
-                </span>
-                <span class="cleaner-entry-text">
-                    <b>Xeroox Cleaner</b>
-                    <small>Чистилка Minecraft — APK</small>
-                </span>
-                <span class="cleaner-entry-arrow" aria-hidden="true">›</span>
-            </a>
 
             <button class="daily-back profile-theme-btn" onclick="switchTab('more', document.querySelector('.nav-more'))">
                 Смена темы
@@ -500,35 +323,11 @@
         </nav>
     </div>
 
-    <!-- ПОИСК МАТЧА -->
+    <!-- МАТЧ -->
     <div class="modal-overlay" id="match-modal">
         <div class="modal-content glass-panel match-modal-content">
-            <div class="match-step" id="match-step-confirm">
-                <h2 class="modal-title">Начать поиск?</h2>
-                <p class="match-league-line">Лига: <b id="match-league-name">Обычная</b></p>
-                <div class="match-maps" id="match-maps-confirm"></div>
-                <button class="send-btn btn-play" onclick="startSearch()">Подтвердить</button>
-                <button class="close-btn close-btn-muted" onclick="closeModal('match-modal')">Отмена</button>
-            </div>
-
-            <div class="match-step" id="match-step-search" hidden>
-                <h2 class="modal-title">Поиск матча</h2>
-                <div class="match-veto" id="match-veto"></div>
-                <p class="match-timer"><span id="match-timer">0:00</span></p>
-                <p class="match-status" id="match-status">Ищем игроков…</p>
-                <button class="close-btn close-btn-muted" onclick="cancelSearch()">Отменить</button>
-            </div>
-
-            <div class="match-step" id="match-step-found" hidden>
-                <span class="match-found-badge">Матч найден</span>
-                <h2 class="modal-title" id="match-map-name">Mirage</h2>
-                <div class="match-teams" id="match-teams"></div>
-                <div class="match-result-row">
-                    <button class="send-btn btn-approve" onclick="finishMatch('win')">Победа</button>
-                    <button class="send-btn btn-reject" onclick="finishMatch('lose')">Поражение</button>
-                </div>
-                <button class="close-btn close-btn-muted" onclick="closeModal('match-modal')">Закрыть</button>
-            </div>
+            <div class="match-body" id="match-body"></div>
+            <button class="close-btn close-btn-muted" onclick="closeMatchModal()">Свернуть</button>
         </div>
     </div>
 
@@ -536,6 +335,12 @@
     <div class="modal-overlay" id="admin-modal">
         <div class="modal-content glass-panel animated-border admin-modal-content">
             <h2 class="modal-title">Админ-Панель</h2>
+
+            <section class="admin-block">
+                <h3 class="section-label">Матчи</h3>
+                <button class="send-btn btn-play" onclick="openAdminMatch()">Админ матча</button>
+                <p class="admin-hint">Сразу 10/10 игроков, без ограничения на 10 минут и на подсчёт результатов.</p>
+            </section>
 
             <section class="admin-block">
                 <h3 class="section-label">Создать промокод</h3>
@@ -553,8 +358,10 @@
             </section>
 
             <section class="admin-block">
-                <h3 class="section-label">Премиум (проверка)</h3>
-                <button class="send-btn" id="premium-toggle-btn" onclick="togglePremiumAdmin()">Премиум: выкл</button>
+                <h3 class="section-label">Премиум по ID</h3>
+                <input type="text" id="admin-premium-id" class="promo-input" placeholder="ID игрока">
+                <button class="send-btn" onclick="grantPremiumById()">Выдать премиум на 30 дней</button>
+                <p class="admin-hint">Премиум также выдаётся сам: заказ → «Оплачено».</p>
             </section>
 
             <section class="admin-block">
@@ -566,6 +373,18 @@
         </div>
     </div>
 
+    <!-- АДМИН МАТЧА -->
+    <div class="modal-overlay" id="admin-match-modal">
+        <div class="modal-content glass-panel admin-modal-content">
+            <h2 class="modal-title">Админ матча</h2>
+            <button class="send-btn btn-play" onclick="adminInstantMatch()">Создать матч 10/10 сейчас</button>
+            <div id="admin-match-list" class="stack admin-match-list"></div>
+            <h3 class="section-label">Лог бота</h3>
+            <div id="admin-log-list" class="admin-log-list"></div>
+            <button class="close-btn" onclick="closeModal('admin-match-modal')">Закрыть</button>
+        </div>
+    </div>
+
     <!-- УВЕДОМЛЕНИЯ -->
     <div class="modal-overlay" id="notify-modal">
         <div class="modal-content glass-panel animated-border">
@@ -574,6 +393,7 @@
                 <button class="notify-tab active" id="notify-tab-active" onclick="switchNotifyView('active')">Тикеты</button>
                 <button class="notify-tab" id="notify-tab-archive" onclick="switchNotifyView('archive')">Архив</button>
             </div>
+            <div id="user-notify-list" class="stack"></div>
             <div id="notifications-list" class="stack"></div>
             <button class="close-btn" onclick="closeModal('notify-modal')">Закрыть</button>
         </div>
@@ -644,7 +464,7 @@
 
             <div class="code-card">
                 <span class="code-card-label">Код заказа</span>
-                <span class="code-card-value" id="success-code">XRS-0000</span>
+                <span class="code-card-value" id="success-code">FLR-0000</span>
             </div>
 
             <div class="receipt-preview" id="receipt-preview">
@@ -653,7 +473,7 @@
 
             <button class="send-btn btn-approve" onclick="openOrderReceipt()">Открыть чек</button>
             <button class="send-btn" id="copy-code-btn" onclick="copyOrderCode()">Скопировать код</button>
-            <button class="send-btn btn-contact" onclick="openAdminDM()">Написать @xeroox9</button>
+            <button class="send-btn btn-contact" onclick="closeModal('success-modal'); openSupportModal()">Написать в поддержку</button>
             <button class="close-btn close-btn-muted" onclick="closeModal('success-modal')">Готово</button>
         </div>
     </div>
@@ -681,11 +501,15 @@
             <div class="faq-list">
                 <div class="faq-item" onclick="toggleFaq(this)">
                     <button class="faq-question"><span>Как оплатить заказ?</span><span class="faq-icon"></span></button>
-                    <div class="faq-answer">Переведите нужную сумму звезд на аккаунт @xeroox9. После перевода напишите в этот чат, прикрепите чек и укажите название товара.</div>
+                    <div class="faq-answer">Переведите нужную сумму звёзд администратору. После перевода напишите в этот чат, прикрепите чек и укажите название товара.</div>
                 </div>
                 <div class="faq-item" onclick="toggleFaq(this)">
                     <button class="faq-question"><span>Сколько ждать заказ?</span><span class="faq-icon"></span></button>
                     <div class="faq-answer">Выдача происходит вручную. Обычно это занимает от 5 до 30 минут.</div>
+                </div>
+                <div class="faq-item" onclick="toggleFaq(this)">
+                    <button class="faq-question"><span>Не пришёл премиум статус?</span><span class="faq-icon"></span></button>
+                    <div class="faq-answer">Премиум включается сразу после того, как админ нажмёт «Оплачено». Уведомление придёт в бот.</div>
                 </div>
             </div>
             <button class="send-btn" onclick="openAiChat()">Спросить ИИ-помощника</button>
@@ -701,8 +525,9 @@
         <div class="modal-content glass-panel animated-border">
             <h2 class="modal-title">О нас</h2>
             <div class="text-content">
-                <p><b>Flare Faceit</b> — площадка для игроков CS2 в Telegram. Лиги, рейтинг, калибровка и матчи.</p>
-                <p>Внутри работает магазин Xeroox: Cleaner, конфиги и киты. Поддержка отвечает <b>24/7</b>.</p>
+                <p><b>Flare Faceit</b> — площадка для игроков CS2 в Telegram. Лиги, рейтинг, калибровка и матчи 5 на 5.</p>
+                <p>Матчи, результаты и премиум статус работают на сервере: все игроки видят один и тот же матч и твои украшения.</p>
+                <p>Поддержка отвечает <b>24/7</b>, а ИИ-помощник — за долю секунды.</p>
             </div>
             <button class="close-btn" onclick="closeModal('about-modal')">Закрыть</button>
         </div>
@@ -715,7 +540,7 @@
             <div class="text-content">
                 <p>1. Один аккаунт — один игрок.</p>
                 <p>2. Читы и баги на матчах <b>запрещены</b>.</p>
-                <p>3. Результат матча подтверждают обе команды.</p>
+                <p>3. Результат матча подтверждают скриншотом. Без скриншота результат не принимается.</p>
                 <p>4. Оскорбления и срыв матчей — бан.</p>
                 <p>5. Любые попытки мошенничества строго <b>запрещены</b>.</p>
             </div>
@@ -739,6 +564,7 @@
 
     <div id="toast" class="toast" role="status"></div>
 
-    <script defer src="app.js?v=32"></script>
+    <script defer src="app.js?v=40"></script>
+    <script defer src="flare-app.js?v=40"></script>
 </body>
 </html>
