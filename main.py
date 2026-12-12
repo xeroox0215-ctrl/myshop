@@ -2225,7 +2225,7 @@ def on_disconnect():
 def _delete_webhook():
     """Снимаем webhook, чтобы polling мог забирать updates (нужно для хостов без HTTPS)."""
     try:
-        tg_call("deleteWebhook", {"drop_pending_updates": False}, timeout=10)
+        tg_call("deleteWebhook", {"drop_pending_updates": True}, timeout=10)
         log.info("Webhook снят, включён polling")
     except Exception as exc:  # noqa: BLE001
         log.warning("Не удалось снять webhook: %s", exc)
@@ -2235,7 +2235,7 @@ def _poll_bot():
     """Long-polling Telegram: забираем updates сами, без webhook."""
     offset = 0
     _delete_webhook()
-    time.sleep(1)
+    time.sleep(3)
     while True:
         try:
             result = tg_call(
