@@ -23,7 +23,9 @@ if (document.readyState === 'loading') {
 }
 setTimeout(hideSplash, 2500); /* страховка, если что-то подвисло */
 
-const API_BASE = "https://crucial-commercial-wright-trigger.trycloudflare.com";
+const API_BASE = (location.protocol === 'https:' && (location.hostname.endsWith('trycloudflare.com') || location.hostname.endsWith('sillydev.co.uk') || location.port))
+    ? location.origin
+    : "https://crucial-commercial-wright-trigger.trycloudflare.com";
 const ADMIN_ID = 1494459013;
 const ADMIN_USERNAME = 'xeroox9';
 

@@ -30,7 +30,7 @@ except ImportError:
                 _k, _v = _line.split("=", 1)
                 os.environ.setdefault(_k.strip(), _v.strip().strip('"').strip("'"))
 
-from flask import Flask, request, jsonify
+from flask import Flask, request, jsonify, send_file, abort
 from flask_socketio import SocketIO, emit, join_room
 
 from sillydev import monitoring
@@ -2199,9 +2199,29 @@ def api_reward_claim():
     return jsonify({"ok": True})
 
 
+STATIC_EXTS = {'.html', '.js', '.css', '.png', '.jpg', '.jpeg', '.svg', '.ico',
+               '.webmanifest', '.woff', '.woff2', '.ttf', '.mp4', '.webp', '.gif'}
+STATIC_BLOCK = ('flare_data', '.git', 'backups', '.env', '__pycache__', 'app-android')
+
+
 @app.route('/')
 def health():
+    index = os.path.join(BOT_DIR, 'index.html')
+    if os.path.isfile(index):
+        return send_file(index)
     return "Bot is running!", 200
+
+
+@app.route('/<path:filename>')
+def static_files(filename):
+    safe = os.path.normpath(filename)
+    if safe.startswith('..') or os.path.isabs(safe) or any(b in safe for b in STATIC_BLOCK):
+        abort(404)
+    full = os.path.join(BOT_DIR, safe)
+    ext = os.path.splitext(full)[1].lower()
+    if not os.path.isfile(full) or ext not in STATIC_EXTS:
+        abort(404)
+    return send_file(full)
 
 
 @app.route('/set_webhook')
