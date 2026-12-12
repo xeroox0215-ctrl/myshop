@@ -23,7 +23,7 @@ if (document.readyState === 'loading') {
 }
 setTimeout(hideSplash, 2500); /* страховка, если что-то подвисло */
 
-const API_BASE = "https://myshop-o4pl.onrender.com";
+const API_BASE = "https://crucial-commercial-wright-trigger.trycloudflare.com";
 const ADMIN_ID = 1494459013;
 const ADMIN_USERNAME = 'xeroox9';
 
