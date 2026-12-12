@@ -256,8 +256,7 @@ function syncMyOrderStatus(order) {
 async function refreshPresence() {
     const botPill = document.getElementById('bot-status');
     const botText = document.getElementById('bot-status-text');
-    const admPill = document.getElementById('admin-status');
-    const admText = document.getElementById('admin-status-text');
+    const playOnline = document.getElementById('play-online');
 
     try {
         const data = await api('/api/presence', {
@@ -266,17 +265,14 @@ async function refreshPresence() {
             body: { user_id: currentUser.id, admin: isAdmin }
         });
         const botOn = !!data.bot;
-        const adminOn = !!data.admin_online;
         const online = Number(data.online || 0);
         botPill?.classList.toggle('is-off', !botOn);
-        admPill?.classList.toggle('is-off', !adminOn);
         if (botText) botText.textContent = botOn ? String(online) : '—';
-        if (admText) admText.textContent = adminOn ? 'админ онлайн' : 'админ не в сети';
+        if (playOnline) playOnline.textContent = botOn ? String(online) : '—';
     } catch (e) {
         botPill?.classList.add('is-off');
-        admPill?.classList.add('is-off');
-        if (botText) botText.textContent = 'нет связи';
-        if (admText) admText.textContent = 'админ не в сети';
+        if (botText) botText.textContent = '—';
+        if (playOnline) playOnline.textContent = '—';
     }
 }
 
@@ -493,6 +489,7 @@ document.addEventListener('DOMContentLoaded', () => {
     applyDiscountToPrices();
     startCarousel();
     initSnow();
+    initFlare();
     renderDaily();
     if (LANG !== 'ru') applyLanguage();
 
@@ -524,13 +521,13 @@ function switchTab(tabName, btnElement) {
 }
 
 // ------------------------------------------------------------------ темы оформления
-const THEMES = ['newyear', 'crimson'];
-const THEME_HEAD = { newyear: '#050c1c', crimson: '#1a0206' };
+const THEMES = ['flare', 'winter'];
+const THEME_HEAD = { flare: '#0b0b0d', winter: '#0a1018' };
 
 function applyTheme(name, remember) {
-    const theme = THEMES.includes(name) ? name : 'newyear';
+    const theme = THEMES.includes(name) ? name : 'flare';
     const root = document.documentElement;
-    if (theme === 'newyear') root.removeAttribute('data-theme');
+    if (theme === 'flare') root.removeAttribute('data-theme');
     else root.setAttribute('data-theme', theme);
 
     const head = THEME_HEAD[theme];
@@ -550,11 +547,11 @@ function applyTheme(name, remember) {
 function setTheme(name) {
     const theme = applyTheme(name, true);
     haptic('light');
-    showToast(theme === 'crimson' ? 'Тема: Красно-чёрная' : 'Тема: Новогодняя');
+    showToast(theme === 'winter' ? 'Тема: Тёмная зима' : 'Тема: Чёрно-оранжевая');
 }
 
 // сохранённая тема включается сразу, до отрисовки магазина
-applyTheme(localStorage.getItem('shopTheme') || 'newyear', false);
+applyTheme(localStorage.getItem('shopTheme') || 'flare', false);
 
 function openModal(id) {
     document.querySelectorAll('.modal-overlay').forEach(m => {
@@ -680,6 +677,12 @@ const SHOP_PRODUCTS = {
         prices: '75⭐ · 50₽ · 35 грн',
         desc: 'Кит для PvP: обычная Властка и Viva плюс фулл расходы. Быстрый старт в бою без долгого фарма.',
         bullets: ['Властка + Viva', 'Фулл расходы', 'Готов к бою сразу']
+    },
+    premium: {
+        title: 'Flare Premium', tag: 'Премиум', price: 250,
+        prices: '250⭐',
+        desc: 'Премиум статус Flare на 30 дней: анимированный аватар на выбор и радужная обводка профиля в подарок. Статус выделяет тебя в матчах и в профиле.',
+        bullets: ['Анимированный аватар', 'Радужная обводка в подарок', '30 дней статуса']
     }
 };
 
@@ -1221,7 +1224,8 @@ function createNews() {
     const text = document.getElementById('admin-news-text').value;
     if (!text.trim()) { showToast('Напишите текст'); return; }
     localStorage.setItem('newsText', text.trim());
-    document.getElementById('news-text').innerText = text.trim();
+    const newsEl = document.getElementById('news-text');
+    if (newsEl) newsEl.innerText = text.trim();
     document.getElementById('admin-news-text').value = '';
     closeModal('admin-modal');
     showToast('Новость опубликована');
@@ -1930,6 +1934,48 @@ Object.assign(I18N, {
     'Спросить ИИ-помощника': 'Ask the AI assistant'
 });
 
+/* Flare Faceit */
+Object.assign(I18N, {
+    'Играть': 'Play',
+    'Лига': 'League',
+    'Обычная': 'Normal',
+    'Квалификация': 'Qualification',
+    'Про Лига': 'Pro League',
+    'Игроки': 'Players',
+    'Рейтинг': 'Rating',
+    'Уровень': 'Level',
+    'Нажми, подтверди лигу — и мы начнём поиск матча.': 'Tap, confirm the league, and we start the match search.',
+    'Калибровка': 'Calibration',
+    'Язык': 'Language',
+    'Аватар': 'Avatar',
+    'Премиум статус': 'Premium status',
+    'Flare Premium': 'Flare Premium',
+    'Тема оформления': 'Theme',
+    'Чёрно-оранжевая': 'Black and orange',
+    'Тёмная зима': 'Dark winter',
+    'Основная тема Flare': 'Main Flare theme',
+    'Снег и зимняя ночь': 'Snow and winter night',
+    'Смена темы': 'Change theme',
+    'Мои заказы': 'My orders',
+    'Официальный ТГК': 'Official channel',
+    'Новости, ивенты, розыгрыши': 'News, events, giveaways',
+    'Промокод WINTER': 'Promo code WINTER',
+    'Скидка −10% на все товары': '10% off all items',
+    'Новый год': 'New Year',
+    'нажми, чтобы скопировать': 'tap to copy',
+    'Поддержка 24/7': 'Support 24/7',
+    'Ответим в чате, поможем с заказом': 'We reply in chat and help with your order',
+    'Начать поиск?': 'Start search?',
+    'Подтвердить': 'Confirm',
+    'Поиск матча': 'Match search',
+    'Матч найден': 'Match found',
+    'Победа': 'Win',
+    'Поражение': 'Loss',
+    'Ищем игроков…': 'Searching for players…',
+    'Сыграй 10 игр, чтобы получить рейтинг.': 'Play 10 games to get your rating.',
+    'Анимированные аватары открываются с премиум статусом.': 'Animated avatars open with Premium.'
+});
+
 /* казахский: ключ — русский текст из разметки */
 const I18N_KK = {
     'Главная': 'Басты бет',
@@ -2032,7 +2078,7 @@ const I18N_KK = {
     'Спросить ИИ-помощника': 'ИИ-көмекшіден сұрау'
 };
 
-const LANGS = ['ru', 'en', 'kk'];
+const LANGS = ['ru', 'en'];
 let LANG = localStorage.getItem('appLang') || 'ru';
 if (!LANGS.includes(LANG)) LANG = 'ru';
 
@@ -2083,10 +2129,11 @@ function applyLanguage() {
         el.setAttribute('placeholder', pickText(el.dataset.phRu));
     });
 
-    document.querySelectorAll('.lang-btn').forEach(btn => {
+    document.querySelectorAll('.lang-btn, .lang-big').forEach(btn => {
         btn.classList.toggle('active', btn.dataset.lang === LANG);
     });
     renderDaily();
+    if (typeof renderFlareUi === 'function') renderFlareUi();
 }
 
 function setLang(lang) {
@@ -2337,3 +2384,278 @@ function initSnow() {
     });
     frame();
 }
+
+/* ============================================================
+   FLARE FACEIT — лиги, поиск матча, калибровка, премиум
+   ============================================================ */
+const FLARE_MAPS = ['Mirage', 'Dust2', 'Inferno', 'Nuke', 'Ancient', 'Anubis', 'Overpass', 'Vertigo', 'Train'];
+
+const LEAGUES = {
+    normal: { ru: 'Обычная', en: 'Normal' },
+    qual: { ru: 'Квалификация', en: 'Qualification' },
+    pro: { ru: 'Про Лига', en: 'Pro League' }
+};
+
+const AVATARS = [
+    { id: 0, ru: 'Стандарт', en: 'Default', cls: '', glyph: '?' },
+    { id: 1, ru: 'Пламя', en: 'Flame', cls: 'av-grad-1', glyph: 'F' },
+    { id: 2, ru: 'Лёд', en: 'Ice', cls: 'av-grad-2', glyph: 'I' },
+    { id: 3, ru: 'Неон', en: 'Neon', cls: 'av-grad-3', glyph: 'N' },
+    { id: 4, ru: 'Токсик', en: 'Toxic', cls: 'av-grad-4', glyph: 'T' }
+];
+
+let flareStats = readJSON('flareStats', null) || {
+    games: 0, calib: 0, elo: 1000, wins: 0, losses: 0, avatar: 0,
+    premium: false, premiumUntil: 0
+};
+let currentLeague = localStorage.getItem('flareLeague') || 'normal';
+
+function saveFlareStats() { writeJSON('flareStats', flareStats); }
+
+function isPremiumActive() {
+    if (!flareStats.premium) return false;
+    if (flareStats.premiumUntil && Date.now() > flareStats.premiumUntil) {
+        flareStats.premium = false;
+        saveFlareStats();
+        return false;
+    }
+    return true;
+}
+
+function flareLevel(elo) {
+    return Math.max(1, Math.min(10, Math.round(elo / 200)));
+}
+
+function leagueLabel(code) {
+    const item = LEAGUES[code] || LEAGUES.normal;
+    return LANG === 'en' ? item.en : item.ru;
+}
+
+function setLeague(code) {
+    if (!LEAGUES[code]) return;
+    currentLeague = code;
+    localStorage.setItem('flareLeague', code);
+    haptic('light');
+    renderFlareUi();
+}
+
+function renderFlareUi() {
+    const nameEl = document.getElementById('league-current-name');
+    if (nameEl) nameEl.textContent = leagueLabel(currentLeague);
+
+    document.querySelectorAll('.league-chip').forEach(chip => {
+        chip.classList.toggle('active', chip.dataset.league === currentLeague);
+        const code = chip.dataset.league;
+        if (LEAGUES[code]) chip.textContent = leagueLabel(code);
+    });
+
+    const eloEl = document.getElementById('play-elo');
+    if (eloEl) eloEl.textContent = String(flareStats.elo);
+    const lvlEl = document.getElementById('play-level');
+    if (lvlEl) lvlEl.textContent = String(flareLevel(flareStats.elo));
+
+    renderProfileStats();
+    renderAvatarPicker();
+    applyPremiumVisual();
+}
+
+function renderProfileStats() {
+    const calib = Math.min(10, Number(flareStats.calib) || 0);
+    const count = document.getElementById('calib-count');
+    if (count) count.textContent = `${calib}/10`;
+    const fill = document.getElementById('calib-fill');
+    if (fill) fill.style.width = (calib * 10) + '%';
+
+    const note = document.getElementById('calib-note');
+    if (note) {
+        if (calib >= 10) {
+            note.textContent = LANG === 'en'
+                ? `Calibrated. Rating ${flareStats.elo}, ${flareStats.wins}W / ${flareStats.losses}L.`
+                : `Калибровка пройдена. Рейтинг ${flareStats.elo}, победы ${flareStats.wins} / поражения ${flareStats.losses}.`;
+        } else {
+            note.textContent = LANG === 'en'
+                ? `Play ${10 - calib} more games to get your rating.`
+                : `Сыграй ещё ${10 - calib} игр, чтобы получить рейтинг.`;
+        }
+    }
+
+    const badge = document.getElementById('profile-level-badge');
+    if (badge) badge.textContent = String(flareLevel(flareStats.elo));
+
+    document.querySelectorAll('.league-chip').forEach(chip => {
+        chip.classList.toggle('active', chip.dataset.league === currentLeague);
+    });
+}
+
+function renderAvatarPicker() {
+    const box = document.getElementById('avatar-picker');
+    if (!box) return;
+    const premium = isPremiumActive();
+    box.innerHTML = AVATARS.map(av => {
+        const locked = av.id !== 0 && !premium;
+        const selected = Number(flareStats.avatar || 0) === av.id;
+        return `<button class="avatar-opt${selected ? ' selected' : ''}${locked ? ' locked' : ''}" onclick="selectAvatar(${av.id})">
+            <span class="av-inner ${av.cls}">${av.id === 0 ? '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>' : av.glyph}</span>
+        </button>`;
+    }).join('');
+    const hint = document.getElementById('avatar-hint');
+    if (hint) {
+        hint.textContent = premium
+            ? (LANG === 'en' ? 'Pick any avatar. Premium is active.' : 'Выбирай любой аватар. Премиум активен.')
+            : (LANG === 'en' ? 'Animated avatars open with Premium.' : 'Анимированные аватары открываются с премиум статусом.');
+    }
+}
+
+function selectAvatar(id) {
+    if (id !== 0 && !isPremiumActive()) {
+        showToast(LANG === 'en' ? 'Premium is required' : 'Нужен премиум статус');
+        haptic('light');
+        return;
+    }
+    flareStats.avatar = id;
+    saveFlareStats();
+    haptic('light');
+    renderAvatarPicker();
+    applyAvatarVisual();
+}
+
+function applyAvatarVisual() {
+    const list = document.getElementById('avatar-picker')?.querySelectorAll('.avatar-opt') || [];
+    list.forEach((el, i) => el.classList.toggle('selected', i === Number(flareStats.avatar || 0)));
+}
+
+function applyPremiumVisual() {
+    const premium = isPremiumActive();
+    ['user-avatar', 'profile-page-avatar'].forEach(id => {
+        document.getElementById(id)?.classList.toggle('premium', premium);
+    });
+    applyAvatarVisual();
+}
+
+function copyWinterCode(e) {
+    e?.stopPropagation?.();
+    const done = () => showToast(LANG === 'en' ? 'Promo WINTER copied' : 'Промокод WINTER скопирован');
+    if (navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText('WINTER').then(done).catch(() => fallbackCopy('WINTER', done));
+    } else {
+        fallbackCopy('WINTER', done);
+    }
+    haptic('light');
+}
+
+/* ---- поиск матча ---- */
+let searchTimers = [];
+let searchStartedAt = 0;
+let searchMap = 'Mirage';
+
+function clearSearchTimers() {
+    searchTimers.forEach(t => clearInterval(t) || clearTimeout(t));
+    searchTimers = [];
+}
+
+function showMatchStep(step) {
+    ['confirm', 'search', 'found'].forEach(name => {
+        const el = document.getElementById('match-step-' + name);
+        if (el) el.hidden = name !== step;
+    });
+}
+
+function openMatchFlow() {
+    haptic('medium');
+    const nameEl = document.getElementById('match-league-name');
+    if (nameEl) nameEl.textContent = leagueLabel(currentLeague);
+    const maps = document.getElementById('match-maps-confirm');
+    if (maps) {
+        maps.innerHTML = FLARE_MAPS.slice(0, 6)
+            .map(m => `<span class="match-map-chip">${m}</span>`).join('');
+    }
+    showMatchStep('confirm');
+    openModal('match-modal');
+}
+
+function startSearch() {
+    haptic('medium');
+    showMatchStep('search');
+    clearSearchTimers();
+    searchStartedAt = Date.now();
+
+    const veto = document.getElementById('match-veto');
+    const status = document.getElementById('match-status');
+    const timer = document.getElementById('match-timer');
+    if (veto) {
+        veto.innerHTML = FLARE_MAPS.map(m => `<span class="match-map-chip" data-map="${m}">${m}</span>`).join('');
+        veto.classList.add('veto-flash');
+    }
+    if (status) status.textContent = LANG === 'en' ? 'Searching for players…' : 'Ищем игроков…';
+
+    const chips = () => veto ? Array.from(veto.children) : [];
+    const highlight = setInterval(() => {
+        chips().forEach(c => c.classList.remove('hot'));
+        const pick = chips()[Math.floor(Math.random() * chips().length)];
+        if (pick) pick.classList.add('hot');
+    }, 90);
+    const tick = setInterval(() => {
+        const s = Math.floor((Date.now() - searchStartedAt) / 1000);
+        if (timer) {
+            timer.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+        }
+    }, 250);
+    searchTimers = [highlight, tick];
+}
+
+function cancelSearch() {
+    clearSearchTimers();
+    document.getElementById('match-veto')?.classList.remove('veto-flash');
+    closeModal('match-modal');
+    showMatchStep('confirm');
+}
+
+function finishSearch() {
+    clearSearchTimers();
+    const veto = document.getElementById('match-veto');
+    if (veto) {
+        veto.classList.remove('veto-flash');
+        Array.from(veto.children).forEach(c => c.classList.remove('hot'));
+    }
+    searchMap = FLARE_MAPS[Math.floor(Math.random() * FLARE_MAPS.length)];
+    showMatchStep('found');
+    const mapEl = document.getElementById('match-map-name');
+    if (mapEl) mapEl.textContent = searchMap;
+
+    const teams = document.getElementById('match-teams');
+    if (teams) {
+        const nick = currentUser.first_name || 'Player';
+        const row = (left, right) => `<div class="match-team-row"><span>${left}</span><b>${right}</b></div>`;
+        teams.innerHTML = row(nick, LANG === 'en' ? 'YOUR TEAM' : 'ТВОЯ КОМАНДА')
+            + row('5 v 5', leagueLabel(currentLeague).toUpperCase())
+            + row(LANG === 'en' ? 'Map' : 'Карта', searchMap);
+    }
+    haptic('heavy');
+}
+
+function finishMatch(result) {
+    flareStats.games = (Number(flareStats.games) || 0) + 1;
+    flareStats.calib = Math.min(10, (Number(flareStats.calib) || 0) + 1);
+    const delta = result === 'win' ? 25 : -25;
+    flareStats.elo = Math.max(100, (Number(flareStats.elo) || 1000) + delta);
+    if (result === 'win') flareStats.wins = (Number(flareStats.wins) || 0) + 1;
+    else flareStats.losses = (Number(flareStats.losses) || 0) + 1;
+    saveFlareStats();
+    renderFlareUi();
+    closeModal('match-modal');
+    showMatchStep('confirm');
+    haptic('medium');
+    showToast(LANG === 'en' ? `Match counted: ${delta > 0 ? '+' : ''}${delta} rating` : `Матч зачтён: ${delta > 0 ? '+' : ''}${delta} рейтинга`);
+}
+
+function initFlare() {
+    renderFlareUi();
+}
+
+/* когда экран поиска показан — запускаем таймер на завершение */
+const matchSearchWatcher = setInterval(() => {
+    const step = document.getElementById('match-step-search');
+    if (!step || step.hidden) return;
+    if (!searchStartedAt) return;
+    if (Date.now() - searchStartedAt > 1400) finishSearch();
+}, 120);
