@@ -35,7 +35,7 @@ setTimeout(hideSplash, 2500); /* страховка, если что-то под
 
 const API_BASE = (location.protocol === 'http:' || location.protocol === 'https:')
     ? location.origin
-    : "https://garden-squeeze-riches.ngrok-free.dev";
+    : "http://localhost:8371";
 const ADMIN_ID = 1494459013;
 const ADMIN_USERNAME = 'xeroox9';
 
