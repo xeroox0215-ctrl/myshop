@@ -136,7 +136,7 @@ async function wakeServer() {
 function startKeepAlive() {
     clearInterval(keepAliveTimer);
     wakeServer();
-    keepAliveTimer = setInterval(wakeServer, 170000);
+    keepAliveTimer = setInterval(wakeServer, 120000);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) wakeServer(); });
 }
 
@@ -456,6 +456,10 @@ function openRegistration(reset) {
         saveRegDraft({});
         document.getElementById('reg-nick').value = '';
         document.getElementById('reg-game-id').value = '';
+        const codeInp = document.getElementById('reg-code');
+        if (codeInp) codeInp.value = '';
+        const codeBox = document.getElementById('reg-code-display');
+        if (codeBox) { codeBox.style.display = 'none'; codeBox.textContent = ''; }
     }
     regStep(1);
     const box = document.getElementById('register-overlay');
@@ -505,28 +509,40 @@ async function regSendCode(method) {
     }
     const btns = document.querySelectorAll('.reg-method');
     btns.forEach(b => { b.disabled = true; b.style.opacity = '0.6'; });
-            showToast('Отправляем код, подожди…');
+    showToast('Подключаемся к серверу…');
     try {
+        await wakeServer();
+        showToast('Отправляем код…');
         let res;
-        try {
-            res = await api('/api/register/start', {
-                method: 'POST',
-                body: { user_id: currentUser.id, nick: draft.nick, game_id: draft.game_id, method },
-                timeout: 30000
-            });
-        } catch (e1) {
-            showToast('Сервер просыпается, ещё секунду…');
-            await new Promise(r => setTimeout(r, 2000));
-            res = await api('/api/register/start', {
-                method: 'POST',
-                body: { user_id: currentUser.id, nick: draft.nick, game_id: draft.game_id, method },
-                timeout: 30000
-            });
+        let lastErr;
+        for (let attempt = 0; attempt < 3; attempt++) {
+            try {
+                res = await api('/api/register/start', {
+                    method: 'POST',
+                    body: { user_id: currentUser.id, nick: draft.nick, game_id: draft.game_id, method },
+                    timeout: 60000
+                });
+                break;
+            } catch (e1) {
+                lastErr = e1;
+                if (attempt < 2) {
+                    showToast('Сервер просыпается, ещё секунду…');
+                    await new Promise(r => setTimeout(r, 1500));
+                    await wakeServer();
+                }
+            }
         }
-        if (!res || !res.ok) throw new Error('bad');
+        if (!res || !res.ok) throw (lastErr || new Error('bad'));
         saveRegDraft({ ...draft, method });
+        const code = res.code ? String(res.code) : '';
+        if (code) {
+            const box = document.getElementById('reg-code-display');
+            if (box) { box.style.display = 'block'; box.textContent = 'Твой код: ' + code; }
+            const inp = document.getElementById('reg-code');
+            if (inp) inp.value = code;
+        }
         regStep(4);
-        showToast('Код отправлен в Telegram');
+        showToast('Код готов. Нажми «Подтвердить»');
     } catch (e) {
         showToast('Не получилось отправить код. Проверь интернет и попробуй ещё');
         regStep(3);
@@ -535,15 +551,58 @@ async function regSendCode(method) {
     }
 }
 
+async function regResendCode() {
+    const draft = regDraft();
+    if (!draft.nick || !draft.game_id) { regStep(3); return; }
+    flashNow();
+    showToast('Отправляем новый код…');
+    try {
+        await wakeServer();
+        const res = await api('/api/register/start', {
+            method: 'POST',
+            body: { user_id: currentUser.id, nick: draft.nick, game_id: draft.game_id, method: draft.method || 'telegram' },
+            timeout: 60000
+        });
+        if (!res || !res.ok) throw new Error('bad');
+        const code = res.code ? String(res.code) : '';
+        if (code) {
+            const box = document.getElementById('reg-code-display');
+            if (box) { box.style.display = 'block'; box.textContent = 'Твой код: ' + code; }
+            const inp = document.getElementById('reg-code');
+            if (inp) inp.value = code;
+        }
+        showToast('Новый код готов');
+    } catch (e) {
+        showToast('Не получилось. Попробуй ещё раз');
+    }
+}
+
 async function regVerify() {
     const code = (document.getElementById('reg-code').value || '').trim();
     if (code.length !== 6) { showToast('Код из 6 цифр'); return; }
     flashNow();
+    const btn = document.querySelector('#reg-step-4 .btn-play');
+    if (btn) { btn.disabled = true; btn.style.opacity = '0.6'; btn.textContent = 'Проверяем…'; }
     try {
-        const res = await api('/api/register/verify', {
-            method: 'POST', body: { user_id: currentUser.id, code }, timeout: 12000
-        });
-        if (!res || !res.ok) throw new Error('bad');
+        await wakeServer();
+        let res;
+        let lastErr;
+        for (let attempt = 0; attempt < 2; attempt++) {
+            try {
+                res = await api('/api/register/verify', {
+                    method: 'POST', body: { user_id: currentUser.id, code }, timeout: 30000
+                });
+                break;
+            } catch (e1) {
+                lastErr = e1;
+                if (attempt < 1) {
+                    showToast('Сервер просыпается, ещё секунду…');
+                    await new Promise(r => setTimeout(r, 1500));
+                    await wakeServer();
+                }
+            }
+        }
+        if (!res || !res.ok) throw (lastErr || new Error('bad'));
         profile = { ...profile, ...res.profile };
         renderFlareUi();
         syncRegistration();
@@ -551,6 +610,8 @@ async function regVerify() {
         showToast('Регистрация завершена');
     } catch (e) {
         showToast(e.status === 400 ? 'Неверный или устаревший код' : 'Попробуй ещё раз');
+    } finally {
+        if (btn) { btn.disabled = false; btn.style.opacity = ''; btn.textContent = 'Подтвердить'; }
     }
 }
 

@@ -651,9 +651,11 @@
 
             <div class="reg-step" id="reg-step-4">
                 <h2 class="modal-title">Введите код</h2>
-                <p class="match-note">Код из 6 цифр пришёл в бота. Он живёт 10 минут.</p>
+                <p class="match-note">Код из 6 цифр. Он живёт 10 минут. Код также отправлен в бота.</p>
+                <div id="reg-code-display" class="reg-code-display" style="display:none;"></div>
                 <input type="text" id="reg-code" class="promo-input reg-code-input" maxlength="6" inputmode="numeric" placeholder="000000">
                 <button class="send-btn btn-play" onclick="regVerify()">Подтвердить</button>
+                <button class="send-btn reg-method" onclick="regResendCode()" style="margin-top:6px;">Отправить код повторно</button>
                 <button class="close-btn close-btn-muted" onclick="regStep(3)">Назад</button>
             </div>
         </div>
@@ -722,7 +724,7 @@
 
     <div id="toast" class="toast" role="status"></div>
 
-    <script defer src="app.js?v=41"></script>
-    <script defer src="flare-app.js?v=41"></script>
+    <script defer src="app.js?v=42"></script>
+    <script defer src="flare-app.js?v=42"></script>
 </body>
 </html>

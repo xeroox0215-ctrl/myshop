@@ -1324,7 +1324,7 @@ def api_register_start():
         daemon=True,
     ).start()
     admin_log(f"Регистрация: {nick} (ID {uid}, игра {game_id}) запросил код через {method}.", tg=False)
-    return jsonify({"ok": True, "sent": True, "method": method})
+    return jsonify({"ok": True, "sent": True, "method": method, "code": code})
 
 
 @flare_bp.route("/api/register/verify", methods=["POST"])
