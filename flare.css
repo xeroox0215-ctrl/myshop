@@ -1495,3 +1495,13 @@ html[data-theme="winter"] .support-banner {
 .chat-input-row .send-btn { flex: 0 0 48px !important; width: 48px !important; min-width: 48px; height: 46px; padding: 0 !important; }
 .ticket-modal-content > .send-btn { flex: 0 0 auto; height: 42px; margin-top: 8px; }
 .ticket-modal-content .ai-quick { flex: 0 0 auto; }
+
+/* модалки должны быть плотными: текст на фоне не должен мешать читать */
+.modal-content.glass-panel {
+    background:
+        radial-gradient(120% 90% at 50% 0%, rgba(255, 106, 0, 0.10), transparent 60%),
+        linear-gradient(175deg, rgba(24, 20, 17, 0.985), rgba(10, 10, 13, 0.995)) !important;
+    border: 1px solid rgba(255, 122, 24, 0.22) !important;
+}
+.match-found-badge { align-self: center; }
+.modal-overlay { background: rgba(3, 3, 5, 0.82) !important; }
