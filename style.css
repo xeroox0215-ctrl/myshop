@@ -2043,3 +2043,373 @@ button.status-pill:active { transform: scale(0.97); }
     width: 100%;
     height: auto;
 }
+/* ---------------- ТЕМЫ ОФОРМЛЕНИЯ ---------------- */
+.theme-list { display: flex; flex-direction: column; gap: 10px; }
+.theme-card {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    padding: 11px 12px;
+    border-radius: 16px;
+    font-family: inherit;
+    text-align: left;
+    color: #f3fbff;
+    cursor: pointer;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    transition: transform 0.2s var(--ease), border-color 0.2s var(--ease), background 0.2s var(--ease);
+}
+.theme-card:active { transform: scale(0.985); }
+.theme-card.active { border-color: rgba(143, 216, 255, 0.55); background: rgba(143, 216, 255, 0.1); }
+html[data-theme="crimson"] .theme-card.active { border-color: rgba(255, 90, 76, 0.55); background: rgba(255, 90, 76, 0.12); }
+.theme-swatch {
+    flex-shrink: 0;
+    width: 44px;
+    height: 44px;
+    border-radius: 13px;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+.theme-swatch-newyear {
+    background:
+        radial-gradient(circle at 32% 26%, #8fd8ff 0%, rgba(90, 169, 230, 0.5) 36%, transparent 72%),
+        linear-gradient(160deg, #0d2e57, #050c1c);
+}
+.theme-swatch-crimson {
+    background:
+        radial-gradient(circle at 32% 26%, #ff8a72 0%, rgba(226, 32, 40, 0.55) 38%, transparent 74%),
+        linear-gradient(160deg, #8c0a18, #12030a);
+    animation: swatchSway 5.5s ease-in-out infinite;
+}
+@keyframes swatchSway {
+    0%, 100% { filter: hue-rotate(0deg) brightness(1); }
+    50% { filter: hue-rotate(-12deg) brightness(1.22); }
+}
+.theme-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.theme-info b { font-size: 13.5px; font-weight: 800; }
+.theme-info i { font-style: normal; font-size: 11px; color: var(--tg-hint); }
+.theme-check {
+    flex-shrink: 0;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    border: 1.5px solid rgba(255, 255, 255, 0.3);
+}
+.theme-card.active .theme-check {
+    border-color: transparent;
+    background: linear-gradient(150deg, #bfe4ff, #5aa9e6);
+    box-shadow: 0 0 12px rgba(143, 216, 255, 0.6);
+}
+html[data-theme="crimson"] .theme-card.active .theme-check {
+    background: linear-gradient(150deg, #ff9c88, #e0222c);
+    box-shadow: 0 0 12px rgba(255, 70, 60, 0.7);
+}
+
+/* ============================================================
+   ТЕМА «КРАСНО-ЧЁРНАЯ»: html[data-theme="crimson"]
+   Меняет палитру всего магазина. Фон живой, переливается.
+   ============================================================ */
+html[data-theme="crimson"] {
+    --tg-text: #ffe9e6;
+    --tg-hint: #d9a49f;
+    --ice: #ff7b6b;
+    --ice-deep: #e02b24;
+    --frost: #ffd4cc;
+    --glass-bg: rgba(255, 90, 80, 0.07);
+    --glass-bg-strong: rgba(255, 90, 80, 0.12);
+    --glass-border: rgba(255, 96, 82, 0.22);
+    --glass-shadow: 0 14px 34px rgba(24, 0, 2, 0.6);
+    --glass-inset: inset 0 1px 0 rgba(255, 190, 180, 0.22);
+}
+
+html[data-theme="crimson"] body {
+    background:
+        radial-gradient(120% 90% at 50% -10%, #a8101c 0%, transparent 58%),
+        radial-gradient(90% 70% at 100% 105%, #6d0713 0%, transparent 62%),
+        linear-gradient(172deg, #2c0309 0%, #140308 52%, #050103 100%);
+}
+
+/* снег и ёлка — только для новогодней темы */
+html[data-theme="crimson"] #snow-canvas { display: none; }
+
+/* живое переливающееся алое свечение на фоне */
+html[data-theme="crimson"] .winter-bg::before {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 190vmax;
+    height: 190vmax;
+    margin: -95vmax 0 0 -95vmax;
+    border-radius: 50%;
+    background: conic-gradient(from 0deg,
+        rgba(255, 46, 64, 0.6) 0deg,
+        rgba(255, 130, 70, 0.22) 80deg,
+        rgba(180, 8, 36, 0.62) 150deg,
+        rgba(255, 64, 96, 0.3) 220deg,
+        rgba(110, 2, 20, 0.68) 300deg,
+        rgba(255, 46, 64, 0.6) 360deg);
+    filter: blur(48px) saturate(150%);
+    opacity: 0.5;
+    will-change: transform, opacity;
+    animation: crimsonSpin 34s linear infinite, crimsonPulse 11s ease-in-out infinite;
+}
+@keyframes crimsonSpin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+}
+@keyframes crimsonPulse {
+    0%, 100% { opacity: 0.34; }
+    50% { opacity: 0.62; }
+}
+html[data-theme="crimson"] .sky-stars { opacity: 0.22; }
+html[data-theme="crimson"] .aurora-1 {
+    background: radial-gradient(circle, rgba(255, 52, 62, 0.55) 0%, rgba(190, 16, 40, 0.24) 42%, transparent 70%);
+}
+html[data-theme="crimson"] .aurora-2 {
+    background: radial-gradient(circle, rgba(255, 116, 80, 0.34) 0%, rgba(180, 26, 40, 0.18) 45%, transparent 72%);
+}
+html[data-theme="crimson"] .live-glow-1 {
+    background: radial-gradient(circle, rgba(255, 60, 70, 0.5) 0%, rgba(200, 16, 36, 0.2) 38%, transparent 68%);
+}
+html[data-theme="crimson"] .live-glow-2 {
+    background: radial-gradient(circle, rgba(255, 126, 72, 0.42) 0%, rgba(220, 56, 40, 0.16) 40%, transparent 70%);
+}
+html[data-theme="crimson"] .live-glow-3 {
+    background: radial-gradient(circle, rgba(232, 18, 52, 0.5) 0%, rgba(150, 8, 30, 0.2) 40%, transparent 70%);
+}
+html[data-theme="crimson"] .hball-red { --c: rgba(255, 56, 56, 0.6); }
+html[data-theme="crimson"] .hball-blue { --c: rgba(255, 150, 96, 0.5); }
+html[data-theme="crimson"] .hball-green { --c: rgba(255, 40, 82, 0.55); }
+html[data-theme="crimson"] .hball-red-2 { --c: rgba(255, 88, 72, 0.55); }
+html[data-theme="crimson"] .hball-blue-2 { --c: rgba(255, 170, 120, 0.45); }
+html[data-theme="crimson"] .hball-green-2 { --c: rgba(255, 52, 96, 0.5); }
+
+/* заставка */
+html[data-theme="crimson"] #splash-screen {
+    background:
+        radial-gradient(80% 60% at 50% 44%, rgba(120, 8, 24, 0.5), transparent 70%),
+        linear-gradient(170deg, #0a0103 0%, #1c0206 55%, #050102 100%);
+}
+html[data-theme="crimson"] .splash-aurora-1 {
+    background: conic-gradient(from 0deg,
+        rgba(255, 46, 64, 0.55) 0deg,
+        rgba(255, 140, 80, 0.22) 70deg,
+        rgba(190, 10, 40, 0.55) 150deg,
+        rgba(255, 90, 70, 0.28) 230deg,
+        rgba(140, 4, 24, 0.6) 300deg,
+        rgba(255, 46, 64, 0.55) 360deg);
+}
+html[data-theme="crimson"] .splash-aurora-2 {
+    background: radial-gradient(circle at 42% 40%, rgba(255, 120, 90, 0.4), transparent 58%),
+        conic-gradient(from 180deg,
+            rgba(255, 60, 70, 0.4) 0deg,
+            rgba(255, 150, 100, 0.18) 120deg,
+            rgba(150, 6, 28, 0.4) 240deg,
+            rgba(255, 60, 70, 0.4) 360deg);
+}
+html[data-theme="crimson"] .splash-logo { filter: drop-shadow(0 0 18px rgba(255, 90, 70, 0.35)) drop-shadow(0 0 26px rgba(255, 60, 60, 0.25)); }
+
+/* стекло и акценты */
+html[data-theme="crimson"] .glass-panel {
+    background: linear-gradient(160deg, rgba(255, 96, 84, 0.11), rgba(90, 6, 12, 0.16));
+}
+html[data-theme="crimson"] .top-capsule-banner { background: rgba(255, 80, 70, 0.06); }
+html[data-theme="crimson"] .capsule-slide {
+    background: linear-gradient(110deg, rgba(206, 22, 36, 0.62), rgba(255, 108, 88, 0.26), rgba(206, 22, 36, 0.62));
+}
+html[data-theme="crimson"] .avatar,
+html[data-theme="crimson"] .profile-page-avatar {
+    color: #ffe4de;
+    background: linear-gradient(145deg, rgba(255, 86, 72, 0.36), rgba(160, 8, 24, 0.2));
+    border-color: rgba(255, 170, 158, 0.32);
+}
+html[data-theme="crimson"] .menu-icon,
+html[data-theme="crimson"] .shop-ico {
+    color: #ffb3a6;
+    background: linear-gradient(150deg, rgba(255, 86, 72, 0.26), rgba(160, 8, 24, 0.1));
+    border-color: rgba(255, 110, 96, 0.32);
+}
+html[data-theme="crimson"] .shop-tag {
+    color: #ffd6cd;
+    background: rgba(255, 86, 72, 0.14);
+    border-color: rgba(255, 110, 96, 0.32);
+}
+html[data-theme="crimson"] .shop-ico.is-ads {
+    color: #ffb59a;
+    background: linear-gradient(150deg, rgba(255, 110, 70, 0.24), rgba(180, 20, 20, 0.08));
+    border-color: rgba(255, 130, 90, 0.34);
+}
+html[data-theme="crimson"] .shop-tag.is-ads {
+    color: #ffd9c6;
+    background: rgba(255, 110, 70, 0.15);
+    border-color: rgba(255, 130, 90, 0.34);
+}
+html[data-theme="crimson"] .shop-strip {
+    color: #ffd9d2;
+    border-color: rgba(255, 96, 80, 0.24);
+    background: linear-gradient(100deg, rgba(206, 22, 40, 0.24), rgba(255, 128, 84, 0.14), rgba(255, 60, 60, 0.22));
+}
+html[data-theme="crimson"] .shop-strip-glow {
+    background: linear-gradient(100deg, transparent 32%, rgba(255, 196, 186, 0.25) 50%, transparent 68%);
+}
+
+/* кнопки */
+html[data-theme="crimson"] .buy-small-btn,
+html[data-theme="crimson"] .cart-bar,
+html[data-theme="crimson"] .send-btn {
+    color: #2b0508;
+    background: linear-gradient(140deg, #ffd2c8 0%, #ff8a76 45%, #f0312f 100%);
+    box-shadow: 0 10px 24px rgba(224, 32, 40, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+}
+html[data-theme="crimson"] .btn-contact {
+    color: #ffe6e0;
+    background: linear-gradient(140deg, rgba(255, 120, 105, 0.18), rgba(255, 120, 105, 0.07));
+    border-color: rgba(255, 110, 96, 0.45);
+    box-shadow: none;
+}
+html[data-theme="crimson"] .cart-bar-badge { color: #ffe6e0; background: #4a0409; }
+html[data-theme="crimson"] .cart-bar-go { color: #ffe6e0; background: rgba(74, 4, 9, 0.92); }
+html[data-theme="crimson"] .buy-cur-uah {
+    color: #2b0508;
+    background: linear-gradient(140deg, #ffc4b6 0%, #ff6a56 52%, #e01f28 100%);
+    box-shadow: 0 10px 24px rgba(224, 32, 40, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+}
+html[data-theme="crimson"] .lang-btn.active {
+    color: #2b0508;
+    background: linear-gradient(180deg, #ffd8cf, #ff7d6b);
+    box-shadow: 0 0 12px rgba(255, 80, 70, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+}
+
+/* нижняя навигация */
+html[data-theme="crimson"] .bottom-nav {
+    background: linear-gradient(165deg, rgba(58, 10, 16, 0.92), rgba(14, 2, 4, 0.94));
+    border-color: rgba(255, 96, 80, 0.18);
+    box-shadow: 0 -6px 26px rgba(20, 0, 2, 0.6), inset 0 1px 0 rgba(255, 190, 180, 0.14);
+}
+html[data-theme="crimson"] .nav-item { color: rgba(216, 150, 142, 0.9); }
+html[data-theme="crimson"] .nav-item.active { color: var(--frost); }
+html[data-theme="crimson"] .nav-item.active .nav-circle {
+    background: linear-gradient(150deg, rgba(255, 86, 72, 0.34), rgba(180, 14, 28, 0.16));
+    box-shadow: 0 0 14px rgba(255, 70, 60, 0.4), inset 0 1px 0 rgba(255, 200, 190, 0.3);
+}
+
+/* модалки и заголовки */
+html[data-theme="crimson"] .modal-content {
+    background: linear-gradient(165deg, rgba(56, 12, 18, 0.95), rgba(10, 2, 4, 0.97));
+}
+html[data-theme="crimson"] .animated-border {
+    border-color: transparent;
+    background:
+        linear-gradient(165deg, rgba(54, 10, 16, 0.95), rgba(10, 2, 4, 0.97)) padding-box,
+        linear-gradient(120deg, rgba(255, 70, 60, 0.9), rgba(255, 224, 214, 0.35), rgba(210, 22, 36, 0.9)) border-box;
+}
+html[data-theme="crimson"] .tab-title,
+html[data-theme="crimson"] .modal-title {
+    color: #fff1ee;
+    text-shadow: 0 4px 18px rgba(255, 60, 50, 0.5);
+}
+html[data-theme="crimson"] .promo-input {
+    color: #ffece8;
+    background: rgba(32, 2, 6, 0.5);
+    border-color: rgba(255, 120, 104, 0.16);
+}
+html[data-theme="crimson"] .promo-input::placeholder { color: rgba(217, 164, 159, 0.85); }
+html[data-theme="crimson"] .promo-input:focus {
+    border-color: rgba(255, 110, 96, 0.75);
+    background: rgba(42, 4, 8, 0.62);
+    box-shadow: 0 0 0 3px rgba(255, 90, 80, 0.16);
+}
+html[data-theme="crimson"] .faq-item.active {
+    border-color: rgba(255, 96, 80, 0.4);
+    background: rgba(255, 86, 72, 0.08);
+}
+html[data-theme="crimson"] .notify-btn:active { background: rgba(255, 86, 72, 0.24); }
+html[data-theme="crimson"] .code-card {
+    background: linear-gradient(150deg, rgba(255, 86, 72, 0.18), rgba(180, 14, 28, 0.07));
+    border-color: rgba(255, 110, 96, 0.5);
+}
+html[data-theme="crimson"] .code-card-label { color: rgba(255, 206, 198, 0.75); }
+html[data-theme="crimson"] .code-card-value { text-shadow: 0 0 20px rgba(255, 70, 60, 0.75); }
+html[data-theme="crimson"] .admin-count {
+    color: #2b0508;
+    background: linear-gradient(140deg, #ffd2c8, #f0312f);
+}
+
+/* уведомления и чат */
+html[data-theme="crimson"] .notify-tabs { border-color: rgba(255, 96, 80, 0.2); }
+html[data-theme="crimson"] .notify-tab.active {
+    color: #2b0508;
+    background: linear-gradient(140deg, #ffb3a3, #ff5a4a 60%, #d61c26);
+    box-shadow: 0 6px 16px rgba(224, 40, 44, 0.34);
+}
+html[data-theme="crimson"] .notify-item:active {
+    background: rgba(255, 86, 72, 0.1);
+    border-color: rgba(255, 96, 80, 0.35);
+}
+html[data-theme="crimson"] .chat-bubble-user,
+html[data-theme="crimson"] .chat-bubble-ai {
+    background: rgba(255, 86, 72, 0.14);
+    border-color: rgba(255, 110, 96, 0.32);
+}
+html[data-theme="crimson"] .ai-quick-btn {
+    color: #ffded8;
+    background: rgba(255, 86, 72, 0.1);
+    border-color: rgba(255, 110, 96, 0.28);
+}
+html[data-theme="crimson"] .ai-quick-btn:active { background: rgba(255, 86, 72, 0.2); }
+html[data-theme="crimson"] .toast {
+    background: linear-gradient(160deg, rgba(62, 12, 18, 0.97), rgba(14, 2, 4, 0.97));
+    border-color: rgba(255, 96, 80, 0.35);
+}
+
+/* ежедневная награда */
+html[data-theme="crimson"] .daily-strip:active { background: rgba(255, 86, 72, 0.1); }
+html[data-theme="crimson"] .day-card {
+    background: linear-gradient(160deg, rgba(255, 86, 72, 0.14), rgba(44, 6, 10, 0.4));
+}
+html[data-theme="crimson"] .day-value {
+    background: linear-gradient(180deg, #ffffff, #ffb0a0);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+}
+html[data-theme="crimson"] .daily-back { color: #ffded7; border-color: rgba(255, 96, 80, 0.26); }
+
+/* баннеры */
+html[data-theme="crimson"] .slide-social {
+    background:
+        radial-gradient(120% 150% at 8% -10%, rgba(210, 24, 40, 0.45), transparent 62%),
+        radial-gradient(110% 130% at 102% 118%, rgba(255, 120, 80, 0.3), transparent 64%),
+        linear-gradient(160deg, rgba(70, 10, 16, 0.94), rgba(12, 2, 4, 0.95));
+}
+html[data-theme="crimson"] .social-link.is-tg .social-ico {
+    color: #ff9c8c;
+    background: rgba(255, 86, 72, 0.16);
+    border-color: rgba(255, 110, 96, 0.32);
+}
+html[data-theme="crimson"] .slide-newyear {
+    background:
+        radial-gradient(95% 130% at 92% -12%, rgba(255, 60, 70, 0.4), transparent 62%),
+        radial-gradient(90% 130% at 4% 118%, rgba(150, 8, 30, 0.42), transparent 64%),
+        linear-gradient(155deg, #4a0a12 0%, #22040a 55%, #0a0103 100%);
+}
+html[data-theme="crimson"] .ny-tree { filter: drop-shadow(0 0 16px rgba(255, 120, 100, 0.45)) drop-shadow(0 0 30px rgba(255, 80, 60, 0.25)); }
+html[data-theme="crimson"] .ny-eyebrow { color: #ffc6b8; }
+html[data-theme="crimson"] .ny-title {
+    background: linear-gradient(180deg, #ffffff 0%, #ffd8d0 58%, #ff7b6b 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+}
+html[data-theme="crimson"] .ny-sub { color: #ffd9cf; }
+html[data-theme="crimson"] .ny-left {
+    color: #ffd6cd;
+    background: rgba(255, 86, 72, 0.14);
+    border-color: rgba(255, 110, 96, 0.32);
+}
+html[data-theme="crimson"] .cleaner-entry {
+    background: linear-gradient(140deg, rgba(255, 86, 72, 0.18), rgba(200, 40, 20, 0.16));
+    border-color: rgba(255, 120, 100, 0.3);
+}

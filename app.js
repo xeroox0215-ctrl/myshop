@@ -523,6 +523,39 @@ function switchTab(tabName, btnElement) {
     else if (tabName === 'daily') document.querySelector('.nav-item')?.classList.add('active');
 }
 
+// ------------------------------------------------------------------ темы оформления
+const THEMES = ['newyear', 'crimson'];
+const THEME_HEAD = { newyear: '#050c1c', crimson: '#1a0206' };
+
+function applyTheme(name, remember) {
+    const theme = THEMES.includes(name) ? name : 'newyear';
+    const root = document.documentElement;
+    if (theme === 'newyear') root.removeAttribute('data-theme');
+    else root.setAttribute('data-theme', theme);
+
+    const head = THEME_HEAD[theme];
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', head);
+    safeTg(() => { tg.setHeaderColor?.(head); tg.setBackgroundColor?.(head); });
+
+    document.querySelectorAll('.theme-card').forEach(card => {
+        card.classList.toggle('active', card.dataset.themeName === theme);
+    });
+
+    if (remember) {
+        try { localStorage.setItem('shopTheme', theme); } catch (e) { /* приватный режим */ }
+    }
+    return theme;
+}
+
+function setTheme(name) {
+    const theme = applyTheme(name, true);
+    haptic('light');
+    showToast(theme === 'crimson' ? 'Тема: Красно-чёрная' : 'Тема: Новогодняя');
+}
+
+// сохранённая тема включается сразу, до отрисовки магазина
+applyTheme(localStorage.getItem('shopTheme') || 'newyear', false);
+
 function openModal(id) {
     document.querySelectorAll('.modal-overlay').forEach(m => {
         if (m.id !== id) m.classList.remove('active');
@@ -1253,7 +1286,7 @@ function applyDiscountToPrices() {
         }
         const newPrice = Math.floor(basePrice - (basePrice * (userDiscount / 100)));
         priceVal.innerHTML = `<span class="price-old">${basePrice}${starIcon()}</span> ${newPrice}${starIcon()}` +
-            (item.closest('#tab-ads')
+            (item.closest('.is-ads-row')
                 ? `<br><span class="price-discount">Скидка ${userDiscount}%</span>`
                 : '');
     });
@@ -1798,6 +1831,13 @@ const I18N = {
     'Магазин': 'Shop',
     'Промокод': 'Promo code',
     'Профиль': 'Profile',
+    'Ещё': 'More',
+    'Тема оформления': 'Theme',
+    'Смена темы': 'Change theme',
+    'Новогодняя': 'New Year',
+    'Красно-чёрная': 'Red and black',
+    'Синий лёд, снег и ёлка': 'Blue ice, snow and tree',
+    'Живое алое свечение': 'Living scarlet glow',
     'Поддержка 24/7 · лёд и снег': 'Support 24/7 · ice & snow',
     'Наши Соц Сети': 'Our socials',
     'Зимняя акция': 'Winter sale',
@@ -1898,6 +1938,13 @@ const I18N_KK = {
     'Магазин': 'Дүкен',
     'Промокод': 'Промокод',
     'Профиль': 'Профиль',
+    'Ещё': 'Тағы',
+    'Тема оформления': 'Безендіру тақырыбы',
+    'Смена темы': 'Тақырыпты ауыстыру',
+    'Новогодняя': 'Жаңа жылдық',
+    'Красно-чёрная': 'Қызыл-қара',
+    'Синий лёд, снег и ёлка': 'Көк мұз, қар және шырша',
+    'Живое алое свечение': 'Тірі алқызыл жарқырау',
     'Наши Соц Сети': 'Әлеуметтік желілер',
     'Зимняя акция': 'Қысқы акция',
     'Новый год скоро!': 'Жаңа жыл жақын!',
