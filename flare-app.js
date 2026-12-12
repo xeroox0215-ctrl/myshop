@@ -503,18 +503,35 @@ async function regSendCode(method) {
     if (method === 'google') {
         showToast('Вход через Google ещё не подключён. Код придёт в Telegram.');
     }
+    const btns = document.querySelectorAll('.reg-method');
+    btns.forEach(b => { b.disabled = true; b.style.opacity = '0.6'; });
+            showToast('Отправляем код, подожди…');
     try {
-        const res = await api('/api/register/start', {
-            method: 'POST',
-            body: { user_id: currentUser.id, nick: draft.nick, game_id: draft.game_id, method },
-            timeout: 12000
-        });
+        let res;
+        try {
+            res = await api('/api/register/start', {
+                method: 'POST',
+                body: { user_id: currentUser.id, nick: draft.nick, game_id: draft.game_id, method },
+                timeout: 30000
+            });
+        } catch (e1) {
+            showToast('Сервер просыпается, ещё секунду…');
+            await new Promise(r => setTimeout(r, 2000));
+            res = await api('/api/register/start', {
+                method: 'POST',
+                body: { user_id: currentUser.id, nick: draft.nick, game_id: draft.game_id, method },
+                timeout: 30000
+            });
+        }
         if (!res || !res.ok) throw new Error('bad');
         saveRegDraft({ ...draft, method });
         regStep(4);
         showToast('Код отправлен в Telegram');
     } catch (e) {
-        showToast('Не получилось отправить код, попробуй ещё');
+        showToast('Не получилось отправить код. Проверь интернет и попробуй ещё');
+        regStep(3);
+    } finally {
+        btns.forEach(b => { b.disabled = false; b.style.opacity = ''; });
     }
 }
 
