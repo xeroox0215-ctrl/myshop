@@ -2423,7 +2423,8 @@ function isPremiumActive() {
 }
 
 function flareLevel(elo) {
-    return Math.max(1, Math.min(10, Math.round(elo / 200)));
+    // 1000 — стартовый рейтинг, 1300 и выше — самый высокий уровень
+    return Math.max(1, Math.min(10, 1 + Math.floor((Number(elo) - 1000) / 100)));
 }
 
 function leagueLabel(code) {

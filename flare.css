@@ -112,6 +112,8 @@ body {
     padding: 10px 12px 120px;
 }
 .content-area { padding: 4px 0 10px; }
+.carousel-dots { z-index: 3; }
+
 .tab-title {
     font-size: 22px;
     font-weight: 800;
@@ -667,6 +669,8 @@ body {
 .cart-bar {
     position: fixed;
     left: 12px; right: 12px; bottom: 96px;
+    width: auto;
+    transform: translateY(140%);
     max-width: 446px;
     margin: 0 auto;
     display: flex;
@@ -861,8 +865,10 @@ body {
 
 /* ---------------- нижнее меню ---------------- */
 .bottom-nav {
-    position: fixed;
-    left: 12px; right: 12px; bottom: 10px;
+    position: fixed !important;
+    left: 12px !important; right: 12px !important; bottom: 10px !important;
+    width: auto !important;
+    transform: none !important;
     max-width: 446px;
     margin: 0 auto;
     display: flex !important;
