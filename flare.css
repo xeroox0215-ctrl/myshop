@@ -820,20 +820,27 @@ body {
 .avatar-hint { font-size: 11px; color: var(--fl-muted); margin: 9px 0 0; }
 
 /* премиум: радужная обводка */
-.premium-ring {
-    background: conic-gradient(from 0deg, #ff3d6e, #ff9d3d, #ffe066, #3ddc84, #3da5ff, #b066ff, #ff3d6e);
-    animation: ringSpin 3.4s linear infinite;
+@property --ringAngle {
+    syntax: '<angle>';
+    initial-value: 0deg;
+    inherits: false;
 }
-@keyframes ringSpin { to { transform: rotate(360deg); } }
+@keyframes ringSpinAngle { to { --ringAngle: 360deg; } }
 .avatar.premium, .profile-page-avatar.premium { border-color: transparent !important; }
 .avatar.premium::before, .profile-page-avatar.premium::before {
     content: '';
     position: absolute;
     inset: -3px;
     border-radius: inherit;
-    background: conic-gradient(from 0deg, #ff3d6e, #ff9d3d, #ffe066, #3ddc84, #3da5ff, #b066ff, #ff3d6e);
-    animation: ringSpin 3.4s linear infinite;
-    z-index: -1;
+    padding: 3px;
+    background: conic-gradient(from var(--ringAngle), #ff3d6e, #ff9d3d, #ffe066, #3ddc84, #3da5ff, #b066ff, #ff3d6e);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    mask-composite: exclude;
+    animation: ringSpinAngle 3.2s linear infinite;
+    pointer-events: none;
+    z-index: 2;
 }
 
 .profile-history { margin-bottom: 12px; }
