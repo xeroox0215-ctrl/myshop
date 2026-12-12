@@ -270,7 +270,7 @@ async function refreshPresence() {
         const online = Number(data.online || 0);
         botPill?.classList.toggle('is-off', !botOn);
         admPill?.classList.toggle('is-off', !adminOn);
-        if (botText) botText.textContent = botOn ? `${online} онлайн` : 'нет связи';
+        if (botText) botText.textContent = botOn ? String(online) : '—';
         if (admText) admText.textContent = adminOn ? 'админ онлайн' : 'админ не в сети';
     } catch (e) {
         botPill?.classList.add('is-off');

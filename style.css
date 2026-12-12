@@ -348,8 +348,13 @@ body {
 .avatar {
     width: 42px;
     height: 42px;
+    min-width: 42px;
+    min-height: 42px;
+    aspect-ratio: 1 / 1;
     flex-shrink: 0;
+    overflow: hidden;
     border-radius: 50%;
+    background-repeat: no-repeat;
     display: flex;
     justify-content: center;
     align-items: center;
@@ -1459,7 +1464,12 @@ body {
 .profile-page-avatar {
     width: 76px;
     height: 76px;
+    min-width: 76px;
+    min-height: 76px;
+    aspect-ratio: 1 / 1;
+    overflow: hidden;
     border-radius: 50%;
+    background-repeat: no-repeat;
     display: flex;
     justify-content: center;
     align-items: center;
@@ -1731,20 +1741,34 @@ body {
 }
 button.status-pill { cursor: pointer; }
 button.status-pill:active { transform: scale(0.97); }
-.status-dot {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--ok);
-    box-shadow: 0 0 8px rgba(74, 222, 128, 0.9);
+/* молния вместо слова «онлайн»: рядом с ней стоит живой счёт людей */
+.status-bolt {
+    display: inline-flex;
+    align-items: center;
+    color: #ffd45e;
+    filter: drop-shadow(0 0 6px rgba(255, 196, 64, 0.85));
     animation: statusPulse 2.2s ease-in-out infinite;
 }
-.status-pill.is-off .status-dot {
-    background: rgba(160, 176, 198, 0.7);
-    box-shadow: none;
+.status-bolt svg { display: block; }
+/* прозрачный человечек: админ на связи */
+.status-person {
+    display: inline-flex;
+    align-items: center;
+    color: rgba(214, 236, 255, 0.92);
+    animation: statusPulse 2.6s ease-in-out infinite;
+}
+.status-person svg { display: block; }
+.status-pill.is-off .status-bolt,
+.status-pill.is-off .status-person {
+    color: rgba(160, 176, 198, 0.65);
+    filter: none;
     animation: none;
 }
 .status-pill.is-off { color: rgba(190, 205, 226, 0.75); }
+html[data-theme="crimson"] .status-bolt { color: #ff9a6b; filter: drop-shadow(0 0 7px rgba(255, 90, 60, 0.85)); }
+html[data-theme="crimson"] .status-person { color: rgba(255, 200, 192, 0.95); }
+html[data-theme="crimson"] .status-pill.is-off .status-bolt,
+html[data-theme="crimson"] .status-pill.is-off .status-person { color: rgba(190, 140, 134, 0.7); }
 @keyframes statusPulse {
     0%, 100% { opacity: 1; transform: scale(1); }
     50% { opacity: 0.55; transform: scale(0.86); }
@@ -2044,13 +2068,13 @@ button.status-pill:active { transform: scale(0.97); }
     height: auto;
 }
 /* ---------------- ТЕМЫ ОФОРМЛЕНИЯ ---------------- */
-.theme-list { display: flex; flex-direction: column; gap: 10px; }
+.theme-list { display: flex; flex-direction: column; gap: 12px; }
 .theme-card {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 13px;
     width: 100%;
-    padding: 11px 12px;
+    padding: 14px 14px;
     border-radius: 16px;
     font-family: inherit;
     text-align: left;
@@ -2065,9 +2089,9 @@ button.status-pill:active { transform: scale(0.97); }
 html[data-theme="crimson"] .theme-card.active { border-color: rgba(255, 90, 76, 0.55); background: rgba(255, 90, 76, 0.12); }
 .theme-swatch {
     flex-shrink: 0;
-    width: 44px;
-    height: 44px;
-    border-radius: 13px;
+    width: 50px;
+    height: 50px;
+    border-radius: 15px;
     border: 1px solid rgba(255, 255, 255, 0.2);
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
 }
@@ -2125,9 +2149,9 @@ html[data-theme="crimson"] {
 
 html[data-theme="crimson"] body {
     background:
-        radial-gradient(120% 90% at 50% -10%, #a8101c 0%, transparent 58%),
-        radial-gradient(90% 70% at 100% 105%, #6d0713 0%, transparent 62%),
-        linear-gradient(172deg, #2c0309 0%, #140308 52%, #050103 100%);
+        radial-gradient(110% 80% at 50% -12%, #6b0611 0%, transparent 56%),
+        radial-gradient(80% 62% at 100% 106%, #43040c 0%, transparent 60%),
+        linear-gradient(172deg, #160104 0%, #0a0102 52%, #020001 100%);
 }
 
 /* снег и ёлка — только для новогодней темы */
@@ -2151,7 +2175,7 @@ html[data-theme="crimson"] .winter-bg::before {
         rgba(110, 2, 20, 0.68) 300deg,
         rgba(255, 46, 64, 0.6) 360deg);
     filter: blur(48px) saturate(150%);
-    opacity: 0.5;
+    opacity: 0.3;
     will-change: transform, opacity;
     animation: crimsonSpin 34s linear infinite, crimsonPulse 11s ease-in-out infinite;
 }
@@ -2179,12 +2203,46 @@ html[data-theme="crimson"] .live-glow-2 {
 html[data-theme="crimson"] .live-glow-3 {
     background: radial-gradient(circle, rgba(232, 18, 52, 0.5) 0%, rgba(150, 8, 30, 0.2) 40%, transparent 70%);
 }
-html[data-theme="crimson"] .hball-red { --c: rgba(255, 56, 56, 0.6); }
-html[data-theme="crimson"] .hball-blue { --c: rgba(255, 150, 96, 0.5); }
-html[data-theme="crimson"] .hball-green { --c: rgba(255, 40, 82, 0.55); }
-html[data-theme="crimson"] .hball-red-2 { --c: rgba(255, 88, 72, 0.55); }
-html[data-theme="crimson"] .hball-blue-2 { --c: rgba(255, 170, 120, 0.45); }
-html[data-theme="crimson"] .hball-green-2 { --c: rgba(255, 52, 96, 0.5); }
+/* в красной теме пульсирующих шариков нет — вместо них плавают пятна */
+html[data-theme="crimson"] .holiday-balls { display: none; }
+.crimson-blob { display: none; }
+html[data-theme="crimson"] .crimson-blob {
+    display: block;
+    position: absolute;
+    border-radius: 50%;
+    filter: blur(38px);
+    will-change: transform, opacity;
+    pointer-events: none;
+}
+html[data-theme="crimson"] .crimson-blob-1 {
+    width: 62vmax;
+    height: 62vmax;
+    top: -24vmax;
+    left: -20vmax;
+    background: radial-gradient(circle, rgba(255, 36, 52, 0.5) 0%, rgba(126, 4, 16, 0.22) 44%, transparent 72%);
+    animation: blobFloat1 48s ease-in-out infinite;
+}
+html[data-theme="crimson"] .crimson-blob-2 {
+    width: 68vmax;
+    height: 68vmax;
+    bottom: -28vmax;
+    right: -26vmax;
+    background: radial-gradient(circle, rgba(0, 0, 0, 0.82) 0%, rgba(22, 0, 3, 0.45) 46%, transparent 74%);
+    animation: blobFloat2 62s ease-in-out infinite;
+}
+@keyframes blobFloat1 {
+    0%, 100% { transform: translate3d(0, 0, 0) scale(1); opacity: 0.55; }
+    33%      { transform: translate3d(18vw, 14vh, 0) scale(1.12); opacity: 0.75; }
+    66%      { transform: translate3d(6vw, 28vh, 0) scale(0.94); opacity: 0.42; }
+}
+@keyframes blobFloat2 {
+    0%, 100% { transform: translate3d(0, 0, 0) scale(1); opacity: 0.7; }
+    40%      { transform: translate3d(-20vw, -16vh, 0) scale(1.1); opacity: 0.95; }
+    70%      { transform: translate3d(-8vw, -30vh, 0) scale(0.9); opacity: 0.5; }
+}
+@media (prefers-reduced-motion: reduce) {
+    html[data-theme="crimson"] .crimson-blob { animation: none; }
+}
 
 /* заставка */
 html[data-theme="crimson"] #splash-screen {
@@ -2213,7 +2271,7 @@ html[data-theme="crimson"] .splash-logo { filter: drop-shadow(0 0 18px rgba(255,
 
 /* стекло и акценты */
 html[data-theme="crimson"] .glass-panel {
-    background: linear-gradient(160deg, rgba(255, 96, 84, 0.11), rgba(90, 6, 12, 0.16));
+    background: linear-gradient(160deg, rgba(255, 96, 84, 0.07), rgba(28, 2, 5, 0.42));
 }
 html[data-theme="crimson"] .top-capsule-banner { background: rgba(255, 80, 70, 0.06); }
 html[data-theme="crimson"] .capsule-slide {
