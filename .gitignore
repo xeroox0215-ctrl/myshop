@@ -15,3 +15,5 @@ flare_data/
 
 tunnel_url.txt
 cloudflared
+ngrok
+ngrok.tgz
