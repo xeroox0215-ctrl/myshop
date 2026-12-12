@@ -1304,6 +1304,7 @@ html[data-theme="winter"] .support-banner {
     clip-path: polygon(58% 0%, 18% 56%, 44% 56%, 32% 100%, 82% 40%, 54% 40%);
     animation: boltFlash 1.6s steps(3) infinite;
 }
+.decor-picker { display: flex; flex-wrap: wrap; gap: 8px; }
 .decor-preview { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .decor-preview-item {
     display: flex;

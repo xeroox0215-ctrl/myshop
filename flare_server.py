@@ -4,6 +4,7 @@
 поэтому все игроки видят один и тот же матч, рамки и статусы.
 """
 
+import fcntl
 import json
 import os
 import random
@@ -31,6 +32,11 @@ os.makedirs(SCREEN_DIR, exist_ok=True)
 PROFILE_FILE = os.path.join(DATA_DIR, "profiles.json")
 MATCH_FILE = os.path.join(DATA_DIR, "matches.json")
 LOG_FILE = os.path.join(DATA_DIR, "admin_log.json")
+# Общее состояние для всех процессов gunicorn: Render поднимает несколько
+# воркеров, и память у них разная. Поэтому истина — файл под блокировкой.
+STATE_FILE = os.path.join(DATA_DIR, "state.json")
+LOCK_FILE = os.path.join(DATA_DIR, "state.lock")
+FILE_MUTEX = threading.RLock()
 
 flare_lock = threading.RLock()
 
@@ -80,6 +86,56 @@ def _write_json(path, data):
         os.replace(tmp, path)
     except Exception as exc:  # noqa: BLE001
         core.log.warning("flare: не сохранил %s: %s", path, exc)
+
+
+def load_state():
+    data = _read_json(STATE_FILE, {})
+    if not isinstance(data, dict):
+        return
+    with flare_lock:
+        profiles.clear()
+        profiles.update(data.get("profiles") or {})
+        matches.clear()
+        matches.update(data.get("matches") or {})
+        saved_queues = data.get("queues") or {}
+        for name in queues:
+            queues[name] = list(saved_queues.get(name) or [])
+        admin_log_items.clear()
+        admin_log_items.extend(data.get("log") or [])
+
+
+def save_state():
+    with flare_lock:
+        payload = {
+            "profiles": {k: dict(v) for k, v in profiles.items()},
+            "matches": dict(matches),
+            "queues": {k: list(v) for k, v in queues.items()},
+            "log": list(admin_log_items[-300:]),
+        }
+    _write_json(STATE_FILE, payload)
+
+
+def acquire_state():
+    FILE_MUTEX.acquire()
+    fh = open(LOCK_FILE, "a+")
+    try:
+        fcntl.flock(fh, fcntl.LOCK_EX)
+    except Exception:  # noqa: BLE001
+        pass
+    load_state()
+    return fh
+
+
+def release_state(fh):
+    try:
+        save_state()
+    finally:
+        try:
+            fcntl.flock(fh, fcntl.LOCK_UN)
+        except Exception:  # noqa: BLE001
+            pass
+        fh.close()
+        FILE_MUTEX.release()
 
 
 def save_profiles():
@@ -594,7 +650,9 @@ tick_status = {"ts": 0, "error": "", "count": 0}
 def start_worker():
     def loop():
         while True:
+            fh = None
             try:
+                fh = acquire_state()
                 match_tick()
                 tick_status["ts"] = time.time()
                 tick_status["count"] += 1
@@ -602,6 +660,9 @@ def start_worker():
             except Exception as exc:  # noqa: BLE001
                 tick_status["error"] = repr(exc)
                 core.log.exception("flare tick: %s", exc)
+            finally:
+                if fh is not None:
+                    release_state(fh)
             time.sleep(1.0)
 
     threading.Thread(target=loop, daemon=True).start()
@@ -953,11 +1014,31 @@ def api_players():
     return jsonify({"ok": True, "players": out})
 
 
+@flare_bp.before_request
+def _flare_before():
+    from flask import g
+    g.flare_lock_fh = acquire_state()
+
+
+@flare_bp.teardown_request
+def _flare_teardown(_exc=None):
+    from flask import g
+    fh = getattr(g, "flare_lock_fh", None)
+    if fh is not None:
+        g.flare_lock_fh = None
+        release_state(fh)
+
+
 def init(app):
     app.register_blueprint(flare_bp)
-    profiles.update(_read_json(PROFILE_FILE, {}) or {})
-    matches.update(_read_json(MATCH_FILE, {}) or {})
-    admin_log_items.extend(_read_json(LOG_FILE, []) or [])
+    # переносим старые файлы в общее состояние один раз
+    if not os.path.exists(STATE_FILE):
+        profiles.update(_read_json(PROFILE_FILE, {}) or {})
+        matches.update(_read_json(MATCH_FILE, {}) or {})
+        admin_log_items.extend(_read_json(LOG_FILE, []) or [])
+        save_state()
+    else:
+        load_state()
     start_worker()
     core.log.info("flare: профилей %s, матчей %s", len(profiles), len(matches))
 
