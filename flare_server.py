@@ -588,12 +588,19 @@ def finish_match(match, winner, source="решение админа", helper_nam
         )
 
 
+tick_status = {"ts": 0, "error": "", "count": 0}
+
+
 def start_worker():
     def loop():
         while True:
             try:
                 match_tick()
+                tick_status["ts"] = time.time()
+                tick_status["count"] += 1
+                tick_status["error"] = ""
             except Exception as exc:  # noqa: BLE001
+                tick_status["error"] = repr(exc)
                 core.log.exception("flare tick: %s", exc)
             time.sleep(1.0)
 
@@ -895,6 +902,17 @@ def api_match_helper():
             push_notif(p["id"], match["helper"])
     admin_log(f"Хелпер {helper} взял матч {match['id']} на проверку.")
     return jsonify({"ok": True, "match": public_match(match, uid)})
+
+
+@flare_bp.route("/api/match/debug", methods=["GET"])
+def api_match_debug():
+    with flare_lock:
+        return jsonify({
+            "tick": tick_status,
+            "queues": {k: len(v) for k, v in queues.items()},
+            "matches": len(matches),
+            "phases": [m.get("phase") for m in matches.values()][-10:],
+        })
 
 
 @flare_bp.route("/api/premium/grant", methods=["POST"])
