@@ -23,6 +23,7 @@ logging.basicConfig(
     level=logging.INFO,
 )
 log = logging.getLogger("xero")
+log.info("SillyDev deploy test: %s", time.strftime("%Y-%m-%d %H:%M:%S"))
 
 TOKEN = os.environ.get("BOT_TOKEN", "9272871777:AAGp-nfdwn-92-WW7Yza0NPK-5ChUiWBUzk")
 WEBAPP_URL = os.environ.get("WEBAPP_URL", "https://xeroox0215-ctrl.github.io/myshop/")
