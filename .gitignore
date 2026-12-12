@@ -12,3 +12,6 @@ orders_store.json
 notify_queue.json
 backups/
 flare_data/
+
+tunnel_url.txt
+cloudflared
