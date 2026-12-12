@@ -15,6 +15,9 @@ import urllib.parse
 import urllib.request
 import urllib.error
 
+from dotenv import load_dotenv
+load_dotenv()
+
 from flask import Flask, request, jsonify
 from flask_socketio import SocketIO, emit, join_room
 
@@ -2252,8 +2255,12 @@ def _poll_bot():
             else:
                 time.sleep(3)
         except Exception as exc:  # noqa: BLE001
-            log.warning("Polling ошибка: %s", exc)
-            time.sleep(5)
+            if "409" in str(exc):
+                log.warning("Polling 409 — жду 60 сек")
+                time.sleep(60)
+            else:
+                log.warning("Polling ошибка: %s", exc)
+                time.sleep(5)
 
 
 # Запускаем polling в фоне — бот работает без webhook/HTTPS.
