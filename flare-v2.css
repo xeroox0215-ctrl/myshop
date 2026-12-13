@@ -1279,6 +1279,18 @@ body {
 .stat-map-name { font-weight: 800; font-size: 13px; color: #fff; }
 .stat-map-val { font-size: 12px; color: var(--fl-muted); font-weight: 600; }
 
+/* player card banner + actions */
+.player-card-banner {
+    height: 100px; border-radius: 16px 16px 0 0; background-size: cover; background-position: center;
+    position: relative; margin: -24px -20px 0; overflow: hidden;
+}
+.player-card-banner::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 30%, rgba(0,0,0,0.7) 100%); }
+.player-card-avatar-big { position: absolute; bottom: -30px; left: 20px; z-index: 2; }
+.player-card-avatar-big .p-avatar { width: 72px; height: 72px; }
+.player-action-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.player-action-row .big-action { flex: 1; min-width: 120px; font-size: 12px; padding: 10px 8px; }
+.player-action-row .big-action.is-blocked { background: rgba(255,0,0,0.15); border-color: rgba(255,0,0,0.4); }
+
 /* cheat check modal */
 .cheat-check-timer { font-size: 48px; font-weight: 900; text-align: center; color: #ffb066; margin: 16px 0; font-variant-numeric: tabular-nums; }
 .cheat-check-modal .send-btn { width: 100%; margin-top: 8px; }

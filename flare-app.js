@@ -98,6 +98,7 @@ let profile = {
     elo: 1000, level: 1, calib: 0, games: 0, wins: 0, losses: 0, avatar: 0,
     avatar_url: '', frame: 'aurora', decor: '', premium: false, unread: 0,
     owned_decors: [],
+    blocked: [],
     helper: false, nick_changed: 0, premium_until: 0, notifs: [],
     frames: DEFAULT_FRAMES, decorations: DEFAULT_DECOR
 };
@@ -105,6 +106,7 @@ try {
     const cached = JSON.parse(localStorage.getItem('flareProfile') || 'null');
     if (cached && String(cached.id) === String(currentUser.id)) profile = { ...profile, ...cached };
 } catch (e) { /* нет кэша */ }
+try { profile.blocked = JSON.parse(localStorage.getItem('flareBlocked') || '[]') || []; } catch (e) { profile.blocked = []; }
 
 let currentLeague = localStorage.getItem('flareLeague') || 'normal';
 let matchState = { phase: 'idle', queue: 0, wait: 0, match: null };
@@ -2267,6 +2269,32 @@ async function submitReport() {
     }
 }
 
+function openDm(userId, username) {
+    haptic('light');
+    if (username) {
+        const url = `https://t.me/${username}`;
+        safeTg(() => { if (tg.openTelegramLink) tg.openTelegramLink(url); else window.open(url, '_blank'); });
+    } else {
+        showToast('У игрока нет username в Telegram');
+    }
+}
+
+function toggleBlock(userId) {
+    haptic('medium');
+    if (!Array.isArray(profile.blocked)) profile.blocked = [];
+    const idx = profile.blocked.indexOf(String(userId));
+    if (idx >= 0) {
+        profile.blocked.splice(idx, 1);
+        showToast('Игрок разблокирован');
+    } else {
+        profile.blocked.push(String(userId));
+        showToast('Игрок заблокирован');
+    }
+    try { localStorage.setItem('flareBlocked', JSON.stringify(profile.blocked)); } catch (e) {}
+    // refresh card
+    if (playerCardData && String(playerCardData.id) === String(userId)) openPlayerCard(userId, playerCardData);
+}
+
 /* --- карточка игрока и модерация --------------------------- */
 let playerCardData = null;
 
@@ -2296,10 +2324,13 @@ async function openPlayerCard(id, data) {
             <span class="stat-map-name">${escapeHtml(m.map)}</span>
             <span class="stat-map-val">${m.wins}W / ${m.losses}L · ${m.games} игр</span>
         </div>`).join('') || '<p class="empty-hint" style="font-size:12px;">Матчей пока нет.</p>';
+    const isBlocked = Array.isArray(profile.blocked) && profile.blocked.includes(String(p.id));
     body.innerHTML = `
-        <div class="player-card-head">
-            ${playerAvatarHtml(p)}
-            <div class="player-card-info">
+        <div class="player-card-banner" style="background-image:url('${FLARE_MAP_IMG.Dust2}');">
+            <div class="player-card-avatar-big">${playerAvatarHtml(p)}</div>
+        </div>
+        <div class="player-card-head" style="margin-top:-30px;position:relative;z-index:2;">
+            <div class="player-card-info" style="margin-left:90px;">
                 <div class="player-card-name">${escapeHtml(p.name || 'Игрок')}</div>
                 <div class="player-card-meta">ID: ${escapeHtml(String(p.id))}${p.game_id ? ' · ' + escapeHtml(p.game_id) : ''}</div>
                 <div class="player-card-meta player-card-level">${levelImg(p.level || 1, '')} <span>${p.elo} эло</span></div>
@@ -2319,7 +2350,11 @@ async function openPlayerCard(id, data) {
         </div>
         ${p.ban ? `<p class="mod-note"><b>Бан:</b> ${escapeHtml(p.ban.reason || '')}</p>` : ''}
         ${p.mute ? `<p class="mod-note"><b>Мут:</b> ${escapeHtml(p.mute.reason || '')}</p>` : ''}
-        <button class="big-action mod-ban">⚠ ПОЖАЛОВАТЬСЯ НА ИГРОКА</button>
+        <div class="player-action-row">
+            <button class="big-action" onclick="openDm('${p.id}','${escapeHtml(p.username || '')}')">💬 НАПИСАТЬ В ЛС</button>
+            <button class="big-action ${isBlocked ? 'is-blocked' : ''}" onclick="toggleBlock('${p.id}')">${isBlocked ? '🔓 РАЗБЛОКИРОВАТЬ' : '🚫 ЗАБЛОКИРОВАТЬ'}</button>
+            <button class="big-action mod-ban">⚠ ПОЖАЛОВАТЬСЯ</button>
+        </div>
         ${canMod ? `<div class="mod-actions">
             <button class="big-action mod-check" onclick="openModAction('check','${p.id}')">ВЫЗВАТЬ НА ПРОВЕРКУ ЧИТОВ</button>
             <button class="big-action mod-ban" onclick="openModAction('ban','${p.id}')">ЗАБАНИТЬ</button>

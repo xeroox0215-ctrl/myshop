@@ -589,7 +589,24 @@ function exitDaily() {
 }
 
 function openSupportModal() { openModal('support-modal'); }
-function openMyTickets() { closeModal('support-modal'); openModal('notify-modal'); }
+function openMyTickets() {
+    closeModal('support-modal');
+    openModal('notify-modal');
+    renderUserTickets();
+}
+
+function renderUserTickets() {
+    const box = document.getElementById('user-tickets-list');
+    if (!box) return;
+    const stored = getStoredTickets();
+    const list = Object.values(stored);
+    if (!list.length) { box.innerHTML = '<p class="empty-hint">Заявок пока нет.</p>'; return; }
+    box.innerHTML = list.map(t => `
+        <button class="notify-item" onclick="openTicket('${t.id || t.ticket_id}')">
+            <p class="notify-item-last">Заявка #${escapeHtml(String(t.id || t.ticket_id))}</p>
+            <p class="notify-item-meta">Статус: ${escapeHtml(t.status || 'Открыт')} · нажми, чтобы открыть чат</p>
+        </button>`).join('');
+}
 function openAboutModal() { openModal('about-modal'); }
 function openRulesModal() { openModal('rules-modal'); }
 
