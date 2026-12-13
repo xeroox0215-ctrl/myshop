@@ -33,10 +33,14 @@ except ImportError:
 from flask import Flask, request, jsonify, send_file, abort
 from flask_socketio import SocketIO, emit, join_room
 
-from sillydev import monitoring
-from sillydev.monitoring.wsgi import MonitoringMiddleware
-
-monitoring.init(service="flare-faceit")
+try:
+    from sillydev import monitoring
+    from sillydev.monitoring.wsgi import MonitoringMiddleware
+    monitoring.init(service="flare-faceit")
+    _SILLYDEV = True
+except Exception:  # noqa: BLE001
+    _SILLYDEV = False
+    MonitoringMiddleware = None
 
 logging.basicConfig(
     format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
@@ -55,7 +59,8 @@ API = f"https://api.telegram.org/bot{TOKEN}"
 app = Flask(__name__)
 app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY', 'xero_secret_key')
 socketio = SocketIO(app, cors_allowed_origins="*", async_mode="threading")
-app.wsgi_app = MonitoringMiddleware(app.wsgi_app)
+if _SILLYDEV and MonitoringMiddleware is not None:
+    app.wsgi_app = MonitoringMiddleware(app.wsgi_app)
 
 # ---------------------------------------------------------------- состояние
 active_tickets = {}      # ticket_id -> {user_name, user_id, messages, unread_admin, created}
