@@ -169,17 +169,11 @@ function avatarGlyph(id) {
 }
 
 function decorLayerHtml(id) {
-    if (!id || !DECOR_GLYPH[id]) return '';
-    const art = DECOR_SVG[id] || '';
-    const weapon = id === 'ak' || id === 'glock';
-    return `<span class="decor-layer decor-anim-${id}" aria-hidden="true">
-        ${id === 'monkey' ? '<i class="dec-vine"></i>' : ''}
-        <b class="dec-glyph dec-main${weapon ? ' dec-weapon' : ''}">${art}
-            ${weapon ? '<i class="dec-flash"></i><i class="dec-spark"></i><i class="dec-spark"></i><i class="dec-spark"></i><i class="dec-spark"></i>' : ''}
-        </b>
-        ${id === 'tiger' ? '<i class="dec-roar"></i>' : ''}
-        <i class="dec-p"></i><i class="dec-p"></i><i class="dec-p"></i><i class="dec-p"></i><i class="dec-p"></i><i class="dec-p"></i>
-        ${DECOR_LABEL[id] ? `<span class="dec-label">${DECOR_LABEL[id]}</span>` : ''}
+    if (!id) return '';
+    const info = (DEFAULT_DECOR || []).find(d => d.id === id);
+    if (!info || !info.img) return '';
+    return `<span class="decor-layer" aria-hidden="true" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;">
+        <img src="${info.img}" alt="" style="width:70%;height:70%;object-fit:contain;">
     </span>`;
 }
 
@@ -335,6 +329,7 @@ function renderAvatarPicker() {
 async function uploadProfileBg(input) {
     const file = input && input.files && input.files[0];
     if (!file) return;
+    if (!window.isTop100) { showToast('Фон доступен только игрокам Топ-100'); return; }
     if (file.size > 20 * 1024 * 1024) { showToast('Файл больше 20 МБ'); return; }
     const reader = new FileReader();
     reader.onload = () => {
@@ -1322,6 +1317,7 @@ async function openRating() {
     try {
         const res = await api(`/api/rating?user_id=${currentUser.id}&limit=100`, { timeout: 12000 });
         const players = (res && res.players) || [];
+        window.isTop100 = players.some(p => String(p.id) === String(currentUser.id));
         if (!box) return;
         box.innerHTML = players.length ? players.map((p, i) => `
             <div class="hresult-row" onclick="openPlayerCard('${p.id}')">
