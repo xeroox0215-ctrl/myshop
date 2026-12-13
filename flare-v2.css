@@ -378,6 +378,8 @@ body.flare-flash::after { display: none !important; content: none !important; }
     justify-content: space-between;
     align-items: baseline;
     gap: 8px;
+    flex-wrap: wrap;
+    min-width: 0;
 }
 .report-row-top b { color: #fff; font-weight: 900; font-size: 13px; }
 .report-row-top i { color: var(--fl-muted); font-style: normal; font-size: 10.5px; font-family: 'JetBrains Mono', monospace; }
@@ -386,6 +388,37 @@ body.flare-flash::after { display: none !important; content: none !important; }
 .report-row.open { border-left: 3px solid #ff7a18; }
 .report-row.closed { border-left: 3px solid #35d07f; }
 .report-row.archived { border-left: 3px solid #8e8e99; }
+
+/* side vote buttons */
+.side-vote-row { display: flex; gap: 10px; width: 100%; }
+.side-vote-btn {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 14px 12px;
+    border-radius: 14px;
+    border: 1px solid var(--fl-line);
+    background: rgba(255,255,255,0.04);
+    color: #fff;
+    font-weight: 800;
+    font-size: 15px;
+    cursor: pointer;
+    min-height: 64px;
+}
+.side-vote-btn.side-ct { border-color: rgba(80,160,255,0.5); background: linear-gradient(135deg, rgba(80,160,255,0.18), rgba(40,100,220,0.08)); }
+.side-vote-btn.side-t { border-color: rgba(255,180,60,0.5); background: linear-gradient(135deg, rgba(255,180,60,0.18), rgba(220,120,20,0.08)); }
+.side-photo {
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+    background-size: cover;
+    background-position: center;
+    flex: 0 0 auto;
+}
+.side-photo-ct { background: linear-gradient(135deg, #2a5faa, #1a3a7a); }
+.side-photo-t { background: linear-gradient(135deg, #aa6a1a, #7a4a0a); }
 
 .report-panel {
     display: flex;
@@ -401,6 +434,25 @@ body.flare-flash::after { display: none !important; content: none !important; }
     cursor: pointer;
     width: 100%;
     margin-bottom: 8px;
+    overflow-wrap: break-word;
+    word-break: break-word;
+    min-width: 0;
+    box-sizing: border-box;
+}
+.report-row,
+.report-panel {
+    overflow-wrap: break-word;
+    word-break: break-word;
+}
+.report-row span,
+.report-row b,
+.report-row i,
+.report-panel span,
+.report-panel b,
+.report-panel i {
+    overflow-wrap: break-word;
+    word-break: break-word;
+    min-width: 0;
 }
 .report-panel b { color: #fff; font-size: 13px; font-weight: 900; }
 .report-panel i { color: var(--fl-muted); font-style: normal; font-size: 11px; }
@@ -459,9 +511,11 @@ body.flare-flash::after { display: none !important; content: none !important; }
 .match-player .p-elo,
 .match-player .p-main,
 .match-player .p-main span {
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    overflow-wrap: break-word;
+    word-break: break-word;
 }
 .match-player .p-elo {
     font-size: 14px !important;

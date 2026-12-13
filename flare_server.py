@@ -1893,6 +1893,8 @@ def api_mod_action():
     if not prof:
         return jsonify({"ok": False, "error": "no_profile"}), 404
     action = str(data.get("action") or "")
+    if action == "check" and find_match_of(target):
+        return jsonify({"ok": False, "error": "player_in_match"}), 409
     reason = str(data.get("reason") or "Нарушение правил")[:200]
     hours = int(data.get("hours") or 0)
     by = profiles.get(uid, {})

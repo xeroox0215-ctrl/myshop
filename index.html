@@ -692,10 +692,12 @@
             <a class="send-btn btn-play" id="cheat-check-discord" href="https://discord.gg/" target="_blank" rel="noopener" style="text-decoration:none;display:inline-flex;justify-content:center;">
                 ЗАЙТИ В DISCORD
             </a>
-            <div class="cheat-check-timer" id="cheat-check-timer">05:00</div>
+            <div class="cheat-check-timer" id="cheat-check-timer">03:00</div>
             <p class="mod-note" id="cheat-check-status">Ожидание подключения игрока…</p>
-            <button class="send-btn btn-approve" onclick="cheatCheckPass()">ИГРОК ЧИСТ · СНЯТЬ ВЫЗОВ</button>
-            <button class="send-btn btn-reject" onclick="cheatCheckBan()">ЧИТЕР · ЗАБАНИТЬ</button>
+            <button class="send-btn btn-reject" onclick="cheatCheckRefuse()">БАН ЗА ОТКАЗ</button>
+            <button class="send-btn btn-reject" onclick="cheatCheckBan()">БАН ЗА ЧИТЫ</button>
+            <button class="send-btn btn-approve" onclick="cheatCheckPass()">ОТПУСТИТЬ</button>
+            <button class="send-btn" onclick="cheatCheckAddMinute()">+1 МИНУТА</button>
             <button class="close-btn close-btn-muted" onclick="closeModal('cheat-check-modal'); stopCheatTimer()">Закрыть</button>
         </div>
     </div>

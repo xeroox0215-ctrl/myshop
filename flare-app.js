@@ -966,6 +966,7 @@ async function fetchMatchState() {
         if (matchState.phase === 'confirm' && before === 'queue') {
             haptic('heavy');
             flashNow();
+            playMatchFoundSound();
         }
         renderMatchState();
     } catch (e) { /* ждём следующий тик */ }
@@ -1066,7 +1067,7 @@ function renderMatchState() {
                 <div class="pick-maps">${FLARE_MAPS.map(x => mapCardHtml(x, `onclick="pickMatch('map','${x}')"`)).join('')}</div></div>` : ''}
             ${m.map && !m.side ? `<div class="pick-block"><span class="section-label">${isEn ? 'Vote for side' : 'Голосуй за сторону'}</span>
                 <div class="side-vote-row">
-                    ${FLARE_SIDES.map(x => `<button class="side-vote-btn glass" onclick="pickMatch('side','${x}')">${x === 'CT' ? 'Сторона CT' : 'Сторона T'}</button>`).join('')}
+                    ${FLARE_SIDES.map(x => `<button class="side-vote-btn glass side-${x.toLowerCase()}" onclick="pickMatch('side','${x}')"><span class="side-photo side-photo-${x.toLowerCase()}"></span><span>${x === 'CT' ? 'Сторона CT' : 'Сторона T'}</span></button>`).join('')}
                 </div>
                 <p class="match-note" id="side-timer">${isEn ? 'Voting ends in 30s' : 'Голосование 30 сек'}</p>
             </div>` : ''}
@@ -2115,6 +2116,31 @@ function showPopup(text, mapName) {
     setTimeout(() => { box.classList.add('hide'); setTimeout(() => box.remove(), 420); }, 5000);
 }
 
+function playMatchFoundSound() {
+    try {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) return;
+        helperSound = helperSound || new Ctx();
+        const ctx = helperSound;
+        if (ctx.state === 'suspended') ctx.resume();
+        const now = ctx.currentTime;
+        [392.0, 523.25, 659.25, 783.99, 1046.5].forEach((freq, i) => {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.value = freq;
+            const at = now + i * 0.12;
+            gain.gain.setValueAtTime(0.0001, at);
+            gain.gain.exponentialRampToValueAtTime(0.25, at + 0.03);
+            gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.45);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(at);
+            osc.stop(at + 0.5);
+        });
+    } catch (e) { /* звук не критичен */ }
+}
+
 function helperAnnounce(name) {
     playHelperSound();
     haptic('heavy');
@@ -2445,7 +2471,7 @@ function openCheatCheck(targetId) {
     cheatTarget = String(targetId);
     const targetEl = document.getElementById('cheat-check-target');
     if (targetEl) targetEl.textContent = `Игрок: ${p.name || 'Игрок'} · ID ${targetId}`;
-    startCheatTimer(300);
+    startCheatTimer(180);
     openStackModal('cheat-check-modal');
 }
 
@@ -2462,25 +2488,48 @@ async function cheatCheckPass() {
     showToast('Игрок проверен, вызов снят');
 }
 
+async function cheatCheckRefuse() {
+    stopCheatTimer();
+    closeModal('cheat-check-modal');
+    openModAction('ban', cheatTarget);
+    // pre-fill reason
+    setTimeout(() => {
+        const r = document.getElementById('mod-reason');
+        if (r) r.value = 'Отказ от проверки читов';
+    }, 100);
+}
+
+function cheatCheckAddMinute() {
+    const el = document.getElementById('cheat-check-timer');
+    if (!el) return;
+    const parts = el.textContent.split(':');
+    const cur = (parseInt(parts[0] || '0', 10) * 60) + parseInt(parts[1] || '0', 10);
+    startCheatTimer(cur + 60);
+}
+
 async function cheatCheckBan() {
     stopCheatTimer();
     closeModal('cheat-check-modal');
     openModAction('ban', cheatTarget);
 }
 
-function openModAction(action, targetId) {
+async function openModAction(action, targetId) {
     if (!isHelper()) return;
     if (action === 'check') {
         // сразу вызываем проверку читов и открываем меню с Discord + таймером
         modAction = action;
         modTarget = String(targetId);
         try {
-            api('/api/mod/action', {
+            const r = await api('/api/mod/action', {
                 method: 'POST',
                 body: { user_id: currentUser.id, target_id: modTarget, action: 'check', reason: 'Проверка читов', hours: 0 },
                 timeout: 12000
             });
-        } catch (e) { /* сервер просыпается */ }
+            if (!r || !r.ok) { showToast('Игрок сейчас в матче, вызвать нельзя'); return; }
+        } catch (e) {
+            if (e.status === 409) { showToast('Игрок сейчас в матче, вызвать нельзя'); return; }
+            /* сервер просыпается */
+        }
         openCheatCheck(targetId);
         return;
     }
