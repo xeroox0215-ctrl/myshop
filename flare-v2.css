@@ -328,7 +328,7 @@ body.flare-flash::after { display: none !important; content: none !important; }
 }
 .report-tab {
     flex: 1;
-    min-width: 90px;
+    min-width: 0;
     padding: 9px 8px;
     border-radius: 10px;
     background: rgba(255, 255, 255, 0.04);
@@ -338,6 +338,9 @@ body.flare-flash::after { display: none !important; content: none !important; }
     font-size: 11.5px;
     font-weight: 800;
     cursor: pointer;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
     transition: background .15s, border-color .15s, color .15s;
 }
 .report-tab.active {
@@ -898,3 +901,59 @@ select, input, textarea { background: rgba(255,255,255,0.04); color: var(--fl-te
 .report-row b, .report-panel b { font-size: 16px !important; font-weight: 900 !important; color: #fff; }
 .report-row i, .report-panel i { font-size: 13px !important; }
 .report-view-reason { font-size: 20px !important; font-weight: 900 !important; color: #ffb066 !important; }
+
+/* ---- полный экран для всех меню (чёрно-оранжевый фон) ---- */
+.modal-overlay {
+    background: radial-gradient(120% 80% at 50% 0%, rgba(255,122,24,0.12), transparent 60%), #050507 !important;
+}
+.modal-overlay .modal-content,
+.modal-content.glass-panel {
+    width: 100% !important;
+    max-width: 100% !important;
+    height: 100vh !important;
+    max-height: 100vh !important;
+    border-radius: 0 !important;
+    background: linear-gradient(180deg, #0a0a0a 0%, #050507 100%) !important;
+    padding: 20px 16px !important;
+}
+.rating-fullscreen { }
+
+/* ---- рейтинг: заголовок и топ ---- */
+.rating-title {
+    font-size: 34px !important;
+    font-weight: 900 !important;
+    letter-spacing: 0.5px;
+    background: linear-gradient(135deg, #ff7a18, #ffb066);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent !important;
+}
+.rating-subtitle {
+    text-align: center;
+    color: var(--fl-muted);
+    font-size: 13px;
+    margin: -6px 0 12px;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+}
+.rating-podium { display: flex; align-items: flex-end; justify-content: center; gap: 10px; margin: 16px 0; }
+.podium-slot { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 14px 10px; border-radius: 18px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.1); backdrop-filter: blur(12px); cursor: pointer; }
+.podium-slot.podium-1 { transform: translateY(-12px); background: linear-gradient(180deg, rgba(255,122,24,0.18), rgba(255,255,255,0.04)); border-color: rgba(255,122,24,0.4); box-shadow: 0 0 30px rgba(255,122,24,0.25); }
+.podium-crown { font-size: 18px; min-height: 20px; }
+.podium-name { font-size: 13px; font-weight: 800; color: #fff; text-align: center; max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.podium-elo { font-size: 15px; font-weight: 900; color: #ffb066; }
+.podium-rank { font-size: 22px; font-weight: 900; color: rgba(255,255,255,0.6); }
+.podium-slot.podium-1 .podium-rank { font-size: 30px; color: #ff7a18; }
+.podium-slot .p-avatar { width: 56px; height: 56px; }
+.podium-slot.podium-1 .p-avatar { width: 72px; height: 72px; }
+
+/* ---- уведомления: крупные, кликабельные, цвет результата ---- */
+.notify-item { padding: 14px 12px; border-radius: 14px; margin-bottom: 8px; background: rgba(255,255,255,0.04); border: 1px solid var(--fl-line); cursor: pointer; }
+.notify-item.notify-match { border-color: rgba(255,122,24,0.4); }
+.notify-item.notify-win { border-color: rgba(60,200,120,0.5); background: rgba(60,200,120,0.08); }
+.notify-item.notify-lose { border-color: rgba(220,80,80,0.5); background: rgba(220,80,80,0.08); }
+.notify-item .notify-item-last { font-size: 14px; font-weight: 700; color: #fff; line-height: 1.4; }
+.notify-item.notify-win .notify-item-last { color: #7ee8a8; }
+.notify-item.notify-lose .notify-item-last { color: #ff9a9a; }
+.notify-item .notify-item-meta { font-size: 11px; color: var(--fl-muted); margin-top: 4px; }
+.notify-item-map { display: block; width: 100%; height: 90px; border-radius: 10px; margin-top: 8px; background-size: cover; background-position: center; }

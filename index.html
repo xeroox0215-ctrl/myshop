@@ -12,7 +12,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="style.css?v=35">
     <link rel="stylesheet" href="flare.css?v=45">
-    <link rel="stylesheet" href="flare-v2.css?v=64">
+    <link rel="stylesheet" href="flare-v2.css?v=65">
 </head>
 <body>
 
@@ -386,8 +386,9 @@
 
     <!-- РЕЙТИНГ -->
     <div class="modal-overlay" id="rating-modal">
-        <div class="modal-content glass-panel animated-border" style="max-width:460px;">
-            <h2 class="modal-title">Рейтинг · Топ-100</h2>
+        <div class="modal-content glass-panel animated-border rating-fullscreen">
+            <h2 class="modal-title rating-title">Зал славы</h2>
+            <div class="rating-subtitle">Топ-100 игроков FACEIT</div>
             <div class="rating-banner" id="rating-banner">
                 <span class="rating-banner-glow"></span>
                 <span class="rating-banner-text">
@@ -398,18 +399,6 @@
                     <input type="file" id="rating-banner-file" accept="image/*" onchange="uploadRatingBanner(this)">
                     Свой фон
                 </label>
-            </div>
-            <div class="rating-switches" data-i18n-skip>
-                <div class="rating-switch-row">
-                    <button class="rating-switch active" data-rfilter="all" onclick="setRatingFilter('all', this)">Все</button>
-                    <button class="rating-switch" data-rfilter="7" onclick="setRatingFilter('7', this)">7+</button>
-                    <button class="rating-switch" data-rfilter="8" onclick="setRatingFilter('8', this)">8+</button>
-                    <button class="rating-switch" data-rfilter="9" onclick="setRatingFilter('9', this)">9+</button>
-                    <button class="rating-switch" data-rfilter="10" onclick="setRatingFilter('10', this)">10</button>
-                </div>
-                <div class="rating-switch-row rating-region-row">
-                    <button class="rating-switch active" data-region="all" onclick="setRatingRegion('all', this)">🌍 Все регионы</button>
-                </div>
             </div>
             <p class="avatar-hint">Показаны игроки от 7 уровня FACEIT и выше.</p>
             <div id="rating-list" class="stack" style="max-height:60vh; overflow-y:auto;"></div>
@@ -859,6 +848,10 @@
     <div class="modal-overlay" id="history-modal">
         <div class="modal-content glass-panel history-modal-content">
             <h2 class="modal-title">История матчей</h2>
+            <div class="report-tabs" style="margin-bottom:8px;">
+                <button class="report-tab active" data-hview="all" onclick="setHistoryView('all',this)">Все матчи</button>
+                <button class="report-tab" data-hview="archived" onclick="setHistoryView('archived',this)">Архив (проверенные)</button>
+            </div>
             <div id="history-list" class="history-list"></div>
             <button class="close-btn close-btn-muted" onclick="closeModal('history-modal')">Закрыть</button>
         </div>
