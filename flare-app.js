@@ -542,11 +542,16 @@ function renderUserNotifs(list) {
     if (!box) return;
     const items = (list || []).slice().reverse();
     box.innerHTML = items.length
-        ? items.map(n => `<div class="notify-item${n.match_id ? ' notify-match' : ''}" ${n.match_id ? `onclick="openMatchInfo('${n.match_id}')"` : ''}>
+        ? items.map(n => {
+            const t = String(n.text || '');
+            const win = /победа/i.test(t) && !/поражение/i.test(t);
+            const lose = /поражение/i.test(t);
+            return `<div class="notify-item${n.match_id ? ' notify-match' : ''}${win ? ' notify-win' : (lose ? ' notify-lose' : '')}" ${n.match_id ? `onclick="openMatchInfo('${n.match_id}')"` : ''}>
             <p class="notify-item-last">${escapeHtml(matchNotifyBrief(n))}</p>
             <p class="notify-item-meta">${new Date((n.ts || 0) * 1000).toLocaleString()}${n.match_id ? ' · открыть матч ›' : ''}</p>
             ${n.map && FLARE_MAP_IMG[n.map] ? `<span class="notify-item-map" style="background-image:url('${FLARE_MAP_IMG[n.map]}')"></span>` : ''}
-        </div>`).join('')
+        </div>`;
+        }).join('')
         : '<p class="empty-hint">Уведомлений пока нет.</p>';
 }
 
@@ -1287,6 +1292,13 @@ function copyRoomCode() {
         navigator.clipboard.writeText(code).then(done).catch(() => fallbackCopy(code, done));
     } else fallbackCopy(code, done);
 }
+function copyId(id) {
+    if (!id) return;
+    const done = () => showToast('ID скопирован');
+    if (navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(String(id)).then(done).catch(() => fallbackCopy(String(id), done));
+    } else fallbackCopy(String(id), done);
+}
 
 function pickShot(input) {
     pickedShot = input.files && input.files[0] ? input.files[0] : null;
@@ -1390,7 +1402,7 @@ function renderRatingList() {
     // podium: left=2nd, center=1st (tallest, crown), right=3rd
     const slots = [
         { p: top3[1], cls: 'podium-2', crown: '🥈', rank: 2 },
-        { p: top3[0], cls: 'podium-1', crown: '👑', rank: 1 },
+        { p: top3[0], cls: 'podium-1', crown: '', rank: 1 },
         { p: top3[2], cls: 'podium-3', crown: '🥉', rank: 3 },
     ];
     let html = '<div class="rating-podium">';
@@ -1435,11 +1447,20 @@ async function openRating() {
     }
 }
 
+let historyView = 'all';
+function setHistoryView(val, btn) {
+    historyView = val;
+    document.querySelectorAll('.report-tab[data-hview]').forEach(b => b.classList.toggle('active', b.dataset.hview === val));
+    renderHistoryList();
+}
 function renderHistoryList() {
     const box = document.getElementById('history-list');
     if (!box) return;
     const me = String(currentUser.id);
-    box.innerHTML = historyCache.length ? historyCache.map((h, i) => {
+    let list = historyCache.slice();
+    if (historyView === 'archived') list = list.filter(h => h.helper);
+    box.innerHTML = list.length ? list.map((h) => {
+        const i = historyCache.indexOf(h);
         const mine = (h.players || []).find(p => String(p.id) === me);
         const win = h.winner === 'win';
         const score = h.rounds_a ? `${h.rounds_a}:${h.rounds_b}` : '—';
@@ -1577,10 +1598,10 @@ async function loadHelperBans(silent) {
         if (!res || !res.ok) return;
         const bans = res.bans || [];
         if (box) box.innerHTML = bans.length ? bans.map(b => `
-            <div class="hresult-row">
+            <button class="hresult-row" style="width:100%;text-align:left;cursor:pointer;" onclick="openPlayerCard('${b.id}'); copyId('${b.id}')">
                 ${playerAvatarHtml(b)}
-                <span style="flex:1;min-width:0;"><b>${escapeHtml(b.name || 'Игрок')}</b><br><i>${escapeHtml(b.reason || '—')} · ${b.by ? 'забанил: ' + escapeHtml(b.by) : ''}${b.until ? ' · до ' + new Date(b.until * 1000).toLocaleString() : ' · навсегда'}</i></span>
-            </div>`).join('') : '<p class="empty-hint">Банов нет.</p>';
+                <span style="flex:1;min-width:0;"><b>${escapeHtml(b.name || 'Игрок')}</b><br><i>${escapeHtml(b.reason || '—')} · ${b.by ? 'забанил: ' + escapeHtml(b.by) : ''}${b.until ? ' · до ' + new Date(b.until * 1000).toLocaleString() : ' · навсегда'}</i><br><small style="opacity:.7;">Нажми — открыть профиль · ID скопировать</small></span>
+            </button>`).join('') : '<p class="empty-hint">Банов нет.</p>';
     } catch (e) { if (!silent && box) box.innerHTML = '<p class="empty-hint">Сервер просыпается.</p>'; }
 }
 
