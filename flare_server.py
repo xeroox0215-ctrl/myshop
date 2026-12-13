@@ -287,6 +287,7 @@ def get_profile(user_id, name=None):
                 "avatar_url": "",
                 "frame": DEFAULT_FRAME,
                 "decor": "",
+                "owned_decors": [],
                 "premium_until": 0,
                 "notifs": [],
                 "seen_ts": 0,
@@ -296,6 +297,7 @@ def get_profile(user_id, name=None):
         elif name:
             prof["name"] = str(name)[:40]
         prof.setdefault("frame", DEFAULT_FRAME)
+        prof.setdefault("owned_decors", [])
         return prof
 
 
@@ -407,6 +409,7 @@ def profile_public(prof):
         "decorations": DECOR,
         "ban": active_punishment(prof, "ban"),
         "mute": active_punishment(prof, "mute"),
+        "owned_decors": list(prof.get("owned_decors") or []),
     }
 
 
@@ -2054,6 +2057,49 @@ def api_admin_elo():
     save_profiles()
     push_notif(target, f"Админ начислил {amount:+d} эло. Теперь у тебя {snapshot['elo']} эло (ур. {snapshot['level']}).", kind="mod")
     admin_log(f"Эло: {uid} -> {target} {amount:+d}. Итог {snapshot['elo']} (ур. {snapshot['level']}).", tg=False)
+    return jsonify({"ok": True, "profile": profile_public(prof)})
+
+
+@flare_bp.route("/api/admin/decor", methods=["POST"])
+def api_admin_decor():
+    """Выдать украшение игроку бесплатно (по ID и названию)."""
+    data = request.get_json(force=True, silent=True) or {}
+    uid = str(data.get("user_id") or "")
+    if uid != str(getattr(core, "ADMIN_ID", "")):
+        return jsonify({"ok": False, "error": "forbidden"}), 403
+    target = str(data.get("target_id") or "").strip()
+    prof = get_profile(target)
+    if not prof:
+        return jsonify({"ok": False, "error": "no_profile"}), 404
+    name = str(data.get("decor_name") or data.get("decor_id") or "").strip()
+    if not name:
+        return jsonify({"ok": False, "error": "no_decor"}), 400
+    # resolve decor id by id or name (case-insensitive)
+    decor_id = None
+    if name in {d["id"] for d in DECOR}:
+        decor_id = name
+    else:
+        for d in DECOR:
+            if d["name"].strip().lower() == name.lower():
+                decor_id = d["id"]
+                break
+    if not decor_id:
+        # partial match
+        for d in DECOR:
+            if name.lower() in d["name"].lower():
+                decor_id = d["id"]
+                break
+    if not decor_id:
+        return jsonify({"ok": False, "error": "decor_not_found"}), 404
+    with flare_lock:
+        owned = list(prof.get("owned_decors") or [])
+        if decor_id not in owned:
+            owned.append(decor_id)
+        prof["owned_decors"] = owned
+        snapshot = {"id": target, "decor": decor_id}
+    save_profiles()
+    push_notif(target, f"🎁 Тебе выдано украшение: {next((d['name'] for d in DECOR if d['id']==decor_id),'')}. Его можно поставить в профиле.", kind="mod")
+    admin_log(f"Украшение {decor_id} выдано игроку {prof.get('name')} (ID {target}).", tg=False)
     return jsonify({"ok": True, "profile": profile_public(prof)})
 
 

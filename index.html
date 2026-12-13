@@ -10,9 +10,9 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=34">
-    <link rel="stylesheet" href="flare.css?v=44">
-    <link rel="stylesheet" href="flare-v2.css?v=56">
+    <link rel="stylesheet" href="style.css?v=35">
+    <link rel="stylesheet" href="flare.css?v=45">
+    <link rel="stylesheet" href="flare-v2.css?v=57">
 </head>
 <body>
 
@@ -467,6 +467,14 @@
                 <input type="text" id="admin-premium-id" class="promo-input" placeholder="ID игрока">
                 <button class="send-btn" onclick="grantPremiumById()">Выдать премиум на 30 дней</button>
                 <p class="admin-hint">Премиум также выдаётся сам: заказ → «Оплачено».</p>
+            </section>
+
+            <section class="admin-block">
+                <h3 class="section-label">Украшение по ID</h3>
+                <input type="text" id="admin-decor-id" class="promo-input" placeholder="ID игрока">
+                <input type="text" id="admin-decor-name" class="promo-input" placeholder="Название украшения (или ID: d5)">
+                <button class="send-btn" onclick="grantDecorById()">Выдать украшение бесплатно</button>
+                <p class="admin-hint">Украшение появится в профиле игрока; его можно поставить или не ставить. Можно выдать много.</p>
             </section>
 
             <section class="admin-block">
@@ -940,9 +948,22 @@
         </div>
     </div>
 
+    <!-- ПОКУПКА УКРАШЕНИЯ -->
+    <div class="modal-overlay" id="decor-buy-modal">
+        <div class="modal-content glass-panel animated-border decor-buy-modal-content">
+            <div class="decor-buy-hero" id="decor-buy-hero"></div>
+            <h2 class="modal-title" id="decor-buy-title">Украшение</h2>
+            <p class="decor-buy-text" id="decor-buy-text"></p>
+            <p class="decor-buy-price"><i class="ico-star"></i> 100 ⭐ <small>≈ 150 ₽</small></p>
+            <a class="send-btn btn-play decor-buy-link" id="decor-buy-link" href="https://t.me/xeroox9" target="_blank" rel="noopener">Написать @xeroox9</a>
+            <p class="modal-hint">Оплата криптовалютой. Напишите в ЛС и укажите название украшения.</p>
+            <button class="close-btn close-btn-muted" onclick="closeModal('decor-buy-modal')">Закрыть</button>
+        </div>
+    </div>
+
     <div id="toast" class="toast" role="status"></div>
 
-    <script defer src="app.js?v=48"></script>
-    <script defer src="flare-app.js?v=50"></script>
+    <script defer src="app.js?v=49"></script>
+    <script defer src="flare-app.js?v=51"></script>
 </body>
 </html>
