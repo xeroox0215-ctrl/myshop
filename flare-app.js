@@ -1589,9 +1589,29 @@ async function loadHelperState(silent) {
     }
     if (helperTab === 'reports') loadHelperReports(silent);
     if (helperTab === 'bans') loadHelperBans(silent);
+    if (helperTab === 'support') loadHelperSupport(silent);
 }
 
 /* --- жалобы для хелперов ----------------------------------- */
+async function loadHelperSupport(silent) {
+    const box = document.getElementById('helper-support-list');
+    if (box && !silent) box.innerHTML = '<p class="empty-hint">Загрузка…</p>';
+    try {
+        const res = await api(`/api/tickets`, { timeout: 12000 });
+        const list = Array.isArray(res) ? res : (res && res.tickets) || [];
+        if (box) {
+            box.innerHTML = list.length ? list.map(t => `
+                <button class="report-row" onclick="openTicket('${t.ticket_id || t.id}')">
+                    <span class="report-row-top"><b>Тикет #${escapeHtml(String(t.ticket_id || t.id))}</b><i>${new Date((t.created || t.ts || 0) * 1000).toLocaleString()}</i></span>
+                    <span class="report-row-mid">${escapeHtml(t.user_name || t.name || 'Игрок')} · ${escapeHtml(t.status || 'Открыт')}</span>
+                    <span class="report-row-bot">${escapeHtml((t.last || t.text || '').slice(0, 80))}</span>
+                </button>`).join('') : '<p class="empty-hint">Тикетов нет.</p>';
+        }
+    } catch (e) {
+        if (box && !silent) box.innerHTML = '<p class="empty-hint">Сервер просыпается.</p>';
+    }
+}
+
 async function loadHelperReports(silent) {
     const box = document.getElementById('helper-reports-list');
     if (box && !helperReportsCache.length) box.innerHTML = '<p class="empty-hint">Загрузка…</p>';

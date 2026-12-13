@@ -786,6 +786,7 @@
             <div class="helper-tabs">
                 <button class="helper-tab active" data-tab="rules" onclick="switchHelperTab('rules')">Правила</button>
                 <button class="helper-tab" data-tab="reports" onclick="switchHelperTab('reports')">Жалобы</button>
+                <button class="helper-tab" data-tab="support" onclick="switchHelperTab('support')">Поддержка</button>
                 <button class="helper-tab" data-tab="players" onclick="switchHelperTab('players')">Игроки</button>
                 <button class="helper-tab" data-tab="bans" onclick="switchHelperTab('bans')">Баны</button>
                 <button class="helper-tab" data-tab="log" onclick="switchHelperTab('log')">Лог</button>
@@ -825,6 +826,11 @@
                     <button class="report-tab" data-rstatus="archived" onclick="setReportStatus('archived')">Архив</button>
                 </div>
                 <div id="helper-reports-list" class="report-list"></div>
+            </div>
+
+            <div class="helper-pane" data-pane="support">
+                <p class="avatar-hint">Тикеты поддержки от игроков. Нажми на тикет — откроется чат.</p>
+                <div id="helper-support-list" class="report-list"></div>
             </div>
 
             <div class="helper-pane" data-pane="players">
