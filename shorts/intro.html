@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>FlareFaceit intro</title>
+<style>
+@font-face{font-family:Flare;src:url(../assets/fonts/DejaVuSans-Bold.ttf);font-weight:700}
+@font-face{font-family:Flare;src:url(../assets/fonts/DejaVuSans.ttf);font-weight:400}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:1080px;height:1920px;overflow:hidden;background:#05060a}
+body{font-family:Flare,'DejaVu Sans',sans-serif;color:#fff}
+#stage{position:relative;width:1080px;height:1920px;overflow:hidden;
+  background:radial-gradient(120% 80% at 50% 0%,#141a2b 0%,#0a0d16 45%,#04050a 100%)}
+
+/* ---------- background ---------- */
+.aurora{position:absolute;inset:-20%;opacity:.8}
+.aurora.a1{background:radial-gradient(40% 30% at 30% 25%,rgba(255,138,30,.55),transparent 70%)}
+.aurora.a2{background:radial-gradient(38% 26% at 72% 62%,rgba(255,80,20,.35),transparent 70%)}
+.aurora.a3{background:radial-gradient(45% 32% at 50% 92%,rgba(90,140,255,.22),transparent 70%)}
+.stars{position:absolute;inset:0}
+.star{position:absolute;background:#fff;border-radius:50%}
+.grid{position:absolute;inset:0;opacity:.12;
+  background-image:linear-gradient(rgba(255,255,255,.5) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.5) 1px,transparent 1px);
+  background-size:120px 120px;
+  mask-image:radial-gradient(60% 45% at 50% 55%,#000 0%,transparent 78%);
+  -webkit-mask-image:radial-gradient(60% 45% at 50% 55%,#000 0%,transparent 78%)}
+.vign{position:absolute;inset:0;background:radial-gradient(70% 55% at 50% 50%,transparent 40%,rgba(0,0,0,.72) 100%)}
+.scan{position:absolute;inset:0;opacity:.06;background:repeating-linear-gradient(180deg,#fff 0 1px,transparent 1px 4px)}
+.flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none;mix-blend-mode:screen}
+
+/* ---------- brand ---------- */
+#brand{position:absolute;left:540px;top:790px;width:1080px;margin-left:-540px;text-align:center;transform-origin:50% 50%}
+.word{font-weight:700;font-size:132px;letter-spacing:2px;line-height:1;white-space:nowrap;
+  text-shadow:0 0 40px rgba(255,124,20,.35)}
+.word .f1{color:#fff}
+.word .f2{background:linear-gradient(180deg,#ffb765 0%,#ff7a18 55%,#ff4d00 100%);
+  -webkit-background-clip:text;background-clip:text;color:transparent;
+  text-shadow:0 0 26px rgba(255,110,10,.85)}
+#brand .glow{position:absolute;left:50%;top:50%;width:820px;height:320px;margin:-160px 0 0 -410px;
+  background:radial-gradient(50% 50% at 50% 50%,rgba(255,120,20,.5),transparent 72%)}
+.tag{margin-top:26px;font-size:40px;font-weight:400;color:#ffb87a;letter-spacing:.5px}
+.tag b{color:#fff}
+.tag2{margin-top:14px;font-size:34px;color:#8f9bb3;letter-spacing:1px}
+.pill{display:inline-block;margin-bottom:30px;padding:12px 30px;border-radius:999px;font-size:24px;letter-spacing:5px;
+  color:#ffb87a;border:1px solid rgba(255,140,40,.45);background:rgba(255,120,20,.08)}
+.rule{width:260px;height:2px;margin:34px auto 0;background:linear-gradient(90deg,transparent,#ff7a18,transparent)}
+
+/* ---------- devices ---------- */
+#phone,#tablet{position:absolute;left:0;top:0;transform-origin:50% 50%;will-change:transform}
+.dev{position:relative;border-radius:64px;padding:16px;
+  background:linear-gradient(160deg,#3a4152,#12151d 35%,#2a303c 70%,#0c0e14);
+  box-shadow:0 40px 90px rgba(0,0,0,.75),0 0 0 2px rgba(255,255,255,.08) inset,0 0 70px rgba(255,110,20,.18)}
+.screen{position:relative;overflow:hidden;border-radius:50px;background:#07080c}
+.screen img{width:100%;height:100%;object-fit:cover;object-position:50% 22%;display:block}
+.screen::after{content:'';position:absolute;inset:0;background:linear-gradient(115deg,rgba(255,255,255,.16) 0%,transparent 42%,transparent 60%,rgba(255,255,255,.06) 100%);mix-blend-mode:screen}
+.notch{position:absolute;left:50%;top:26px;width:120px;height:9px;margin-left:-60px;border-radius:9px;background:#0a0c12;opacity:.85}
+#phone{width:470px}
+#phone .screen{height:820px}
+#tablet{width:780px}
+#tablet .dev{border-radius:40px;padding:20px}
+#tablet .screen{height:470px;border-radius:26px}
+#tablet .track{display:flex;width:200%;height:100%;transition:none}
+#tablet .track img{width:50%;height:100%;object-fit:cover;object-position:50% 10%;flex:none}
+
+/* portrait login screen drawn in css */
+.ph{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;
+  background:radial-gradient(90% 60% at 50% 22%,#1a1f2c 0%,#0b0d13 60%,#07080c 100%);padding:52px 30px}
+.ph .brand-top{font-size:17px;letter-spacing:6px;color:#ff7a18;opacity:.9}
+.ph .w{margin-top:120px;font-size:44px;font-weight:700;letter-spacing:1px;white-space:nowrap;text-shadow:0 0 26px rgba(255,120,20,.6)}
+.ph .w em{font-style:normal;background:linear-gradient(180deg,#ffb765,#ff5a00);-webkit-background-clip:text;background-clip:text;color:transparent}
+.ph .h{margin-top:16px;font-size:26px;font-weight:700}
+.ph .p{margin-top:12px;font-size:16px;line-height:1.4;color:#8d97ab;text-align:center}
+.ph .b{margin-top:34px;width:100%;padding:20px 0;border-radius:18px;text-align:center;font-size:19px;font-weight:700;color:#1a0f04;
+  background:linear-gradient(180deg,#ffa445,#ff6a00);box-shadow:0 10px 30px rgba(255,110,20,.35)}
+.ph .b2{margin-top:16px;width:100%;padding:18px 0;border-radius:18px;text-align:center;font-size:17px;color:#ffb87a;
+  background:rgba(255,120,20,.1);border:1px solid rgba(255,140,40,.4)}
+.ph .f{margin-top:auto;font-size:13px;line-height:1.4;color:#6f7889;text-align:center}
+
+/* phone rim light */
+
+
+/* ---------- captions & chips ---------- */
+.cap{position:absolute;left:540px;margin-left:-540px;width:1080px;text-align:center;opacity:0}
+.cap .t{font-size:56px;font-weight:700;letter-spacing:1px;text-shadow:0 0 40px rgba(255,120,20,.4)}
+.cap .s{margin-top:12px;font-size:34px;color:#a9b4c8}
+#cap1{top:1745px}
+#cap2{top:1690px}
+.chip{position:absolute;left:0;top:0;width:216px;display:flex;align-items:center;justify-content:center;gap:12px;padding:18px 18px;
+  border-radius:999px;font-size:30px;font-weight:700;color:#fff;white-space:nowrap;
+  background:rgba(20,24,34,.82);border:1px solid rgba(255,150,60,.35);
+  box-shadow:0 18px 40px rgba(0,0,0,.55),0 0 30px rgba(255,120,20,.12);opacity:0}
+.chip i{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;font-style:normal;font-size:22px;
+  background:linear-gradient(160deg,#ff9a3c,#ff5a00);box-shadow:0 0 22px rgba(255,110,20,.7)}
+
+/* ---------- end card ---------- */
+#end{position:absolute;inset:0;opacity:0;display:grid;place-content:center;text-align:center;
+  background:radial-gradient(60% 40% at 50% 48%,rgba(20,14,10,.86),rgba(4,5,10,.96) 75%)}
+#end .bw{font-size:120px;font-weight:700;letter-spacing:2px;white-space:nowrap}
+#end .bw .f2{background:linear-gradient(180deg,#ffc27e,#ff7a18 60%,#ff4d00);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 0 22px rgba(255,110,10,.8))}
+#end .es{margin-top:26px;font-size:46px;color:#fff}
+#end .es2{margin-top:14px;font-size:32px;letter-spacing:6px;color:#ff9a4d}
+.fadeblack{position:absolute;inset:0;background:#000;opacity:1}
+</style>
+</head>
+<body>
+<div id="stage">
+  <div class="aurora a1" id="au1"></div>
+  <div class="aurora a2" id="au2"></div>
+  <div class="aurora a3" id="au3"></div>
+  <div class="stars" id="stars"></div>
+  <div class="grid"></div>
+  <div class="vign"></div>
+  <div class="scan"></div>
+  <div class="flash" id="flash"></div>
+
+  <div id="brand">
+    <div class="glow" id="bglow"></div>
+    <div class="pill" id="pill">BETA · ПЕРВОЕ ОБНОВЛЕНИЕ · V0.1</div>
+    <div class="word"><span class="f1">Flare</span><span class="f2">Faceit</span></div>
+    <div class="tag" id="tag">новое будущее <b>Faceit</b></div>
+    <div class="tag2" id="tag2">в игре Counter Flame</div>
+    <div class="rule" id="rule"></div>
+  </div>
+
+  <div id="phone">
+    <div class="dev">
+      <div class="notch"></div>
+      <div class="screen">
+        <div class="ph">
+          <div class="brand-top">FLARE FACEIT</div>
+          <div class="w">FLARE <em>FACEIT</em></div>
+          <div class="h">ВХОД В ИГРУ</div>
+          <div class="p">В Telegram вход моментальный.<br>Код не нужен.</div>
+          <div class="b">ВОЙТИ В ИГРУ</div>
+          <div class="b2">Я НОВЫЙ ИГРОК — РЕГИСТРАЦИЯ</div>
+          <div class="f">Регистрация занимает минуту:<br>ник, ID в игре и код из бота.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="tablet">
+    <div class="dev">
+      <div class="screen"><div class="track" id="track">
+        <img src="match.png" alt="">
+        <img src="reports.png" alt="">
+      </div></div>
+    </div>
+  </div>
+
+  <div class="cap" id="cap1"><div class="t">вход в аккаунт</div><div class="s">мгновенно, без кода</div></div>
+  <div class="cap" id="cap2"><div class="t">тут только начало</div><div class="s">матчи · эло · хелперы</div></div>
+
+  <div class="chip" id="c1"><i>1</i>матч</div>
+  <div class="chip" id="c2"><i>2</i>эло</div>
+  <div class="chip" id="c3"><i>3</i>хелперы</div>
+
+  <div id="end">
+    <div class="word bw"><span class="f1">Flare</span><span class="f2">Faceit</span></div>
+    <div class="es">уже в Telegram</div>
+    <div class="es2">ЭТО ТОЛЬКО НАЧАЛО · V0.1</div>
+  </div>
+
+  <div class="fadeblack" id="black"></div>
+</div>
+
+<script>
+const W=1080,H=1920;
+const cl=(v,a=0,b=1)=>v<a?a:v>b?b:v;
+const seg=(t,a,b)=>cl((t-a)/(b-a));
+const lerp=(a,b,p)=>a+(b-a)*p;
+const easeOut=p=>1-Math.pow(1-p,3);
+const easeIn=p=>p*p*p;
+const easeInOut=p=>p<.5?4*p*p*p:1-Math.pow(-2*p+2,3)/2;
+const backOut=p=>{const c1=1.70158,c3=c1+1;return 1+c3*Math.pow(p-1,3)+c1*Math.pow(p-1,2)};
+const $=id=>document.getElementById(id);
+
+// stars
+const starBox=$('stars');
+const rnd=(s)=>{let x=Math.sin(s)*10000;return x-Math.floor(x)};
+let stars=[];
+for(let i=0;i<120;i++){
+  const el=document.createElement('div');el.className='star';
+  const s=1+rnd(i*7.3)*2.6;
+  el.style.width=el.style.height=s.toFixed(1)+'px';
+  el.style.left=(rnd(i*3.1)*100).toFixed(2)+'%';
+  el.style.top=(rnd(i*5.7)*100).toFixed(2)+'%';
+  starBox.appendChild(el);
+  stars.push({el,ph:rnd(i*11.9)*6.28,base:.25+rnd(i*2.2)*.6});
+}
+
+const phone=$('phone'),tablet=$('tablet'),brand=$('brand');
+const LINE=['#, id, x, y, sx, sy, rot, op, extra'];
+
+function devTransform(t){
+  // ---- phone: fly in at 3.3, settle, then slide left at 6.3 ----
+  const inP=seg(t,3.9,5.35);
+  const ob=backOut(inP);
+  const outP=easeInOut(seg(t,6.3,7.5));
+  const x0=lerp(1240,540,ob), y0=lerp(1000,1240,ob);
+  const r0=lerp(26,-7,ob);
+  const x=lerp(x0,212,outP), y=lerp(y0,1350,outP);
+  const sc=lerp(lerp(.82,1,ob),.55,outP);
+  const ro=lerp(r0,-16,outP)*Math.PI/180;
+  const ry=lerp(48,lerp(-13,-24,outP),ob)*Math.PI/180;
+  const fade=1-easeInOut(seg(t,12.4,13.4));
+  const dx = x + Math.sin(t*1.5)*10*(1-outP*0.6);
+  const dy = y + Math.cos(t*1.2)*14*(1-outP*0.6);
+  phone.style.transform=`translate(${dx-235}px,${dy-430}px) perspective(1400px) rotateY(${ry}rad) rotate(${ro}rad) scale(${sc})`;
+  phone.style.opacity=(inP<=0?0:Math.min(1,inP*3))*fade;
+}
+function tabletTransform(t){
+  const p=seg(t,6.4,7.9);
+  const ob=backOut(p);
+  const x=lerp(1290,500,ob), y=lerp(980,1130,ob);
+  const r=lerp(22,-5,ob);
+  const ry=lerp(42,-16,ob)*Math.PI/180;
+  const fade=1-easeInOut(seg(t,12.4,13.4));
+  tablet.style.transform=`translate(${x-390}px,${y-255}px) perspective(1400px) rotateY(${ry}rad) rotate(${r*Math.PI/180}rad) scale(${lerp(.84,1,ob)})`;
+  const slide=easeInOut(seg(t,10.0,10.8));
+  $('track').style.transform=`translateX(${-slide*50}%)`;
+  tablet.style.opacity=(p<=0?0:Math.min(1,p*3))*fade;
+}
+function brandState(t){
+  const p=seg(t,.55,1.85);
+  const op=cl(p*1.8);
+  const sc=lerp(1.28,.98,easeOut(p));
+  const shrink=easeInOut(seg(t,3.05,4.15));
+  const y=lerp(0,-520,shrink);
+  const s=lerp(sc,.58,shrink);
+  brand.style.opacity=op*(1-easeInOut(seg(t,12.2,13.2)));
+  brand.style.transform=`translate(0,${y}px) scale(${s})`;
+  brand.style.transformOrigin='50% 50%';
+}
+
+window.seek=function(t){
+  // background drift
+  $('au1').style.transform=`translate(${Math.sin(t*.35)*60}px,${Math.cos(t*.3)*40}px)`;
+  $('au2').style.transform=`translate(${Math.sin(t*.3+1.2)*80}px,${Math.sin(t*.42)*50}px)`;
+  $('au3').style.transform=`translate(${Math.cos(t*.26+2)*60}px,${Math.sin(t*.33)*40}px)`;
+  const bgIn=seg(t,.1,.9);
+  stars.forEach((s,i)=>{s.el.style.opacity=(s.base*(.5+.5*Math.sin(t*2.2+s.ph))*bgIn).toFixed(3)});
+
+  brandState(t);
+
+  // pill / tag / rule
+  const pill=cl(seg(t,1.0,1.9)*2), tag=seg(t,1.5,2.4), tag2=seg(t,1.95,2.8), rule=seg(t,2.5,3.2);
+  $('pill').style.opacity=pill; $('pill').style.transform=`translateY(${lerp(24,0,easeOut(pill))}px)`;
+  $('tag').style.opacity=tag; $('tag').style.transform=`translateY(${lerp(26,0,easeOut(tag))}px)`;
+  $('tag2').style.opacity=tag2*0.95; $('tag2').style.transform=`translateY(${lerp(22,0,easeOut(tag2))}px)`;
+  $('rule').style.opacity=rule*.9;
+  $('rule').style.transform=`scaleX(${lerp(.2,1,easeOut(rule))})`;
+  $('bglow').style.opacity=(.55+.25*Math.sin(t*2.4))*cl(seg(t,.6,1.4));
+
+  devTransform(t);
+  tabletTransform(t);
+
+  // captions
+  const c1=easeInOut(seg(t,5.45,6.15))*(1-seg(t,7.3,7.9));
+  $('cap1').style.opacity=c1;
+  $('cap1').style.transform=`translateY(${lerp(30,0,easeOut(seg(t,5.45,6.15)))}px)`;
+  const c2=easeInOut(seg(t,8.3,9.0))*(1-seg(t,12.0,12.7));
+  $('cap2').style.opacity=c2;
+  $('cap2').style.transform=`translateY(${lerp(28,0,easeOut(seg(t,8.3,9.0)))}px)`;
+
+  // chips fly out of tablet, small
+  const chips=[[$('c1'),8.8,830,996],[$('c2'),9.12,858,1180],[$('c3'),9.44,818,1362]];
+  chips.forEach(([el,st,x,y],i)=>{
+    const p=seg(t,st,st+.7);const ob=backOut(p);
+    el.style.opacity=(p<=0?0:Math.min(1,p*2.2))*(1-seg(t,12.0,12.7));
+    el.style.transform=`translate(${lerp(x+220,x,ob)}px,${lerp(y+70,y,ob)}px) scale(${lerp(.6,1,ob)})`;
+  });
+
+  // end card
+  const eIn=easeInOut(seg(t,13.0,14.0));
+  $('end').style.opacity=eIn;
+  $('end').style.transform=`scale(${lerp(1.08,1,easeOut(seg(t,13.0,14.2)))})`;
+  // fades
+  const flashPulse=(tc,peak,dur)=>{const d=Math.abs(t-tc);return d<dur?peak*(1-d/dur):0};
+  $('flash').style.opacity=Math.max(flashPulse(4.35,.45,.22),flashPulse(7.85,.5,.24),flashPulse(13.0,.6,.3))* (1-seg(t,14.4,15));
+  $('black').style.opacity=cl(1-seg(t,.05,.55)+seg(t,14.35,15));
+};
+
+window.seek(0);
+window.__ready=new Promise(res=>{
+  const imgs=[...document.images];
+  let n=imgs.length;
+  imgs.forEach(i=>{if(i.complete){if(--n===0)res()}else{i.onload=i.onerror=()=>{if(--n===0)res()}}});
+  if(n===0)res();
+});
+</script>
+</body>
+</html>

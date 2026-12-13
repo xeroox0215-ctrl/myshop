@@ -124,3 +124,17 @@ body.flare-flash::after { display: none !important; content: none !important; }
 
 /* рамка не крутится */
 .avatar-frame .frame-ring { animation: none !important; }
+
+/* decor-picker горизонтальный скролл */
+.decor-picker { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 6px; }
+.decor-picker .decor-opt { flex: 0 0 auto; width: 92px; }
+
+/* rating podium */
+.rating-podium { display: flex; align-items: flex-end; justify-content: center; gap: 10px; padding: 16px 4px 8px; }
+.podium-slot { display: flex; flex-direction: column; align-items: center; gap: 6px; cursor: pointer; padding: 10px 6px; border-radius: 14px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.1); }
+.podium-crown { font-size: 22px; }
+.podium-name { font-weight: 800; font-size: 13px; text-align: center; }
+.podium-elo { font-size: 11px; opacity: 0.8; }
+.podium-1 { order: 2; }
+.podium-2 { order: 1; }
+.podium-3 { order: 3; }
