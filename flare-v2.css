@@ -439,17 +439,18 @@ body.flare-flash::after { display: none !important; content: none !important; }
 
 /* ---- player cards (match list) ---- */
 .match-player {
-    padding: 15px !important;
+    padding: 8px 10px !important;
     height: auto !important;
     min-height: 0;
     display: flex !important;
     align-items: center !important;
     justify-content: space-between !important;
-    gap: 12px;
+    gap: 8px;
     white-space: nowrap;
     border-radius: 12px;
     background: rgba(255,255,255,0.04);
     border: 1px solid var(--fl-line);
+    min-width: 0;
 }
 .match-player .p-name,
 .match-player .p-elo,
@@ -562,3 +563,132 @@ body.flare-flash::after { display: none !important; content: none !important; }
     display: block;
 }
 .report-evidence-link { display: block; text-decoration: none; }
+
+/* ---- file pick custom button (demos / reports) ---- */
+.file-pick {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 14px;
+    border: 1px solid rgba(255, 122, 24, 0.55);
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.04);
+    color: #ffb066;
+    font-weight: 700;
+    font-size: 13px;
+    cursor: pointer;
+    margin: 6px 0;
+}
+.file-pick input { display: none; }
+.file-pick-btn {
+    padding: 6px 12px;
+    border-radius: 8px;
+    background: rgba(255, 122, 24, 0.18);
+    border: 1px solid rgba(255, 122, 24, 0.5);
+    color: #ffb066;
+    font-weight: 800;
+    white-space: nowrap;
+}
+.file-pick-name {
+    color: var(--fl-text);
+    font-size: 12px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 220px;
+    text-align: left;
+}
+
+/* ---- match teams grid fix (no cut-off right column) ---- */
+.match-teams { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) !important; gap: 6px !important; }
+.match-team { min-width: 0; }
+.match-player .p-main { flex: 1; min-width: 0; }
+.match-player .p-side-col {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    flex: 0 0 auto;
+}
+.match-player .p-report {
+    background: transparent !important;
+    border: 1px solid rgba(255, 80, 80, 0.4) !important;
+    color: #ff8b8b !important;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border-radius: 6px;
+    font-size: 12px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+/* ---- player card modal stats ---- */
+.player-stat-grid {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin: 10px 0;
+}
+.player-stat-grid .stat-pill {
+    padding: 6px 10px;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid var(--fl-line);
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--fl-text);
+}
+.player-stat-grid .stat-pill b {
+    color: #ffb066;
+    margin-left: 4px;
+}
+
+/* ---- big-action compact + bold ---- */
+.big-action {
+    padding: 9px 12px !important;
+    font-size: 13px !important;
+    border-radius: 10px !important;
+    font-weight: 900 !important;
+}
+.big-action.mod-ban {
+    border: 1px solid rgba(255, 80, 80, 0.45) !important;
+    color: #ff8b8b !important;
+    background: rgba(255, 80, 80, 0.10) !important;
+}
+/* plaques bolder */
+.big-action.win-team,
+.big-action.lose-team {
+    padding: 14px 16px !important;
+    font-size: 14px !important;
+    border-width: 2px !important;
+}
+.big-action.win-team {
+    background: rgba(34, 197, 94, 0.28) !important;
+    border-color: rgba(34, 197, 94, 0.7) !important;
+    color: #bbf7d0 !important;
+    box-shadow: 0 6px 18px rgba(34, 197, 94, 0.25);
+}
+.big-action.lose-team {
+    background: rgba(239, 68, 68, 0.28) !important;
+    border-color: rgba(239, 68, 68, 0.7) !important;
+    color: #fecaca !important;
+    box-shadow: 0 6px 18px rgba(239, 68, 68, 0.25);
+}
+
+/* ---- shot link (eye icon) ---- */
+.shot-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid var(--fl-line);
+    color: #ffb066;
+    text-decoration: none;
+    flex: 0 0 auto;
+}
+.shot-link:hover { color: #fff; }
+.shot-link svg { width: 18px; height: 18px; }
