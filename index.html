@@ -11,7 +11,8 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="style.css?v=32">
-    <link rel="stylesheet" href="flare.css?v=41">
+    <link rel="stylesheet" href="flare.css?v=42">
+    <link rel="stylesheet" href="flare-v2.css?v=49">
 </head>
 <body>
 
@@ -117,6 +118,10 @@
                     </div>
                 </div>
 
+                <div class="ban-banner" id="ban-banner" style="display:none"></div>
+                <button class="send-btn btn-play" id="resume-match-btn" style="display:none; min-height:64px; margin-bottom:8px;" onclick="openMatchFlow()">
+                    ВЕРНУТЬСЯ В МАТЧ
+                </button>
                 <button class="play-btn" id="play-btn" onclick="openMatchFlow()">
                     <span class="play-btn-ico" aria-hidden="true">
                         <svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
@@ -161,6 +166,13 @@
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v6c0 4.4-3 8.3-7 9-4-0.7-7-4.6-7-9V6z"></path><path d="M9 11h6"></path><path d="M12 8.5v6"></path></svg>
                     </div>
                     <div class="menu-info"><h3>Хелперы</h3><p>Правила, чат и лог матчей</p></div>
+                    <span class="menu-chevron" aria-hidden="true"></span>
+                </button>
+                <button class="menu-card glass-panel" onclick="openDemos()">
+                    <div class="menu-icon">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="3"></rect><path d="M10 9.5l5 2.5-5 2.5z"></path></svg>
+                    </div>
+                    <div class="menu-info"><h3>Демки</h3><p>Хайлайты и клипы игроков</p></div>
                     <span class="menu-chevron" aria-hidden="true"></span>
                 </button>
                 <button class="menu-card glass-panel" onclick="openMatchHistory()">
@@ -293,8 +305,7 @@
                 <h3 class="section-label">Аватар</h3>
                 <div class="avatar-picker" id="avatar-picker" data-i18n-skip></div>
                 <div class="avatar-upload-row" id="avatar-upload-row" style="display:none">
-                    <input type="file" id="avatar-file" class="avatar-file" accept="image/gif,image/webp,image/png,image/jpeg">
-                    <button class="mini-btn" onclick="uploadAvatar()">Загрузить анимированный</button>
+                    <input type="file" id="avatar-file" class="avatar-file" accept="image/gif,image/webp,image/png,image/jpeg,video/mp4,video/webm">
                 </div>
                 <p class="avatar-hint" id="avatar-hint">Анимированные аватары открываются с премиум статусом.</p>
             </section>
@@ -526,6 +537,11 @@
     <div class="modal-overlay" id="support-modal">
         <div class="modal-content glass-panel animated-border">
             <h2 class="modal-title">Поддержка 24/7</h2>
+            <div class="support-split">
+                <button class="big-action win-team" onclick="startSupport('helper')">ПОДДЕРЖКА ХЕЛПЕРОВ</button>
+                <button class="big-action mod-check" onclick="startSupport('dev')">ПОДДЕРЖКА ГЛАВНОГО РАЗРАБОТЧИКА</button>
+            </div>
+            <p class="avatar-hint" id="support-target-hint">Выбери, кому писать: хелперам или разработчику.</p>
             <div class="faq-list">
                 <div class="faq-item" onclick="toggleFaq(this)">
                     <button class="faq-question"><span>Как оплатить заказ?</span><span class="faq-icon"></span></button>
@@ -665,6 +681,7 @@
             <h2 class="modal-title">Хелперы</h2>
             <div class="helper-tabs">
                 <button class="helper-tab active" data-tab="rules" onclick="switchHelperTab('rules')">Правила</button>
+                <button class="helper-tab" data-tab="players" onclick="switchHelperTab('players')">Игроки</button>
                 <button class="helper-tab" data-tab="log" onclick="switchHelperTab('log')">Лог</button>
                 <button class="helper-tab" data-tab="chat" onclick="switchHelperTab('chat')">Чат</button>
             </div>
@@ -683,7 +700,24 @@
                     <p>4. Не играет за игроков и не подсказывает по ходу матча.</p>
                     <p><b>Правила чата</b></p>
                     <p>Пиши коротко и по делу. Не спорь с игроками. Все решения фиксируются в логе.</p>
+                    <p><b>Как банить и мутить</b></p>
+                    <p>1. Открой вкладку «Игроки» и найди игрока по нику или ID.</p>
+                    <p>2. Нажми на профиль игрока. Снизу будут кнопки: забанить, замутить, вызвать на проверку читов.</p>
+                    <p>3. Выбери причину и срок. Правила Flare: читы — 30 дней или навсегда, оскорбления и флуд — 1 день, АФК — 1 день, слив игры — 7 дней, мошенничество — навсегда.</p>
+                    <p>4. Мут: игрок не может писать в чатах, но может писать в поддержку. Бан: нельзя играть и писать в чатах.</p>
+                    <p>5. После бана игрок видит серую кнопку «Играть» и большой баннер с причиной и сроком.</p>
+                    <p><b>Итоги матча</b></p>
+                    <p>Нажми на матч в логе. Откроется окно с командами. Выбери «Команда #1 выиграла» или «Команда #2 выиграла» — эло начислится по сторонам. Или «Матч отменён»: напиши причину, все игроки получат «матч отменён +0 эло».</p>
                 </div>
+            </div>
+
+            <div class="helper-pane" data-pane="players">
+                <p class="avatar-hint">Поиск профиля по нику или ID. Нажми на игрока — откроется его карточка с кнопками модерации.</p>
+                <div class="chat-input-row">
+                    <input type="text" id="helper-search" class="promo-input" placeholder="Ник или ID игрока">
+                    <button class="send-btn icon-send" onclick="searchHelperPlayers()" aria-label="Найти">→</button>
+                </div>
+                <div id="helper-search-results" class="helper-log-list" style="margin-top:10px;"></div>
             </div>
 
             <div class="helper-pane" data-pane="log">
@@ -720,9 +754,77 @@
         </div>
     </div>
 
+    <!-- ЖАЛОБА НА ИГРОКА -->
+    <div class="modal-overlay" id="report-modal">
+        <div class="modal-content glass-panel report-modal-content">
+            <h2 class="modal-title">Жалоба на игрока</h2>
+            <p class="mod-note" id="report-target">Игрок</p>
+            <div class="report-reasons" id="report-reasons"></div>
+            <label class="file-pick">
+                <input type="file" id="report-file" accept="image/*,video/*" onchange="reportPick(this)">
+                <span id="report-file-name">Прикрепить доказательство (скриншот или видео до 20 МБ)</span>
+            </label>
+            <textarea id="report-note" class="promo-input textarea" placeholder="Что случилось? (не обязательно)"></textarea>
+            <button class="send-btn btn-reject" onclick="submitReport()">ОТПРАВИТЬ ЖАЛОБУ</button>
+            <button class="close-btn close-btn-muted" onclick="closeModal('report-modal')">Закрыть</button>
+        </div>
+    </div>
+
+    <!-- КАРТОЧКА ИГРОКА (хелпер) -->
+    <div class="modal-overlay" id="player-card-modal">
+        <div class="modal-content glass-panel">
+            <div id="player-card-body"></div>
+            <button class="close-btn close-btn-muted" onclick="closeModal('player-card-modal')">Закрыть</button>
+        </div>
+    </div>
+
+    <!-- ДЕЙСТВИЕ ХЕЛПЕРА -->
+    <div class="modal-overlay" id="mod-action-modal">
+        <div class="modal-content glass-panel">
+            <h2 class="modal-title" id="mod-action-title">Бан</h2>
+            <p class="mod-note" id="mod-action-target"></p>
+            <label class="setting-label" for="mod-reason">Причина</label>
+            <select id="mod-reason" class="reason-select"></select>
+            <label class="setting-label" for="mod-hours">Срок</label>
+            <select id="mod-hours" class="hours-select">
+                <option value="1">1 час</option>
+                <option value="24" selected>1 день</option>
+                <option value="168">7 дней</option>
+                <option value="720">30 дней</option>
+                <option value="0">Навсегда</option>
+            </select>
+            <button class="send-btn btn-reject" id="mod-action-confirm" onclick="confirmModAction()">ПРИМЕНИТЬ</button>
+            <button class="close-btn close-btn-muted" onclick="closeModal('mod-action-modal')">Отмена</button>
+        </div>
+    </div>
+
+    <!-- РЕЗУЛЬТАТЫ МАТЧА ДЛЯ ХЕЛПЕРА -->
+    <div class="modal-overlay" id="helper-result-modal">
+        <div class="modal-content glass-panel">
+            <h2 class="modal-title helper-result-title">Итоги матча</h2>
+            <div id="helper-result-body"></div>
+        </div>
+    </div>
+
+    <!-- ДЕМКИ -->
+    <div class="modal-overlay" id="demos-modal">
+        <div class="modal-content glass-panel">
+            <h2 class="modal-title">Демки</h2>
+            <p class="demos-intro">Здесь игроки делятся своими демками с игры, хайлайтами и клипами. Прикрепи файл до 30 МБ — его сможет скачать любой игрок.</p>
+            <input type="text" id="demo-title" class="promo-input" maxlength="60" placeholder="Название: хайлайт на Mirage">
+            <label class="file-pick">
+                <input type="file" id="demo-file" accept="video/*,.dem,.zip,.rar" onchange="demoPick(this)">
+                <span id="demo-file-name">Прикрепить файл до 30 МБ</span>
+            </label>
+            <button class="send-btn btn-play" onclick="uploadDemo()">ЗАГРУЗИТЬ ДЕМКУ</button>
+            <div id="demos-list" class="stack" style="margin-top:12px;"></div>
+            <button class="close-btn close-btn-muted" onclick="closeModal('demos-modal')">Закрыть</button>
+        </div>
+    </div>
+
     <div id="toast" class="toast" role="status"></div>
 
-    <script defer src="app.js?v=44"></script>
-    <script defer src="flare-app.js?v=44"></script>
+    <script defer src="app.js?v=47"></script>
+    <script defer src="flare-app.js?v=47"></script>
 </body>
 </html>

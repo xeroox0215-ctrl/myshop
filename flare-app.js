@@ -25,11 +25,39 @@ const DEFAULT_FRAMES = [
     { id: 'aurora', name: 'Аврора', cls: 'aurora' }
 ];
 const DEFAULT_DECOR = [
+    { id: 'monkey', name: 'Обезьяна' },
+    { id: 'tiger', name: 'Тигр' },
+    { id: 'ak', name: 'AK-47' },
+    { id: 'glock', name: 'Glock' },
+    { id: 'tree', name: 'Ёлка' },
     { id: 'moon', name: 'Луна' },
     { id: 'star', name: 'Звезда' },
     { id: 'bolt', name: 'Молния' },
     { id: 'crown', name: 'Корона' }
 ];
+const DECOR_GLYPH = { monkey: '🐒', tiger: '🐯', ak: '🔫', glock: '🔫', tree: '🎄', moon: '🌙', star: '⭐', bolt: '⚡', crown: '👑' };
+const DECOR_LABEL = { ak: 'AK-47', glock: 'GLOCK' };
+const DECOR_SVG = {
+    ak: `<svg viewBox="0 0 64 26" width="40" height="17" aria-hidden="true">
+        <path d="M2 10 L12 8 L15 11 L11 16 L3 15 Z" fill="#c68a4d"/>
+        <path d="M22 15 L29 15 L27 24 L20 24 Z" fill="#c68a4d"/>
+        <rect x="12" y="9" width="25" height="7" rx="1.6" fill="#aab2be"/>
+        <rect x="35" y="10" width="27" height="2.6" rx="1" fill="#cfd6e2"/>
+        <rect x="40" y="6" width="5" height="3" rx="0.8" fill="#aab2be"/>
+        <rect x="16" y="15" width="4.4" height="7" rx="1.4" fill="#7d848f" transform="rotate(12 18 18)"/>
+        <rect x="28" y="12" width="9" height="3" rx="1" fill="#5b6068"/>
+    </svg>`,
+    glock: `<svg viewBox="0 0 40 30" width="24" height="18" aria-hidden="true">
+        <rect x="3" y="6" width="31" height="7" rx="1.6" fill="#b6bec9"/>
+        <rect x="33" y="8" width="4" height="3" rx="1" fill="#cfd6e2"/>
+        <path d="M10 13 L20 13 L18 27 L10 27 Z" fill="#8a919c"/>
+        <path d="M19 13 L24 13 L27 21 L21 21 Z" fill="#5b6068"/>
+    </svg>`
+};
+
+function decorIcon(id) {
+    return DECOR_SVG[id] || DECOR_GLYPH[id] || '';
+}
 const AVATAR_GLYPHS = ['', 'F', 'I', 'N', 'T', 'X', 'A', 'Z', 'K', 'R'];
 
 let profile = {
@@ -81,9 +109,25 @@ function avatarGlyph(id) {
     return AVATAR_GLYPHS[Number(id) || 0] || '?';
 }
 
+function decorLayerHtml(id) {
+    if (!id || !DECOR_GLYPH[id]) return '';
+    const glyph = DECOR_GLYPH[id];
+    return `<span class="decor-layer decor-anim-${id}" aria-hidden="true">
+        <i class="dec-vine"></i>
+        <b class="dec-glyph dec-main${DECOR_SVG[id] ? ' dec-weapon' : ''}">${DECOR_SVG[id] || glyph}</b>
+        ${id === 'monkey' || id === 'tiger' ? '<b class="dec-glyph dec-main2">💥</b>' : '<b class="dec-glyph dec-main2">✦</b>'}
+        <i class="dec-p"></i><i class="dec-p"></i><i class="dec-p"></i><i class="dec-p"></i><i class="dec-p"></i><i class="dec-p"></i>
+        ${DECOR_LABEL[id] ? `<span class="dec-label">${DECOR_LABEL[id]}</span>` : ''}
+    </span>`;
+}
+
 function avatarInner(p) {
     if (p && p.avatar_url) {
-        return `<img class="av-photo" src="${API_BASE}${p.avatar_url}" alt="" loading="lazy">`;
+        const src = API_BASE + p.avatar_url;
+        if (/\.(mp4|webm|mov)(\?|$)/i.test(src)) {
+            return `<video class="av-photo" src="${src}" autoplay loop muted playsinline></video>`;
+        }
+        return `<img class="av-photo" src="${src}" alt="" loading="lazy">`;
     }
     const glyph = avatarGlyph(p && p.avatar);
     if (!glyph) {
@@ -101,7 +145,9 @@ function applyAvatarVisual() {
         el.className = base + ' avatar-frame ' + frameClass(frame);
         el.dataset.decor = profile.premium ? (profile.decor || '') : '';
         el.dataset.premium = profile.premium ? '1' : '0';
-        el.innerHTML = avatarInner(profile) + '<i class="frame-ring" aria-hidden="true"></i><i class="frame-sparks" aria-hidden="true"><b></b><b></b><b></b><b></b><b></b><b></b></i>';
+        el.innerHTML = avatarInner(profile) + '<i class="frame-ring" aria-hidden="true"></i>'
+            + '<i class="frame-sparks" aria-hidden="true"><b></b><b></b><b></b><b></b><b></b><b></b></i>'
+            + decorLayerHtml(profile.premium ? (profile.decor || '') : '');
     });
 }
 
@@ -112,19 +158,14 @@ function playerAvatarHtml(p) {
         <span class="p-av-in">${avatarInner(p)}</span>
         <i class="frame-ring" aria-hidden="true"></i>
         <i class="frame-sparks" aria-hidden="true"><b></b><b></b><b></b><b></b></i>
+        ${decorLayerHtml((p && p.decor) || '')}
         <span class="p-level">${p && p.level ? p.level : 1}</span>
     </span>`;
 }
 
 /* ---------------------------------------------------- мгновенный отклик */
 function flashNow() {
-    const now = Date.now();
-    if (now - lastFlash < 120) return;
-    lastFlash = now;
-    document.body.classList.remove('flare-flash');
-    void document.body.offsetWidth;
-    document.body.classList.add('flare-flash');
-    setTimeout(() => document.body.classList.remove('flare-flash'), 220);
+    /* Белая вспышка убрана: экран больше не мерцает. */
 }
 
 async function wakeServer() {
@@ -182,6 +223,7 @@ function renderFlareUi() {
     renderNotifyDot(profile.unread);
     const helperBtn = document.getElementById('btn-helpers');
     if (helperBtn) helperBtn.style.display = isHelper() ? 'flex' : 'none';
+    applyBanState();
     cacheProfile();
 }
 
@@ -209,25 +251,30 @@ function renderProfileStats() {
 function renderAvatarPicker() {
     const box = document.getElementById('avatar-picker');
     if (!box) return;
-    const names = ['Стандарт', 'Пламя', 'Лёд', 'Неон', 'Токсик', 'Золото', 'Аметист', 'Изумруд', 'Сталь', 'Рубин'];
-    box.innerHTML = names.map((name, id) => {
-        const locked = id !== 0 && !profile.premium;
-        const selected = Number(profile.avatar || 0) === id && !profile.avatar_url;
-        const glyph = AVATAR_GLYPHS[id];
-        return `<button class="avatar-opt av-grad-${id}${selected ? ' selected' : ''}${locked ? ' locked' : ''}"
-            onclick="selectAvatar(${id})" title="${name}">
-            ${glyph ? `<span class="av-inner">${glyph}</span>` : '<span class="av-inner">Стандарт</span>'}
-            ${locked ? '<span class="av-lock">PREMIUM</span>' : ''}
-        </button>`;
-    }).join('');
+    box.innerHTML = `<button class="avatar-hero" onclick="pickAvatarFile()">
+        <span class="avatar-hero-badge">${profile.premium ? 'PREMIUM' : 'НУЖЕН PREMIUM'}</span>
+        <b>🎬 Поставить анимированную аватарку</b>
+        <i>GIF или видео до 10 секунд. Видно всем игрокам в матче.</i>
+    </button>`;
     const hint = document.getElementById('avatar-hint');
     if (hint) {
         hint.textContent = profile.premium
-            ? (LANG === 'en' ? 'Premium is active. Pick any avatar or upload an animated one.' : 'Премиум активен. Выбирай любой аватар или загрузи анимированный.')
-            : (LANG === 'en' ? 'Animated avatars open with Premium.' : 'Анимированные аватары открываются с премиум статусом.');
+            ? 'Загрузи GIF или короткое видео до 10 секунд — аватар будет двигаться у всех в матче.'
+            : 'Анимированная аватарка открывается с премиум статусом.';
     }
     const up = document.getElementById('avatar-upload-row');
-    if (up) up.style.display = profile.premium ? 'flex' : 'none';
+    if (up) up.style.display = 'none';
+}
+
+function pickAvatarFile() {
+    if (!profile.premium) {
+        showToast('Анимированная аватарка — с премиумом');
+        return;
+    }
+    const input = document.getElementById('avatar-file');
+    if (!input) return;
+    input.onchange = () => uploadAvatar();
+    input.click();
 }
 
 function renderFrames() {
@@ -254,8 +301,8 @@ function renderDecor() {
     const list = profile.decorations && profile.decorations.length ? profile.decorations : DEFAULT_DECOR;
     box.innerHTML = list.map(d => {
         const active = profile.premium && profile.decor === d.id;
-        return `<button class="decor-opt decor-${d.id}${active ? ' selected' : ''}${profile.premium ? '' : ' locked'}" onclick="selectDecor('${d.id}')">
-            <span class="decor-art" aria-hidden="true"></span><span class="frame-name">${d.name}</span>
+        return `            <button class="decor-opt decor-${d.id}${active ? ' selected' : ''}${profile.premium ? '' : ' locked'}" onclick="selectDecor('${d.id}')">
+            <span class="decor-art" aria-hidden="true"></span><span class="dec-glyph" style="font-size:20px;">${decorIcon(d.id)}</span><span class="frame-name">${d.name}</span>
         </button>`;
     }).join('');
     const hint = document.getElementById('decor-hint');
@@ -364,8 +411,9 @@ function renderUserNotifs(list) {
     const items = (list || []).slice().reverse();
     box.innerHTML = items.length
         ? items.map(n => `<div class="notify-item${n.match_id ? ' notify-match' : ''}" ${n.match_id ? `onclick="openMatchInfo('${n.match_id}')"` : ''}>
-            <p class="notify-item-last">${escapeHtml(n.text)}</p>
+            <p class="notify-item-last">${escapeHtml(matchNotifyBrief(n))}</p>
             <p class="notify-item-meta">${new Date((n.ts || 0) * 1000).toLocaleString()}${n.match_id ? ' · открыть матч ›' : ''}</p>
+            ${n.map && FLARE_MAP_IMG[n.map] ? `<span class="notify-item-map" style="background-image:url('${FLARE_MAP_IMG[n.map]}')"></span>` : ''}
         </div>`).join('')
         : '<p class="empty-hint">Уведомлений пока нет.</p>';
 }
@@ -410,11 +458,31 @@ async function saveNickname() {
     }
 }
 
+function videoUnder10s(file) {
+    return new Promise(resolve => {
+        const url = URL.createObjectURL(file);
+        const video = document.createElement('video');
+        video.preload = 'metadata';
+        video.onloadedmetadata = () => {
+            const ok = !video.duration || video.duration <= 10.5;
+            URL.revokeObjectURL(url);
+            resolve(ok);
+        };
+        video.onerror = () => { URL.revokeObjectURL(url); resolve(true); };
+        video.src = url;
+    });
+}
+
 async function uploadAvatar() {
     const input = document.getElementById('avatar-file');
     const file = input?.files?.[0];
     if (!file) { showToast('Выбери файл аватара'); return; }
     if (!profile.premium) { showToast('Анимированный аватар — с премиумом'); return; }
+    if (file.size > 10 * 1024 * 1024) { showToast('Файл больше 10 МБ'); return; }
+    if (/^video\//.test(file.type) && !(await videoUnder10s(file))) {
+        showToast('Видео длиннее 10 секунд');
+        return;
+    }
     flashNow();
     const form = new FormData();
     form.append('user_id', String(currentUser.id));
@@ -617,6 +685,10 @@ async function regVerify() {
 
 /* ---------------------------------------------------- матч: поиск */
 function openMatchFlow() {
+    if (profile.ban) {
+        showToast('Вы забанены: ' + (profile.ban.reason || 'нарушение правил'));
+        return;
+    }
     haptic('medium');
     pickedShot = null;
     matchRenderSig = '';
@@ -654,7 +726,16 @@ async function fetchMatchState() {
         const st = await api(`/api/match/state?user_id=${encodeURIComponent(currentUser.id)}&league=${currentLeague}`, { timeout: 8000 });
         if (!st || !st.ok) return;
         const before = matchState.phase;
+        const beforeHelper = (matchState.match && matchState.match.helper_in) || '';
+        const beforeMatchId = matchState.match && matchState.match.id;
         matchState = { phase: st.phase, queue: st.queue || 0, wait: st.wait || 0, match: st.match };
+        const nowHelper = (matchState.match && matchState.match.helper_in) || '';
+        if (nowHelper && nowHelper !== beforeHelper) {
+            helperAnnounce(nowHelper);
+        } else if (matchState.phase === 'helper' && before !== 'helper') {
+            helperAnnounce('Хелпер проверяет ваш матч');
+        }
+        if (matchState.match && matchState.match.id !== beforeMatchId) applyMatchPresence();
         if (matchState.phase === 'done' && before !== 'done') {
             loadProfile(true);
             haptic('heavy');
@@ -674,7 +755,7 @@ function matchSignature() {
         matchState.phase, matchState.queue, m.id, m.phase, m.map, m.side, m.code,
         m.confirmed, (m.players || []).map(p => p.id + (p.confirmed ? '1' : '0') + (p.avatar_url || '')).join(','),
         m.results_count, m.winner, m.helper, m.my_result, m.no_limit ? 1 : 0,
-        m.deadline, m.host_id, m.helper_in, m.rounds_a, m.rounds_b
+        m.deadline, m.host_id, m.helper_in, m.rounds_a, m.rounds_b, m.cancel_reason
     ].join('|');
 }
 
@@ -687,14 +768,14 @@ function mapCardHtml(name, onclick, extra) {
 }
 
 function playerRowHtml(p, me) {
-    const frame = p.frame || 'aurora';
-    return `<div class="match-player${p.is_host ? ' is-host' : ''}${me ? ' is-me' : ''}">
+    return `<div class="match-player${p.is_host ? ' is-host' : ''}${me ? ' is-me' : ''}" onclick="openPlayerCard('${p.id}')">
         ${playerAvatarHtml(p)}
         <span class="p-main">
             <span class="p-name">${escapeHtml(p.name || 'Игрок')}</span>
-            <span class="p-elo">${p.elo} эло</span>
+            <span class="p-elo">${p.elo} эло · lvl ${p.level || 1}</span>
         </span>
         ${p.confirmed ? '<span class="p-ok">✓</span>' : '<span class="p-wait">…</span>'}
+        <button class="p-report" title="Пожаловаться на игрока" onclick="event.stopPropagation(); openReport('${p.id}')">⚠</button>
     </div>`;
 }
 
@@ -816,6 +897,9 @@ function renderMatchState() {
     } else if (phase === 'done') {
         body.innerHTML = resultCardHtml(m, isEn);
     }
+    if (['confirm', 'pick', 'room', 'live', 'result'].includes(phase)) {
+        body.innerHTML += `<button class="close-btn close-btn-muted" style="margin-top:10px;" onclick="leaveCurrentMatch()">ВЫЙТИ ИЗ МАТЧА</button>`;
+    }
 }
 
 function formatLeft(sec) {
@@ -824,6 +908,14 @@ function formatLeft(sec) {
 }
 
 function resultCardHtml(m, isEn) {
+    if (m && m.winner === 'cancel') {
+        return `<span class="match-found-badge badge-lose">МАТЧ ОТМЕНЁН</span>
+            <h2 class="modal-title">+0 ЭЛО</h2>
+            <p class="match-status">Причина: <b>${escapeHtml(m.cancel_reason || 'матч отменён')}</b></p>
+            <p class="match-note">Эло не изменилось. Можно сразу искать новый матч.</p>
+            <button class="send-btn btn-play" onclick="closeMatchModal(); openMatchFlow()">ИСКАТЬ НОВЫЙ МАТЧ</button>
+            <button class="close-btn close-btn-muted" onclick="closeMatchModal()">Закрыть</button>`;
+    }
     const win = m && m.winner === 'win';
     const rounds = m && m.rounds_a ? `${m.rounds_a}:${m.rounds_b}` : '—';
     return `
@@ -1082,9 +1174,11 @@ function openHistoryItem(index) {
         <p class="match-note">${isEn ? 'Finished' : 'Завершён'}: ${new Date((h.finished || 0) * 1000).toLocaleString()}${h.code ? ' · ' + escapeHtml(h.code) : ''}</p>
         <p class="match-note">${isEn ? 'Source' : 'Источник'}: ${escapeHtml(h.source || '—')}</p>
         ${h.helper ? `<p class="helper-in">🛡 ${escapeHtml(h.helper)}</p>` : ''}
+        ${h.cancel_reason ? `<p class="match-note">Причина отмены: ${escapeHtml(h.cancel_reason)}</p>` : ''}
         <p class="match-note">${isEn ? 'Confirmed' : 'Подтвердили'}: ${(h.players || []).filter(p => p.confirmed).length}/10${hostName ? ' · ' + escapeHtml(hostName) : ''}</p>
         <div class="match-history-players">${rows}</div>
-        ${isHelper() ? `<button class="send-btn btn-approve" onclick="interveneMatch('${h.id}')">Вмешаться в матч</button>` : ''}
+        ${isHelper() ? `<button class="send-btn btn-approve" onclick="interveneMatch('${h.id}')">ЗАЙТИ В МАТЧ КАК ХЕЛПЕР</button>
+        <button class="send-btn" onclick="openHelperResult('${h.id}')">ИТОГИ МАТЧА И РЕШЕНИЕ</button>` : ''}
         <button class="close-btn close-btn-muted" onclick="closeModal('match-info-modal')">Закрыть</button>`;
     openModal('match-info-modal');
 }
@@ -1216,6 +1310,7 @@ async function interveneMatch(matchId) {
             method: 'POST', body: { user_id: currentUser.id, match_id: matchId }, timeout: 12000
         });
         showToast('Игроки получили сообщение о хелпере');
+        openHelperResult(matchId);
     } catch (e) { showToast('Не получилось вмешаться'); }
 }
 
@@ -1380,8 +1475,9 @@ function initFlare() {
     loadProfile(true);
     startKeepAlive();
     clearInterval(profilePollTimer);
-    profilePollTimer = setInterval(() => loadProfile(true), 7000);
+    profilePollTimer = setInterval(() => { loadProfile(true); pollMatchPresence(); }, 7000);
     setTimeout(() => { if (!profile.registered) openRegistration(false); }, 800);
+    setTimeout(pollMatchPresence, 2500);
 }
 
 function copyWinterCode(e) {
@@ -1399,3 +1495,525 @@ document.addEventListener('DOMContentLoaded', () => {
     initFlare();
     if (new URLSearchParams(location.search).get('tab') === 'match') openMatchFlow();
 });
+
+/* ============================================================
+   v2: крупные панели, живые украшения, хелперы и модерация.
+   ============================================================ */
+
+/* --- звук и всплывающее сообщение хелпера ------------------- */
+let helperSound = null;
+function playHelperSound() {
+    try {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) return;
+        helperSound = helperSound || new Ctx();
+        const ctx = helperSound;
+        if (ctx.state === 'suspended') ctx.resume();
+        const now = ctx.currentTime;
+        [523.25, 659.25, 783.99, 1046.5].forEach((freq, i) => {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.value = freq;
+            const at = now + i * 0.09;
+            gain.gain.setValueAtTime(0.0001, at);
+            gain.gain.exponentialRampToValueAtTime(0.2, at + 0.02);
+            gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.36);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(at);
+            osc.stop(at + 0.4);
+        });
+    } catch (e) { /* звук не критичен */ }
+}
+
+function helperAnnounce(name) {
+    playHelperSound();
+    haptic('heavy');
+    const old = document.querySelector('.helper-popup');
+    if (old) old.remove();
+    const box = document.createElement('div');
+    box.className = 'helper-popup';
+    box.innerHTML = `<span class="hp-ico">🛡</span><span class="hp-text"><b>Хелпер в матче</b><span>${escapeHtml(name)} зашёл проверить ваш матч. Не выходите из игры.</span></span>`;
+    document.body.appendChild(box);
+    setTimeout(() => {
+        box.classList.add('hide');
+        setTimeout(() => box.remove(), 420);
+    }, 6000);
+}
+
+/* --- бан: серая кнопка и большой баннер -------------------- */
+function applyBanState() {
+    const ban = profile.ban;
+    const banner = document.getElementById('ban-banner');
+    const btn = document.getElementById('play-btn');
+    if (banner) {
+        if (ban) {
+            const until = ban.until ? new Date(ban.until * 1000).toLocaleString() : 'навсегда';
+            banner.style.display = 'block';
+            banner.innerHTML = `<b>ВЫ ЗАБАНЕНЫ</b><span>Причина: ${escapeHtml(ban.reason || 'нарушение правил')}<br>Срок: ${until}</span>`;
+        } else {
+            banner.style.display = 'none';
+            banner.innerHTML = '';
+        }
+    }
+    if (btn) {
+        if (ban) {
+            btn.disabled = true;
+            btn.classList.add('is-banned');
+            btn.textContent = 'ВЫ ЗАБАНЕНЫ';
+        } else {
+            btn.disabled = false;
+            btn.classList.remove('is-banned');
+            btn.textContent = 'ИГРАТЬ';
+        }
+    }
+}
+
+/* --- активный матч: кнопка возврата ------------------------ */
+let presenceBusy = false;
+async function pollMatchPresence() {
+    if (presenceBusy || !currentUser) return;
+    presenceBusy = true;
+    try {
+        const st = await api(`/api/match/state?user_id=${encodeURIComponent(currentUser.id)}&league=${currentLeague}`, { timeout: 7000 });
+        if (st && st.match && st.phase !== 'done' && st.phase !== 'idle') {
+            if (!matchState.match || matchState.match.id !== st.match.id) {
+                matchState = { phase: st.phase, queue: st.queue || 0, wait: st.wait || 0, match: st.match };
+                matchRenderSig = '';
+            }
+        } else if (matchState.match && !document.getElementById('match-modal')?.classList.contains('active')) {
+            matchState = { phase: 'idle', queue: 0, wait: 0, match: null };
+        }
+    } catch (e) { /* сеть недоступна */ }
+    presenceBusy = false;
+    applyMatchPresence();
+}
+
+function applyMatchPresence() {
+    const btn = document.getElementById('resume-match-btn');
+    if (!btn) return;
+    const active = !!(matchState.match && matchState.phase !== 'done' && matchState.phase !== 'idle');
+    btn.style.display = active ? 'block' : 'none';
+    if (active) {
+        btn.textContent = matchState.phase === 'live' ? 'ВЕРНУТЬСЯ В МАТЧ · ИДЁТ' : 'ВЕРНУТЬСЯ В МАТЧ';
+    }
+}
+
+async function leaveCurrentMatch() {
+    const id = matchState.match && matchState.match.id;
+    haptic('heavy');
+    try {
+        const res = await api('/api/match/dodge', {
+            method: 'POST', body: { user_id: currentUser.id, match_id: id }, timeout: 12000
+        });
+        if (res && res.cancelled) showToast('Игра отменена: 4 игрока вышли');
+        else showToast(`Вы вышли из матча (${(res && res.dodged) || 1}/4)`);
+    } catch (e) { showToast('Попробуй ещё раз'); }
+    closeMatchModal();
+    matchState = { phase: 'idle', queue: 0, wait: 0, match: null };
+    matchRenderSig = '';
+    applyMatchPresence();
+    loadProfile(true);
+}
+
+/* --- жалоба на игрока -------------------------------------- */
+const REPORT_REASONS = [
+    ['cheat', 'Читерство / сторонние ПО'],
+    ['toxic', 'Оскорбления'],
+    ['flood', 'Флуд'],
+    ['afk', 'АФК / не зашёл'],
+    ['throw', 'Сливает игру / подставной результат'],
+    ['other', 'Другое']
+];
+let reportTarget = '';
+let reportReason = '';
+
+function playerById(id) {
+    const list = (matchState.match && matchState.match.players) || [];
+    let p = list.find(x => String(x.id) === String(id));
+    if (p) return p;
+    for (const h of historyCache) {
+        p = (h.players || []).find(x => String(x.id) === String(id));
+        if (p) return p;
+    }
+    return null;
+}
+
+function openReport(id) {
+    reportTarget = String(id);
+    reportReason = '';
+    haptic('light');
+    const p = playerById(id);
+    const label = document.getElementById('report-target');
+    if (label) label.textContent = p ? `Игрок: ${p.name} · ${p.elo} эло` : `ID: ${id}`;
+    const box = document.getElementById('report-reasons');
+    if (box) {
+        box.innerHTML = REPORT_REASONS.map(([key, text]) =>
+            `<button class="report-reason" data-reason="${key}" onclick="pickReportReason('${key}')">${text}</button>`).join('');
+    }
+    const file = document.getElementById('report-file');
+    if (file) file.value = '';
+    const fileName = document.getElementById('report-file-name');
+    if (fileName) fileName.textContent = 'Прикрепить доказательство (скриншот или видео до 20 МБ)';
+    const note = document.getElementById('report-note');
+    if (note) note.value = '';
+    openModal('report-modal');
+}
+
+function pickReportReason(key) {
+    reportReason = key;
+    haptic('light');
+    document.querySelectorAll('.report-reason').forEach(b => b.classList.toggle('selected', b.dataset.reason === key));
+}
+
+function reportPick(input) {
+    const file = input.files && input.files[0];
+    const name = document.getElementById('report-file-name');
+    if (!file) {
+        if (name) name.textContent = 'Прикрепить доказательство (скриншот или видео до 20 МБ)';
+        return;
+    }
+    if (file.size > 20 * 1024 * 1024) {
+        input.value = '';
+        showToast('Файл больше 20 МБ');
+        return;
+    }
+    if (name) name.textContent = file.name;
+}
+
+async function submitReport() {
+    const input = document.getElementById('report-file');
+    const file = input && input.files && input.files[0];
+    if (!reportReason) { showToast('Выбери причину'); return; }
+    if (!file) { showToast('Прикрепи доказательство'); return; }
+    const note = (document.getElementById('report-note')?.value || '').trim();
+    const form = new FormData();
+    form.append('user_id', String(currentUser.id));
+    form.append('target_id', reportTarget);
+    form.append('reason', (REPORT_REASONS.find(r => r[0] === reportReason) || [, reportReason])[1]);
+    form.append('note', note);
+    form.append('evidence', file);
+    try {
+        const res = await fetch(API_BASE + '/api/report', { method: 'POST', body: form });
+        const data = await res.json();
+        if (!data.ok) throw new Error(data.error || 'bad');
+        closeModal('report-modal');
+        showToast('Жалоба отправлена хелперам');
+    } catch (e) {
+        showToast('Жалоба не ушла, попробуй ещё раз');
+    }
+}
+
+/* --- карточка игрока и модерация --------------------------- */
+let playerCardData = null;
+
+async function openPlayerCard(id, data) {
+    haptic('light');
+    let p = data || playerById(id);
+    if (!p && isHelper()) {
+        try {
+            const res = await api(`/api/mod/search?user_id=${currentUser.id}&q=${encodeURIComponent(id)}`, { timeout: 10000 });
+            p = (res.players || [])[0] || null;
+        } catch (e) { /* нет сети */ }
+    }
+    if (!p) { showToast('Профиль не найден'); return; }
+    playerCardData = p;
+    const body = document.getElementById('player-card-body');
+    if (!body) return;
+    const isSelf = String(p.id) === String(currentUser.id);
+    const canMod = isHelper() && !isSelf;
+    body.innerHTML = `
+        <div class="player-card-head">
+            ${playerAvatarHtml(p)}
+            <div>
+                <div class="player-card-name">${escapeHtml(p.name || 'Игрок')}</div>
+                <div class="player-card-meta">ID: ${escapeHtml(String(p.id))}${p.game_id ? ' · ' + escapeHtml(p.game_id) : ''}</div>
+                <div class="player-card-meta">${escapeHtml(levelLabel(p.level))} · ${p.elo} эло</div>
+            </div>
+        </div>
+        <div class="player-stat-grid">
+            <span>Эло<b>${p.elo}</b></span>
+            <span>Уровень<b>${p.level || 1}</b></span>
+            <span>Игр<b>${p.games || 0}</b></span>
+        </div>
+        ${p.ban ? `<p class="mod-note"><b>Бан:</b> ${escapeHtml(p.ban.reason || '')}</p>` : ''}
+        ${p.mute ? `<p class="mod-note"><b>Мут:</b> ${escapeHtml(p.mute.reason || '')}</p>` : ''}
+        <button class="big-action mod-ban">ПОЖАЛОВАТЬСЯ НА ИГРОКА</button>
+        ${canMod ? `<div class="mod-actions">
+            <button class="big-action mod-check" onclick="openModAction('check','${p.id}')">ВЫЗВАТЬ НА ПРОВЕРКУ ЧИТОВ</button>
+            <button class="big-action mod-ban" onclick="openModAction('ban','${p.id}')">ЗАБАНИТЬ</button>
+            <button class="big-action mod-mute" onclick="openModAction('mute','${p.id}')">ЗАМУТИТЬ</button>
+        </div>` : ''}
+        ${isHelper() ? '<p class="mod-note" style="margin-top:10px;">Мут: игрок не может писать в чатах, но может писать в поддержку. Бан: нельзя играть и писать в чатах.</p>' : ''}`;
+    body.querySelector('.mod-ban')?.addEventListener('click', () => { closeModal('player-card-modal'); openReport(p.id); });
+    openStackModal('player-card-modal');
+}
+
+/* Модалка поверх другой модалки: не закрывает окно под ней. */
+function openStackModal(id) {
+    const el = document.getElementById(id);
+    if (el) el.classList.add('active');
+}
+
+function levelLabel(level) {
+    return `FACEIT уровень ${level || 1}`;
+}
+
+const MOD_REASONS = {
+    ban: [
+        ['Читерство / сторонние ПО', 720],
+        ['Оскорбления в чате', 24],
+        ['Флуд и спам', 24],
+        ['АФК / не зашёл в матч', 24],
+        ['Слив игры / подставной результат', 168],
+        ['Мошенничество', 0]
+    ],
+    mute: [
+        ['Оскорбления в чате', 24],
+        ['Флуд и спам', 24],
+        ['Провокации и токсичность', 24],
+        ['Другое', 24]
+    ]
+};
+let modAction = '';
+let modTarget = '';
+
+function openModAction(action, targetId) {
+    if (!isHelper()) return;
+    modAction = action;
+    modTarget = String(targetId);
+    const p = playerById(targetId) || playerCardData || {};
+    const title = action === 'ban' ? 'Бан игрока' : action === 'mute' ? 'Мут игрока' : 'Проверка читов';
+    haptic('medium');
+    document.getElementById('mod-action-title').textContent = title.toUpperCase();
+    document.getElementById('mod-action-target').textContent = `${p.name || 'Игрок'} · ID ${modTarget}`;
+    const reasons = document.getElementById('mod-reason');
+    const hours = document.getElementById('mod-hours');
+    if (reasons) {
+        const list = MOD_REASONS[action] || [];
+        reasons.innerHTML = list.map(([text]) => `<option value="${text}">${text}</option>`).join('');
+        reasons.style.display = list.length ? 'block' : 'none';
+        if (list.length && hours) hours.value = String(list[0][1]);
+    }
+    if (hours) hours.style.display = action === 'check' ? 'none' : 'block';
+    document.getElementById('mod-action-confirm').textContent = action === 'check' ? 'ВЫЗВАТЬ' : 'ПРИМЕНИТЬ';
+    openStackModal('mod-action-modal');
+}
+
+async function confirmModAction() {
+    if (!modTarget || !modAction) return;
+    const reason = modAction === 'check' ? 'Проверка читов' : (document.getElementById('mod-reason')?.value || 'Нарушение правил');
+    const hours = modAction === 'check' ? 0 : Number(document.getElementById('mod-hours')?.value || 24);
+    try {
+        await api('/api/mod/action', {
+            method: 'POST',
+            body: { user_id: currentUser.id, target_id: modTarget, action: modAction, reason, hours },
+            timeout: 12000
+        });
+        closeModal('mod-action-modal');
+        closeModal('player-card-modal');
+        showToast(modAction === 'ban' ? 'Игрок забанен' : modAction === 'mute' ? 'Игрок получил мут' : 'Игрок вызван на проверку');
+        const p = playerById(modTarget);
+        if (p) p.pending = true;
+    } catch (e) {
+        showToast('Не получилось. Попробуй ещё раз');
+    }
+}
+
+let helperSearchCache = [];
+
+async function searchHelperPlayers() {
+    const input = document.getElementById('helper-search');
+    const q = (input?.value || '').trim();
+    const box = document.getElementById('helper-search-results');
+    if (!box) return;
+    if (!q) { box.innerHTML = '<p class="empty-hint">Введи ник или ID.</p>'; return; }
+    box.innerHTML = '<p class="empty-hint">Поиск…</p>';
+    try {
+        const res = await api(`/api/mod/search?user_id=${currentUser.id}&q=${encodeURIComponent(q)}`, { timeout: 12000 });
+        helperSearchCache = res.players || [];
+        box.innerHTML = helperSearchCache.length ? helperSearchCache.map((p, i) => `
+            <button class="helper-log-line" onclick="openSearchPlayer(${i})">
+                <span>${p.level || 1} lvl</span>
+                <b>${escapeHtml(p.nick || p.name || 'Игрок')} · ${p.elo} эло · ID ${p.id}</b>
+            </button>`).join('') : '<p class="empty-hint">Никого не нашли. Проверь ник или найди по ID.</p>';
+    } catch (e) {
+        box.innerHTML = '<p class="empty-hint">Сервер просыпается.</p>';
+    }
+}
+
+function openSearchPlayer(index) {
+    const p = helperSearchCache[index];
+    if (p) openPlayerCard(p.id, p);
+}
+
+/* --- итоги матча для хелпера ------------------------------- */
+let helperResultMatch = null;
+
+async function openHelperResult(matchId) {
+    if (!isHelper()) return;
+    haptic('medium');
+    const box = document.getElementById('helper-result-body');
+    if (box) box.innerHTML = '<p class="empty-hint">Загрузка…</p>';
+    openModal('helper-result-modal');
+    try {
+        const res = await api(`/api/match/info?match_id=${matchId}&user_id=${currentUser.id}`, { timeout: 12000 });
+        if (!res || !res.ok) throw new Error('bad');
+        helperResultMatch = res.match;
+        renderHelperResult(res.match, res.live);
+    } catch (e) {
+        if (box) box.innerHTML = '<p class="empty-hint">Матч не найден.</p>';
+    }
+}
+
+function renderHelperResult(m, live) {
+    const box = document.getElementById('helper-result-body');
+    if (!box || !m) return;
+    const players = m.players || [];
+    const team = side => players.filter(p => (p.side || (players.indexOf(p) < 5 ? 'a' : 'b')) === side);
+    const rows = side => team(side).map(p => `
+        <div class="hresult-row" onclick="openPlayerCard('${p.id}')">
+            ${playerAvatarHtml(p)}
+            <span style="flex:1;min-width:0;"><b>${escapeHtml(p.name || 'Игрок')}</b><br><i>${p.elo || 1000} эло · lvl ${p.level || 1}${p.result ? ' · ' + (p.result === 'win' ? 'победа' : 'поражение') : ''}</i></span>
+            <span class="p-report">›</span>
+        </div>`).join('');
+    const score = m.rounds_a ? `${m.rounds_a}:${m.rounds_b}` : '—';
+    const done = m.phase === 'done' || !live;
+    box.innerHTML = `
+        <p class="match-status">${escapeHtml(m.map || 'Карта не выбрана')} · счёт <b>${score}</b> · ${done ? 'матч завершён' : 'матч идёт'}</p>
+        <div class="hresult-teams">
+            <div class="hresult-team"><div class="hresult-team-title">Команда #1 · CT</div>${rows('a') || '<p class="empty-hint">Пусто</p>'}</div>
+            <div class="hresult-team"><div class="hresult-team-title">Команда #2 · T</div>${rows('b') || '<p class="empty-hint">Пусто</p>'}</div>
+        </div>
+        ${m.cancel_reason ? `<p class="mod-note">Отменён: ${escapeHtml(m.cancel_reason)}</p>` : ''}
+        ${done ? '<p class="mod-note">Матч уже закрыт. Эло начислено.</p>' : `
+        <div class="hresult-actions">
+            <button class="big-action win-team" onclick="helperFinish('a')">КОМАНДА #1 ВЫИГРАЛА · +25 ЭЛО</button>
+            <button class="big-action lose-team" onclick="helperFinish('b')">КОМАНДА #2 ВЫИГРАЛА · +25 ЭЛО</button>
+            <button class="big-action cancel-team" onclick="helperCancelAsk()">МАТЧ ОТМЕНЁН · +0 ЭЛО</button>
+        </div>
+        <div id="helper-cancel-box" style="display:none; margin-top:8px;">
+            <textarea id="helper-cancel-reason" class="promo-input textarea" placeholder="Напишите причину отмены. Её увидят все игроки."></textarea>
+            <button class="send-btn btn-reject" onclick="helperCancelConfirm()">ОТПРАВИТЬ ОТМЕНУ</button>
+        </div>`}
+        <button class="close-btn close-btn-muted" onclick="closeModal('helper-result-modal')">Закрыть</button>`;
+}
+
+async function helperFinish(side) {
+    if (!helperResultMatch) return;
+    haptic('heavy');
+    try {
+        await api('/api/match/helper', {
+            method: 'POST',
+            body: { user_id: currentUser.id, match_id: helperResultMatch.id, action: 'finish', result: side },
+            timeout: 15000
+        });
+        showToast(side === 'a' ? 'Победа команды #1. Эло начислено' : 'Победа команды #2. Эло начислено');
+        closeModal('helper-result-modal');
+    } catch (e) { showToast('Не получилось. Попробуй ещё раз'); }
+}
+
+function helperCancelAsk() {
+    const box = document.getElementById('helper-cancel-box');
+    if (box) box.style.display = 'block';
+}
+
+async function helperCancelConfirm() {
+    if (!helperResultMatch) return;
+    const reason = (document.getElementById('helper-cancel-reason')?.value || '').trim();
+    if (!reason) { showToast('Напиши причину отмены'); return; }
+    try {
+        await api('/api/match/helper', {
+            method: 'POST',
+            body: { user_id: currentUser.id, match_id: helperResultMatch.id, action: 'cancel', reason },
+            timeout: 15000
+        });
+        closeModal('helper-result-modal');
+        showToast('Матч отменён, все игроки получили сообщение');
+    } catch (e) { showToast('Не получилось. Попробуй ещё раз'); }
+}
+
+/* --- демки ------------------------------------------------- */
+function demoPick(input) {
+    const file = input.files && input.files[0];
+    const label = document.getElementById('demo-file-name');
+    if (!file) { if (label) label.textContent = 'Прикрепить файл до 30 МБ'; return; }
+    if (file.size > 30 * 1024 * 1024) {
+        input.value = '';
+        showToast('Файл больше 30 МБ');
+        return;
+    }
+    if (label) label.textContent = `${file.name} · ${(file.size / 1048576).toFixed(1)} МБ`;
+}
+
+async function openDemos() {
+    haptic('light');
+    openModal('demos-modal');
+    await loadDemos();
+}
+
+async function loadDemos() {
+    const box = document.getElementById('demos-list');
+    if (!box) return;
+    box.innerHTML = '<p class="empty-hint">Загрузка…</p>';
+    try {
+        const res = await api('/api/demos', { timeout: 12000 });
+        const list = res.demos || [];
+        box.innerHTML = list.length ? list.map(d => `
+            <div class="demo-row">
+                <span class="demo-main"><b>${escapeHtml(d.title || 'Хайлайт')}</b><i>${escapeHtml(d.nick || 'Игрок')} · ${(d.size / 1048576).toFixed(1)} МБ · ${new Date((d.ts || 0) * 1000).toLocaleDateString()}</i></span>
+                <a class="demo-dl" href="${API_BASE}/api/demos/file/${encodeURIComponent(d.file)}" target="_blank" rel="noopener">Скачать</a>
+            </div>`).join('') : '<p class="empty-hint">Демок пока нет. Будь первым.</p>';
+    } catch (e) {
+        box.innerHTML = '<p class="empty-hint">Сервер просыпается, попробуй ещё раз.</p>';
+    }
+}
+
+async function uploadDemo() {
+    const input = document.getElementById('demo-file');
+    const file = input && input.files && input.files[0];
+    if (!file) { showToast('Прикрепи файл'); return; }
+    const title = (document.getElementById('demo-title')?.value || '').trim() || 'Хайлайт';
+    const form = new FormData();
+    form.append('user_id', String(currentUser.id));
+    form.append('title', title);
+    form.append('file', file);
+    showToast('Загружаем демку…');
+    try {
+        const res = await fetch(API_BASE + '/api/demos', { method: 'POST', body: form });
+        const data = await res.json();
+        if (!data.ok) throw new Error(data.error || 'bad');
+        if (input) input.value = '';
+        const label = document.getElementById('demo-file-name');
+        if (label) label.textContent = 'Прикрепить файл до 30 МБ';
+        const titleInput = document.getElementById('demo-title');
+        if (titleInput) titleInput.value = '';
+        showToast('Демка загружена');
+        await loadDemos();
+    } catch (e) {
+        showToast('Демка не загрузилась');
+    }
+}
+
+/* --- поддержка: хелперы или разработчик -------------------- */
+function startSupport(kind) {
+    haptic('light');
+    const hint = document.getElementById('support-target-hint');
+    const area = document.getElementById('support-message');
+    const label = kind === 'dev' ? 'Главный разработчик' : 'Хелперы';
+    if (hint) hint.textContent = `Сообщение уйдёт: ${label}.`;
+    if (area) {
+        const clean = area.value.replace(/^\[[^\]]+\]\s*/, '');
+        area.value = `[${label}] ${clean}`.trim();
+        area.focus();
+    }
+    showToast(`Поддержка: ${label}`);
+}
+
+/* --- короткий текст уведомления ---------------------------- */
+function matchNotifyBrief(n) {
+    const text = String(n.text || '').replace(/\s+/g, ' ').trim();
+    if (text.length <= 110) return text;
+    return text.slice(0, 107) + '…';
+}

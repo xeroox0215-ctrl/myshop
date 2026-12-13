@@ -56,6 +56,11 @@ FRAMES = [
     {"id": "aurora", "name": "Аврора", "cls": "aurora", "colors": ["#22d3ee", "#a855f7", "#f472b6"]},
 ]
 DECOR = [
+    {"id": "monkey", "name": "Обезьяна"},
+    {"id": "tiger", "name": "Тигр"},
+    {"id": "ak", "name": "AK-47"},
+    {"id": "glock", "name": "Glock"},
+    {"id": "tree", "name": "Ёлка"},
     {"id": "moon", "name": "Луна"},
     {"id": "star", "name": "Звезда"},
     {"id": "bolt", "name": "Молния"},
@@ -73,6 +78,12 @@ admin_log_items = []
 helper_chat = []
 ARCHIVE_DIR = os.path.join(DATA_DIR, "archive")
 os.makedirs(ARCHIVE_DIR, exist_ok=True)
+REPORT_DIR = os.path.join(DATA_DIR, "reports")
+os.makedirs(REPORT_DIR, exist_ok=True)
+DEMO_DIR = os.path.join(DATA_DIR, "demos")
+os.makedirs(DEMO_DIR, exist_ok=True)
+DEMO_FILE = os.path.join(DATA_DIR, "demos.json")
+demos = []
 LOG_ARCHIVE_AFTER = 2 * 60 * 60   # лог старше 2 часов уходит в архив
 
 
@@ -170,8 +181,8 @@ def save_log():
 
 
 # ------------------------------------------------------------------ лог админа
-def admin_log(text, tg=True):
-    """Пишет событие в журнал и в личку админа. Только админ это видит."""
+def admin_log(text, tg=False):
+    """Пишет событие в журнал. В бота — только важное (tg=True)."""
     item = {"ts": time.time(), "text": str(text)}
     with flare_lock:
         admin_log_items.append(item)
@@ -231,7 +242,18 @@ def premium_active(prof):
     return bool(prof) and float(prof.get("premium_until") or 0) > time.time()
 
 
-def push_notif(user_id, text, match_id=None, kind="info"):
+def active_punishment(prof, key):
+    """Активный бан или мут: None, если срока нет или срок истёк."""
+    item = (prof or {}).get(key) or {}
+    if not item:
+        return None
+    until = float(item.get("until") or 0)
+    if until and until < time.time():
+        return None
+    return item
+
+
+def push_notif(user_id, text, match_id=None, kind="info", map_name="", tg=True):
     uid = str(user_id or "").strip()
     if not uid:
         return
@@ -240,9 +262,13 @@ def push_notif(user_id, text, match_id=None, kind="info"):
         item = {"ts": time.time(), "text": str(text)[:400], "kind": kind}
         if match_id:
             item["match_id"] = str(match_id)
+        if map_name:
+            item["map"] = str(map_name)
         prof.setdefault("notifs", []).append(item)
         prof["notifs"] = prof["notifs"][-30:]
     save_profiles()
+    if not tg:
+        return
     threading.Thread(
         target=core.tg_call,
         args=("sendMessage", {"chat_id": uid, "text": text[:3500],
@@ -318,6 +344,8 @@ def profile_public(prof):
         "notifs": notifs,
         "frames": FRAMES,
         "decorations": DECOR,
+        "ban": active_punishment(prof, "ban"),
+        "mute": active_punishment(prof, "mute"),
     }
 
 
@@ -649,15 +677,39 @@ def to_helper(match, reason):
         f"⚠ Матч {match['id']} ушёл хелперам: {reason}.\n"
         f"Карта: {match.get('map') or '—'}, игроки: "
         + ", ".join(p["name"] for p in match["players"])
-        + "\nСкриншоты: " + str(sum(1 for r in match.get('results', []) if r.get('shot')))
+        + "\nСкриншоты: " + str(sum(1 for r in match.get('results', []) if r.get('shot'))),
+        tg=True,
     )
     for p in match["players"]:
         if not p.get("is_bot"):
             push_notif(p["id"], "Хелпер проверяет ваш матч. Ожидайте решения.",
-                       match_id=match.get("id"), kind="helper")
+                       match_id=match.get("id"), kind="helper", tg=False)
 
 
-def finish_match(match, winner, source="решение админа", helper_name=""):
+def cancel_match(match, reason, by="Хелпер"):
+    """Матч отменён: эло не меняется ни у кого."""
+    if match.get("phase") == "done":
+        return
+    match["phase"] = "done"
+    match["winner"] = "cancel"
+    match["phase_at"] = time.time()
+    match["cancel_reason"] = str(reason or "Матч отменён")[:200]
+    match["helper"] = match.get("helper") or ""
+    match["rounds_a"] = 0
+    match["rounds_b"] = 0
+    history.append(history_entry(match, "cancel", f"отмена: {reason}"))
+    if len(history) > 300:
+        del history[:100]
+    save_matches()
+    text = f"Матч отменён. Причина: {match['cancel_reason']}\n+0 эло."
+    for p in match["players"]:
+        if p.get("is_bot"):
+            continue
+        push_notif(p["id"], text, match_id=match.get("id"), kind="match", map_name=match.get("map") or "")
+    admin_log(f"⛔ Матч {match['id']} отменён ({by}): {reason}", tg=True)
+
+
+def finish_match(match, winner, source="решение админа", helper_name="", winning_side=None):
     if match.get("phase") == "done":
         return
     match["phase"] = "done"
@@ -673,18 +725,23 @@ def finish_match(match, winner, source="решение админа", helper_nam
     history.append(history_entry(match, winner, source))
     if len(history) > 300:
         del history[:100]
-    for p in match["players"]:
+    for index, p in enumerate(match["players"]):
         if p.get("is_bot"):
             continue
         prof = get_profile(p.get("id"))
         if not prof:
             continue
-        delta = 25 if winner == "win" else -25
+        my_side = "a" if index < 5 else "b"
+        if winning_side in ("a", "b"):
+            won = my_side == winning_side
+        else:
+            won = winner == "win"
+        delta = 25 if won else -25
         with flare_lock:
             prof["elo"] = max(100, int(prof.get("elo") or 1000) + delta)
             prof["games"] = int(prof.get("games") or 0) + 1
             prof["calib"] = min(10, int(prof.get("calib") or 0) + 1)
-            if winner == "win":
+            if won:
                 prof["wins"] = int(prof.get("wins") or 0) + 1
             else:
                 prof["losses"] = int(prof.get("losses") or 0) + 1
@@ -692,18 +749,22 @@ def finish_match(match, winner, source="решение админа", helper_nam
     save_matches()
     admin_log(
         f"🏁 Матч {match['id']} завершён: {'победа' if winner == 'win' else 'поражение'} "
-        f"стороны игрока? Источник: {source}. Карта: {match.get('map') or '—'}."
+        f"стороны игрока? Источник: {source}. Карта: {match.get('map') or '—'}.",
+        tg=True,
     )
-    for p in match["players"]:
+    for index, p in enumerate(match["players"]):
         if p.get("is_bot"):
             continue
+        my_side = "a" if index < 5 else "b"
+        won = (my_side == winning_side) if winning_side in ("a", "b") else (winner == "win")
         push_notif(
             p["id"],
-            ("Матч засчитан: победа." if winner == "win" else "Матч засчитан: поражение.")
+            ("Матч засчитан: победа. +25 эло." if won else "Матч засчитан: поражение. -25 эло.")
             + f"\nИсточник: {source}. Карта {match.get('map') or '—'}, "
-            f"счёт {match.get('rounds_a')}:{match.get('rounds_b')}. Рейтинг обновлён.",
+            f"счёт {match.get('rounds_a')}:{match.get('rounds_b')}.",
             match_id=match.get("id"),
             kind="match",
+            map_name=match.get("map") or "",
         )
 
 
@@ -723,6 +784,7 @@ def history_entry(match, winner, source=""):
         "finished": time.time(),
         "source": source,
         "helper": match.get("helper_in") or match.get("helper") or "",
+        "cancel_reason": match.get("cancel_reason") or "",
         "players": [
             {
                 "id": p.get("id"),
@@ -850,6 +912,9 @@ def api_match_join():
     league = data.get("league") if data.get("league") in queues else "normal"
     prof = get_profile(uid, data.get("name"))
     prof["username"] = str(data.get("username") or prof.get("username") or "")[:40]
+    ban = active_punishment(prof, "ban")
+    if ban:
+        return jsonify({"ok": False, "error": "banned", "ban": ban}), 403
 
     existing = find_match_of(uid)
     if existing:
@@ -940,7 +1005,7 @@ def api_match_room():
     for p in match["players"]:
         if not p.get("is_bot"):
             push_notif(p["id"], f"Код комнаты: {code}. Заходите в игру!",
-                       match_id=match.get("id"), kind="match")
+                       match_id=match.get("id"), kind="match", tg=False)
     admin_log(f"Матч {match['id']}: хост {player_of(match, uid)['name']} создал комнату {code}.")
     return jsonify({"ok": True, "match": public_match(match, uid)})
 
@@ -1069,13 +1134,24 @@ def api_match_helper():
     uid = str(data.get("user_id") or "")
     if uid != str(core.ADMIN_ID):
         return jsonify({"ok": False, "error": "forbidden"}), 403
+    if not is_helper(uid):
+        return jsonify({"ok": False, "error": "forbidden"}), 403
     match = matches.get(str(data.get("match_id") or ""))
     if not match:
         return jsonify({"ok": False, "error": "no_match"}), 404
-    helper = str(data.get("helper") or "Хелпер")
-    if data.get("action") == "finish":
-        finish_match(match, "win" if data.get("result") == "win" else "lose",
-                     "проверка хелпера", helper_name=f"Хелпер — {helper}")
+    prof = profiles.get(uid) or {}
+    helper = str(data.get("helper") or prof.get("nick") or prof.get("name") or "Хелпер")
+    action = str(data.get("action") or "")
+    if action == "cancel":
+        cancel_match(match, str(data.get("reason") or "Матч отменён хелпером"), by=f"Хелпер — {helper}")
+        return jsonify({"ok": True, "match": public_match(match, uid)})
+    if action == "finish":
+        side = str(data.get("result") or "")
+        if side in ("a", "b"):
+            finish_match(match, "win", "решение хелпера", helper_name=f"Хелпер — {helper}", winning_side=side)
+        else:
+            finish_match(match, "win" if side == "win" else "lose",
+                         "проверка хелпера", helper_name=f"Хелпер — {helper}")
         return jsonify({"ok": True, "match": public_match(match, uid)})
     match["phase"] = "helper"
     match["phase_at"] = time.time()
@@ -1083,7 +1159,7 @@ def api_match_helper():
     save_matches()
     for p in match["players"]:
         if not p.get("is_bot"):
-            push_notif(p["id"], match["helper"], match_id=match.get("id"), kind="helper")
+            push_notif(p["id"], match["helper"], match_id=match.get("id"), kind="helper", tg=False)
     admin_log(f"Хелпер {helper} взял матч {match['id']} на проверку.")
     return jsonify({"ok": True, "match": public_match(match, uid)})
 
@@ -1412,8 +1488,12 @@ def api_profile_avatar():
     if not file or not file.filename:
         return jsonify({"ok": False, "error": "no_file"}), 400
     ext = os.path.splitext(file.filename)[1].lower()
-    if ext not in (".gif", ".png", ".jpg", ".jpeg", ".webp"):
+    if ext not in (".gif", ".png", ".jpg", ".jpeg", ".webp", ".mp4", ".webm", ".mov"):
         return jsonify({"ok": False, "error": "bad_type"}), 400
+    blob = file.read()
+    if len(blob) > 10 * 1024 * 1024:
+        return jsonify({"ok": False, "error": "too_big"}), 413
+    file.stream.seek(0)
     folder = os.path.join(DATA_DIR, "avatars")
     os.makedirs(folder, exist_ok=True)
     name = f"{uid}-{uuid.uuid4().hex[:8]}{ext}"
@@ -1522,9 +1602,189 @@ def api_match_intervene():
     for p in match["players"]:
         if not p.get("is_bot"):
             push_notif(p["id"], f"🛡 Хелпер {name} зашёл к вам и проверяет ваш матч. Не выходите из игры.",
-                       match_id=match.get("id"), kind="helper")
+                       match_id=match.get("id"), kind="helper", tg=False)
     admin_log(f"Хелпер {name} вмешался в матч {match.get('id')}.")
     return jsonify({"ok": True, "match": public_match(match, uid)})
+
+
+@flare_bp.route("/api/match/dodge", methods=["POST"])
+def api_match_dodge():
+    """Выйти из матча. Четыре выхода — матч отменяется для всех."""
+    data = request.get_json(force=True, silent=True) or {}
+    uid = str(data.get("user_id") or "")
+    with flare_lock:
+        for name, queue in queues.items():
+            queues[name] = [q for q in queue if str(q["id"]) != uid]
+    match = matches.get(str(data.get("match_id") or "")) or find_match_of(uid)
+    if not match:
+        return jsonify({"ok": True, "cancelled": False, "dodged": 0})
+    player = player_of(match, uid)
+    if player:
+        player["dodged"] = True
+        player["confirmed"] = False
+    dodged = sum(1 for p in match["players"] if p.get("dodged"))
+    cancelled = False
+    if dodged >= 4 and match.get("phase") != "done":
+        cancel_match(match, f"Игру покинули {dodged} игрока", by="додж")
+        cancelled = True
+    else:
+        save_matches()
+        admin_log(f"Игрок {player.get('name') if player else uid} вышел из матча {match['id']} ({dodged}/4).", tg=False)
+    return jsonify({"ok": True, "cancelled": cancelled, "dodged": dodged,
+                    "match": public_match(match, uid)})
+
+
+# ------------------------------------------------------- модерация и жалобы
+@flare_bp.route("/api/mod/search", methods=["GET"])
+def api_mod_search():
+    uid = str(request.args.get("user_id") or "")
+    if not is_helper(uid):
+        return jsonify({"ok": False, "error": "forbidden"}), 403
+    q = str(request.args.get("q") or "").strip().lower()
+    if not q:
+        return jsonify({"ok": True, "players": []})
+    with flare_lock:
+        found = [p for p in profiles.values()
+                 if q in str(p.get("nick") or "").lower()
+                 or q in str(p.get("name") or "").lower()
+                 or q in str(p.get("game_id") or "").lower()
+                 or q == str(p.get("id"))]
+    found.sort(key=lambda p: int(p.get("elo") or 0), reverse=True)
+    return jsonify({"ok": True, "players": [profile_public(p) for p in found[:25]]})
+
+
+HOURS_DAY = 24 * 60 * 60
+
+
+@flare_bp.route("/api/mod/action", methods=["POST"])
+def api_mod_action():
+    data = request.get_json(force=True, silent=True) or {}
+    uid = str(data.get("user_id") or "")
+    if not is_helper(uid):
+        return jsonify({"ok": False, "error": "forbidden"}), 403
+    target = str(data.get("target_id") or "").strip()
+    prof = get_profile(target)
+    if not prof:
+        return jsonify({"ok": False, "error": "no_profile"}), 404
+    action = str(data.get("action") or "")
+    reason = str(data.get("reason") or "Нарушение правил")[:200]
+    hours = int(data.get("hours") or 0)
+    by = profiles.get(uid, {})
+    by_name = by.get("nick") or by.get("name") or "Хелпер"
+    until = time.time() + hours * HOURS_DAY if hours > 0 else 0
+    with flare_lock:
+        if action == "ban":
+            prof["ban"] = {"until": until, "reason": reason, "by": by_name, "ts": time.time()}
+            prof.pop("mute", None)
+        elif action == "mute":
+            prof["mute"] = {"until": until, "reason": reason, "by": by_name, "ts": time.time()}
+        elif action == "unban":
+            prof.pop("ban", None)
+        elif action == "unmute":
+            prof.pop("mute", None)
+        elif action == "check":
+            pass
+        else:
+            return jsonify({"ok": False, "error": "bad_action"}), 400
+    save_profiles()
+    term = f"до {time.strftime('%d.%m.%Y %H:%M', time.localtime(until))}" if until else "навсегда"
+    if action == "ban":
+        push_notif(target, f"Вы забанены. Причина: {reason}. Срок: {term}.", kind="mod")
+    elif action == "mute":
+        push_notif(target, f"Вам выдан мут. Причина: {reason}. Срок: {term}. В чатах писать нельзя, в поддержку можно.", kind="mod")
+    elif action == "check":
+        push_notif(target, "Вас вызвали на проверку читов. Откройте матч и ждите хелпера.", kind="mod")
+    admin_log(f"Модерация: {by_name} -> {prof.get('nick') or prof.get('name')} (ID {target}): {action}, причина: {reason}, срок: {term}.", tg=action in ("ban", "check"))
+    return jsonify({"ok": True, "profile": profile_public(prof)})
+
+
+@flare_bp.route("/api/report", methods=["POST"])
+def api_report():
+    data = request.form.to_dict() if request.content_type and "multipart/form-data" in request.content_type else (request.get_json(force=True, silent=True) or {})
+    uid = str(data.get("user_id") or "")
+    target = str(data.get("target_id") or "")
+    reason = str(data.get("reason") or "")[:120]
+    note = str(data.get("note") or "")[:600]
+    if not uid or not target or not reason:
+        return jsonify({"ok": False, "error": "bad_request"}), 400
+    saved = ""
+    file = request.files.get("evidence")
+    if file and file.filename:
+        ext = os.path.splitext(file.filename)[1].lower()
+        if ext not in (".png", ".jpg", ".jpeg", ".webp", ".gif", ".mp4", ".webm", ".mov"):
+            return jsonify({"ok": False, "error": "bad_type"}), 400
+        name = f"{uuid.uuid4().hex[:10]}{ext}"
+        path = os.path.join(REPORT_DIR, name)
+        file.save(path)
+        if os.path.getsize(path) > 20 * 1024 * 1024:
+            os.remove(path)
+            return jsonify({"ok": False, "error": "too_big"}), 413
+        saved = name
+    if not saved:
+        return jsonify({"ok": False, "error": "evidence_required"}), 400
+    reporter = profiles.get(uid) or {}
+    victim = get_profile(target) or {}
+    admin_log(
+        f"🚩 Жалоба от {reporter.get('nick') or reporter.get('name') or uid} "
+        f"на {victim.get('nick') or victim.get('name') or target} (ID {target}).\n"
+        f"Причина: {reason}.\nДоказательство: {saved}\nКомментарий: {note}",
+        tg=True,
+    )
+    return jsonify({"ok": True, "file": saved})
+
+
+@flare_bp.route("/api/reports/file/<name>")
+def api_report_file(name):
+    return send_from_directory(REPORT_DIR, name)
+
+
+# ------------------------------------------------------- демки
+@flare_bp.route("/api/demos", methods=["GET"])
+def api_demos_list():
+    return jsonify({"ok": True, "demos": list(demos)[-60:][::-1]})
+
+
+@flare_bp.route("/api/demos", methods=["POST"])
+def api_demos_upload():
+    uid = str(request.form.get("user_id") or "")
+    prof = get_profile(uid)
+    if not prof:
+        return jsonify({"ok": False, "error": "no_profile"}), 400
+    title = str(request.form.get("title") or "Хайлайт")[:60]
+    file = request.files.get("file")
+    if not file or not file.filename:
+        return jsonify({"ok": False, "error": "no_file"}), 400
+    ext = os.path.splitext(file.filename)[1].lower()
+    if ext not in (".mp4", ".webm", ".mov", ".dem", ".rar", ".zip"):
+        return jsonify({"ok": False, "error": "bad_type"}), 400
+    name = f"{uuid.uuid4().hex[:12]}{ext}"
+    path = os.path.join(DEMO_DIR, name)
+    file.save(path)
+    size = os.path.getsize(path)
+    if size > 30 * 1024 * 1024:
+        os.remove(path)
+        return jsonify({"ok": False, "error": "too_big"}), 413
+    item = {
+        "id": uuid.uuid4().hex[:8],
+        "title": title,
+        "file": name,
+        "size": size,
+        "ts": time.time(),
+        "user_id": uid,
+        "nick": prof.get("nick") or prof.get("name") or "Игрок",
+        "level": level_for(prof.get("elo")),
+    }
+    with flare_lock:
+        demos.append(item)
+        del demos[:-200]
+    _write_json(DEMO_FILE, demos[-200:])
+    admin_log(f"Демка: {item['nick']} залил «{title}» ({round(size / 1048576, 1)} МБ).", tg=False)
+    return jsonify({"ok": True, "demo": item})
+
+
+@flare_bp.route("/api/demos/file/<name>")
+def api_demo_file(name):
+    return send_from_directory(DEMO_DIR, name, as_attachment=True)
 
 
 @flare_bp.before_request
@@ -1552,6 +1812,9 @@ def init(app):
         save_state()
     else:
         load_state()
+    loaded = _read_json(DEMO_FILE, [])
+    if isinstance(loaded, list):
+        demos.extend(loaded)
     start_worker()
     core.log.info("flare: профилей %s, матчей %s", len(profiles), len(matches))
 
