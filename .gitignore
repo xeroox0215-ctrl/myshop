@@ -17,3 +17,6 @@ tunnel_url.txt
 cloudflared
 ngrok
 ngrok.tgz
+shots/
+artifacts/
+mockup/

@@ -12,9 +12,9 @@ const FLARE_MAP_IMG = {
 const FLARE_SIDES = ['CT', 'T'];
 
 const LEAGUES = {
-    normal: { ru: 'Обычная', en: 'Normal' },
-    qual: { ru: 'Квалификация', en: 'Qualification' },
-    pro: { ru: 'Про Лига', en: 'Pro League' }
+    normal: { ru: 'СТАРТ', en: 'START' },
+    qual: { ru: 'РЕЙТИНГ', en: 'RANKED' },
+    pro: { ru: 'ЭЛИТА', en: 'ELITE' }
 };
 
 const DEFAULT_FRAMES = [
@@ -37,22 +37,74 @@ const DEFAULT_DECOR = [
 ];
 const DECOR_GLYPH = { monkey: '🐒', tiger: '🐯', ak: '🔫', glock: '🔫', tree: '🎄', moon: '🌙', star: '⭐', bolt: '⚡', crown: '👑' };
 const DECOR_LABEL = { ak: 'AK-47', glock: 'GLOCK' };
+/* Нарисованные украшения вместо эмодзи. */
 const DECOR_SVG = {
-    ak: `<svg viewBox="0 0 64 26" width="40" height="17" aria-hidden="true">
-        <path d="M2 10 L12 8 L15 11 L11 16 L3 15 Z" fill="#c68a4d"/>
-        <path d="M22 15 L29 15 L27 24 L20 24 Z" fill="#c68a4d"/>
-        <rect x="12" y="9" width="25" height="7" rx="1.6" fill="#aab2be"/>
-        <rect x="35" y="10" width="27" height="2.6" rx="1" fill="#cfd6e2"/>
-        <rect x="40" y="6" width="5" height="3" rx="0.8" fill="#aab2be"/>
-        <rect x="16" y="15" width="4.4" height="7" rx="1.4" fill="#7d848f" transform="rotate(12 18 18)"/>
-        <rect x="28" y="12" width="9" height="3" rx="1" fill="#5b6068"/>
+    monkey: `<svg class="dec-svg" viewBox="0 0 64 64" aria-hidden="true">
+        <path d="M20 30 C22 20 30 16 32 16 C34 16 42 20 44 30 C46 40 40 50 32 50 C24 50 18 40 20 30Z" fill="#7a4a22"/>
+        <path d="M24 33 C25 25 29 21 32 21 C35 21 39 25 40 33 C41 41 37 46 32 46 C27 46 23 41 24 33Z" fill="#b98252"/>
+        <ellipse cx="32" cy="34" rx="6" ry="7" fill="#e8c39a"/>
+        <circle cx="29" cy="31" r="1.5" fill="#1b1109"/>
+        <circle cx="35" cy="31" r="1.5" fill="#1b1109"/>
+        <path d="M29.5 37 Q32 39.5 34.5 37" stroke="#4a2c14" stroke-width="1.2" fill="none" stroke-linecap="round"/>
+        <circle cx="18" cy="29" r="5" fill="#7a4a22"/><circle cx="18" cy="29" r="2.6" fill="#e8c39a"/>
+        <circle cx="46" cy="29" r="5" fill="#7a4a22"/><circle cx="46" cy="29" r="2.6" fill="#e8c39a"/>
+        <path d="M20 26 C18 18 22 13 26 11" stroke="#7a4a22" stroke-width="3.4" fill="none" stroke-linecap="round"/>
+        <path d="M44 26 C46 18 42 13 38 11" stroke="#7a4a22" stroke-width="3.4" fill="none" stroke-linecap="round"/>
+        <path d="M32 49 C33 55 39 56 41 52 C43 49 39 47 37 49" stroke="#7a4a22" stroke-width="3" fill="none" stroke-linecap="round"/>
+        <path d="M26 11 L36 11" stroke="#2f9d4e" stroke-width="2.4" stroke-linecap="round"/>
     </svg>`,
-    glock: `<svg viewBox="0 0 40 30" width="24" height="18" aria-hidden="true">
-        <rect x="3" y="6" width="31" height="7" rx="1.6" fill="#b6bec9"/>
-        <rect x="33" y="8" width="4" height="3" rx="1" fill="#cfd6e2"/>
-        <path d="M10 13 L20 13 L18 27 L10 27 Z" fill="#8a919c"/>
-        <path d="M19 13 L24 13 L27 21 L21 21 Z" fill="#5b6068"/>
-    </svg>`
+    tiger: `<svg class="dec-svg" viewBox="0 0 64 64" aria-hidden="true">
+        <path d="M12 20 L10 6 L23 14Z" fill="#e88b1d"/><path d="M52 20 L54 6 L41 14Z" fill="#e88b1d"/>
+        <path d="M12 20 L11.5 10 L20 15Z" fill="#ffc0a0"/><path d="M52 20 L52.5 10 L44 15Z" fill="#ffc0a0"/>
+        <path d="M32 10 C45 10 52 20 52 31 C52 45 43 54 32 54 C21 54 12 45 12 31 C12 20 19 10 32 10Z" fill="#f2921d"/>
+        <path d="M32 26 C38 26 42 30 42 36 C42 45 37 50 32 50 C27 50 22 45 22 36 C22 30 26 26 32 26Z" fill="#fff1e0"/>
+        <path d="M13 24 L21 27 L14 29Z" fill="#2a1a0c"/><path d="M51 24 L43 27 L50 29Z" fill="#2a1a0c"/>
+        <path d="M19 35 L25 37 L20 39Z" fill="#2a1a0c"/><path d="M45 35 L39 37 L44 39Z" fill="#2a1a0c"/>
+        <path d="M26 33 L30 35" stroke="#2a1a0c" stroke-width="1.6"/><path d="M38 33 L34 35" stroke="#2a1a0c" stroke-width="1.6"/>
+        <ellipse cx="28" cy="33" rx="2" ry="2.4" fill="#1b1109"/><ellipse cx="36" cy="33" rx="2" ry="2.4" fill="#1b1109"/>
+        <path d="M29 40 L32 43 L35 40 Q32 39 29 40Z" fill="#d95b5b"/>
+        <path d="M28 46 Q32 44 36 46" stroke="#2a1a0c" stroke-width="1.4" fill="none"/>
+        <path d="M30 44 L30 48 M34 44 L34 48" stroke="#fff" stroke-width="1.4"/>
+    </svg>`,
+    ak: `<svg class="dec-svg" viewBox="0 0 104 42" aria-hidden="true">
+        <path d="M6 18 L24 15 L28 20 L22 27 L7 26Z" fill="#8a5a2b"/>
+        <path d="M6 18 L24 15 L24 20 L8 23Z" fill="#a8703b"/>
+        <rect x="24" y="15" width="24" height="10" rx="1.6" fill="#6f7783"/>
+        <rect x="24" y="15" width="24" height="3" rx="1" fill="#939ba8"/>
+        <path d="M40 25 L52 25 L50 39 L38 39Z" fill="#6b421f"/>
+        <path d="M42 25 L48 25 L47 38 L41 38Z" fill="#8a5a2b"/>
+        <path d="M47 25 L54 25 L58 36 L51 36Z" fill="#4b515b"/>
+        <rect x="48" y="18" width="18" height="4" rx="1.2" fill="#4b515b"/>
+        <rect x="64" y="16" width="36" height="3" rx="1.4" fill="#aab3c2"/>
+        <rect x="64" y="12" width="9" height="4" rx="1" fill="#6f7783"/>
+        <rect x="86" y="18" width="14" height="2.4" rx="1" fill="#c3ccda"/>
+        <rect x="98" y="17" width="4" height="3.4" rx="1" fill="#dfe7f3"/>
+        <rect x="30" y="9" width="3" height="6" rx="1" fill="#5b626e"/>
+        <circle cx="26" cy="21" r="2.2" fill="#3a3f47"/>
+    </svg>`,
+    glock: `<svg class="dec-svg" viewBox="0 0 62 42" aria-hidden="true">
+        <rect x="4" y="8" width="44" height="9" rx="2" fill="#3f454f"/>
+        <rect x="4" y="8" width="44" height="3.4" rx="1.7" fill="#59616d"/>
+        <rect x="48" y="11" width="7" height="3.4" rx="1.2" fill="#aab3c2"/>
+        <path d="M12 17 L26 17 L24 39 L13 39Z" fill="#3a4048"/>
+        <path d="M25 17 L32 17 L36 30 L27 30Z" fill="#2e3339"/>
+        <path d="M15 20 L22 20 L21 26 L15 26Z" fill="#22272d"/>
+        <rect x="35" y="14" width="5" height="2" rx="1" fill="#7f8895"/>
+        <path d="M8 6 L14 6 L14 9 L8 9Z" fill="#2b3037"/>
+    </svg>`,
+    tree: `<svg class="dec-svg" viewBox="0 0 64 64" aria-hidden="true">
+        <rect x="29" y="46" width="6" height="12" rx="1.6" fill="#6b421f"/>
+        <path d="M32 6 L44 26 L38 25 L48 40 L40 39 L50 54 L14 54 L24 39 L16 40 L26 25 L20 26Z" fill="#177a3d"/>
+        <path d="M32 6 L44 26 L38 25 L48 40 L40 39 L50 54 L32 54Z" fill="#0f5c2d"/>
+        <path d="M22 22 L42 22 M19 36 L45 36 M16 50 L48 50" stroke="#cfe6d6" stroke-width="2" opacity="0.35"/>
+        <circle cx="25" cy="30" r="2" fill="#ffd166"/><circle cx="39" cy="33" r="2" fill="#ff6b6b"/>
+        <circle cx="30" cy="44" r="2" fill="#7dd3fc"/><circle cx="41" cy="47" r="2" fill="#ffd166"/>
+        <path d="M32 2 L34.4 7 L32 9 L29.6 7Z" fill="#ffe066"/>
+    </svg>`,
+    moon: `<svg class="dec-svg" viewBox="0 0 64 64" aria-hidden="true"><path d="M40 8 C29 12 22 22 22 32 C22 44 30 54 42 56 C30 60 14 51 12 34 C10 19 22 7 36 7 C38 7 39 7 40 8Z" fill="#e6efff"/><circle cx="24" cy="26" r="2.4" fill="#c2d4f0"/><circle cx="30" cy="40" r="3" fill="#c2d4f0"/></svg>`,
+    star: `<svg class="dec-svg" viewBox="0 0 64 64" aria-hidden="true"><path d="M32 5 L39.6 24 L60 25.5 L44.5 38.5 L49.5 58 L32 47 L14.5 58 L19.5 38.5 L4 25.5 L24.4 24Z" fill="#ffe066"/><path d="M32 14 L36.4 27 L50 28 L39.5 36.5 L43 49.5 L32 42.5 L21 49.5 L24.5 36.5 L14 28 L27.6 27Z" fill="#fff3b0"/></svg>`,
+    bolt: `<svg class="dec-svg" viewBox="0 0 64 64" aria-hidden="true"><path d="M38 3 L13 36 L29 36 L25 61 L51 26 L34 26Z" fill="#8fe0ff"/><path d="M38 3 L13 36 L29 36 L25 61 L35 44 L30 44 L41 22 L32 22Z" fill="#dff5ff"/></svg>`,
+    crown: `<svg class="dec-svg" viewBox="0 0 64 64" aria-hidden="true"><path d="M8 24 L20 34 L32 14 L44 34 L56 24 L51 52 L13 52Z" fill="#ffd166"/><path d="M13 52 L51 52 L49 57 L15 57Z" fill="#c99b1e"/><circle cx="32" cy="38" r="3.4" fill="#ff5a5a"/><circle cx="20" cy="42" r="2.4" fill="#38bdf8"/><circle cx="44" cy="42" r="2.4" fill="#38bdf8"/></svg>`
 };
 
 function decorIcon(id) {
@@ -87,6 +139,11 @@ let historyCache = [];
 let helperTimer = null;
 let helperTab = 'rules';
 let lastFlash = 0;
+let loginAttempted = false;
+let avatarBusy = false;
+let helperReportStatus = 'open';
+let helperReportsCache = [];
+let activeReportId = '';
 
 /* ---------------------------------------------------- мелкие утилиты */
 function leagueLabel(code) {
@@ -111,11 +168,14 @@ function avatarGlyph(id) {
 
 function decorLayerHtml(id) {
     if (!id || !DECOR_GLYPH[id]) return '';
-    const glyph = DECOR_GLYPH[id];
+    const art = DECOR_SVG[id] || '';
+    const weapon = id === 'ak' || id === 'glock';
     return `<span class="decor-layer decor-anim-${id}" aria-hidden="true">
-        <i class="dec-vine"></i>
-        <b class="dec-glyph dec-main${DECOR_SVG[id] ? ' dec-weapon' : ''}">${DECOR_SVG[id] || glyph}</b>
-        ${id === 'monkey' || id === 'tiger' ? '<b class="dec-glyph dec-main2">💥</b>' : '<b class="dec-glyph dec-main2">✦</b>'}
+        ${id === 'monkey' ? '<i class="dec-vine"></i>' : ''}
+        <b class="dec-glyph dec-main${weapon ? ' dec-weapon' : ''}">${art}
+            ${weapon ? '<i class="dec-flash"></i><i class="dec-spark"></i><i class="dec-spark"></i><i class="dec-spark"></i><i class="dec-spark"></i>' : ''}
+        </b>
+        ${id === 'tiger' ? '<i class="dec-roar"></i>' : ''}
         <i class="dec-p"></i><i class="dec-p"></i><i class="dec-p"></i><i class="dec-p"></i><i class="dec-p"></i><i class="dec-p"></i>
         ${DECOR_LABEL[id] ? `<span class="dec-label">${DECOR_LABEL[id]}</span>` : ''}
     </span>`;
@@ -141,13 +201,17 @@ function applyAvatarVisual() {
         const el = document.getElementById(id);
         if (!el) return;
         const frame = profile.premium ? (profile.frame || 'aurora') : 'aurora';
+        const decor = profile.premium ? (profile.decor || '') : '';
+        const sig = `${profile.avatar_url || profile.avatar || 0}|${frame}|${decor}|${profile.premium ? 1 : 0}`;
+        if (el.dataset.avSig === sig) return;   // не перерисовываем: видео не мигает
+        el.dataset.avSig = sig;
         const base = id === 'user-avatar' ? 'avatar' : 'profile-page-avatar';
         el.className = base + ' avatar-frame ' + frameClass(frame);
-        el.dataset.decor = profile.premium ? (profile.decor || '') : '';
+        el.dataset.decor = decor;
         el.dataset.premium = profile.premium ? '1' : '0';
         el.innerHTML = avatarInner(profile) + '<i class="frame-ring" aria-hidden="true"></i>'
             + '<i class="frame-sparks" aria-hidden="true"><b></b><b></b><b></b><b></b><b></b><b></b></i>'
-            + decorLayerHtml(profile.premium ? (profile.decor || '') : '');
+            + decorLayerHtml(decor);
     });
 }
 
@@ -302,7 +366,7 @@ function renderDecor() {
     box.innerHTML = list.map(d => {
         const active = profile.premium && profile.decor === d.id;
         return `            <button class="decor-opt decor-${d.id}${active ? ' selected' : ''}${profile.premium ? '' : ' locked'}" onclick="selectDecor('${d.id}')">
-            <span class="decor-art" aria-hidden="true"></span><span class="dec-glyph" style="font-size:20px;">${decorIcon(d.id)}</span><span class="frame-name">${d.name}</span>
+            <span class="decor-thumb" aria-hidden="true">${decorIcon(d.id)}</span><span class="frame-name">${d.name}</span>
         </button>`;
     }).join('');
     const hint = document.getElementById('decor-hint');
@@ -374,7 +438,9 @@ async function loadProfile(silent) {
     try {
         const res = await api(`/api/profile?user_id=${encodeURIComponent(currentUser.id)}`, { timeout: 9000 });
         if (res && res.profile) {
+            const keepAvatar = avatarBusy ? profile.avatar_url : '';
             profile = { ...profile, ...res.profile };
+            if (keepAvatar) profile.avatar_url = keepAvatar;
             renderFlareUi();
             syncNotifs(profile.notifs || []);
             syncRegistration();
@@ -464,39 +530,78 @@ function videoUnder10s(file) {
         const video = document.createElement('video');
         video.preload = 'metadata';
         video.onloadedmetadata = () => {
-            const ok = !video.duration || video.duration <= 10.5;
+            const d = Number(video.duration);
             URL.revokeObjectURL(url);
-            resolve(ok);
+            resolve(!d || !isFinite(d) || d <= 10.9);
         };
         video.onerror = () => { URL.revokeObjectURL(url); resolve(true); };
         video.src = url;
     });
 }
 
-async function uploadAvatar() {
+function avatarProgress(percent, text) {
+    const box = document.getElementById('avatar-progress');
+    if (!box) return;
+    if (percent === null) { box.style.display = 'none'; box.innerHTML = ''; return; }
+    box.style.display = 'block';
+    box.innerHTML = `<i style="width:${Math.max(4, Math.min(100, percent))}%"></i><span>${escapeHtml(text || '')}</span>`;
+}
+
+function uploadAvatar() {
     const input = document.getElementById('avatar-file');
     const file = input?.files?.[0];
     if (!file) { showToast('Выбери файл аватара'); return; }
     if (!profile.premium) { showToast('Анимированный аватар — с премиумом'); return; }
     if (file.size > 10 * 1024 * 1024) { showToast('Файл больше 10 МБ'); return; }
-    if (/^video\//.test(file.type) && !(await videoUnder10s(file))) {
-        showToast('Видео длиннее 10 секунд');
+    if (avatarBusy) { showToast('Аватар уже загружается'); return; }
+
+    const send = () => {
+        avatarBusy = true;
+        const form = new FormData();
+        form.append('user_id', String(currentUser.id));
+        form.append('avatar', file);
+        avatarProgress(0, 'Загружаем 0%');
+        const xhr = new XMLHttpRequest();
+        xhr.open('POST', API_BASE + '/api/profile/avatar');
+        xhr.upload.onprogress = e => {
+            if (e.lengthComputable) {
+                avatarProgress(Math.round(e.loaded / e.total * 100), `Загружаем ${Math.round(e.loaded / e.total * 100)}%`);
+            }
+        };
+        xhr.onload = () => {
+            avatarBusy = false;
+            let data = {};
+            try { data = JSON.parse(xhr.responseText || '{}'); } catch (err) { data = {}; }
+            if (xhr.status >= 200 && xhr.status < 300 && data.ok) {
+                profile = { ...profile, ...data.profile };
+                renderAvatarPicker();
+                applyAvatarVisual();
+                avatarProgress(null);
+                showToast('Аватар обновлён');
+            } else {
+                avatarProgress(null);
+                showToast(data.error === 'too_big' ? 'Файл больше 10 МБ'
+                    : data.error === 'premium_only' ? 'Анимированный аватар — с премиумом'
+                    : 'Аватар не загрузился');
+            }
+            if (input) input.value = '';
+        };
+        xhr.onerror = () => {
+            avatarBusy = false;
+            avatarProgress(null);
+            showToast('Аватар не загрузился. Проверь интернет');
+        };
+        xhr.send(form);
+    };
+
+    if (/^video\//.test(file.type)) {
+        videoUnder10s(file).then(ok => {
+            if (!ok) { showToast('Видео длиннее 10 секунд — обрежь до 10'); return; }
+            send();
+        });
         return;
     }
-    flashNow();
-    const form = new FormData();
-    form.append('user_id', String(currentUser.id));
-    form.append('avatar', file);
-    try {
-        const res = await fetch(API_BASE + '/api/profile/avatar', { method: 'POST', body: form });
-        const data = await res.json();
-        if (!data.ok) throw new Error(data.error || 'bad');
-        profile = { ...profile, ...data.profile };
-        renderFlareUi();
-        showToast('Аватар обновлён');
-    } catch (e) {
-        showToast('Аватар не загрузился');
-    }
+    send();
 }
 
 function logoutAccount() {
@@ -535,10 +640,41 @@ function openRegistration(reset) {
 }
 
 function syncRegistration() {
-    const box = document.getElementById('register-overlay');
-    if (!box) return;
-    if (profile.registered) box.classList.remove('active');
-    else if (!box.classList.contains('active')) openRegistration(false);
+    const reg = document.getElementById('register-overlay');
+    const login = document.getElementById('login-overlay');
+    if (profile.registered) {
+        if (reg) reg.classList.remove('active');
+        if (login) login.classList.remove('active');
+        return;
+    }
+    if (reg && reg.classList.contains('active')) return;
+    if (login && !loginAttempted) login.classList.add('active');
+}
+
+/* Вход: в Telegram игрок уже известен, вход мгновенный. */
+async function fastLogin() {
+    haptic('medium');
+    loginAttempted = true;
+    const btn = document.getElementById('login-btn');
+    if (btn) { btn.disabled = true; btn.textContent = 'ВХОДИМ…'; }
+    await wakeServer();
+    await loadProfile(false);
+    if (btn) { btn.disabled = false; btn.textContent = 'ВОЙТИ В ИГРУ'; }
+    const login = document.getElementById('login-overlay');
+    if (login) login.classList.remove('active');
+    if (profile.registered) {
+        showToast(`С возвращением, ${profile.nick || profile.name || 'игрок'}`);
+    } else {
+        openRegistration(true);
+    }
+}
+
+function loginToRegister() {
+    haptic('light');
+    loginAttempted = true;
+    const login = document.getElementById('login-overlay');
+    if (login) login.classList.remove('active');
+    openRegistration(true);
 }
 
 function regStep(step) {
@@ -1248,6 +1384,130 @@ async function loadHelperState(silent) {
     } catch (e) {
         if (!silent) showToast('Сервер просыпается');
     }
+    if (helperTab === 'reports') loadHelperReports(silent);
+}
+
+/* --- жалобы для хелперов ----------------------------------- */
+async function loadHelperReports(silent) {
+    const box = document.getElementById('helper-reports-list');
+    if (box && !helperReportsCache.length) box.innerHTML = '<p class="empty-hint">Загрузка…</p>';
+    try {
+        const res = await api(`/api/mod/reports?user_id=${currentUser.id}&status=${helperReportStatus}`, { timeout: 12000 });
+        if (!res || !res.ok) return;
+        helperReportsCache = res.reports || [];
+        renderHelperReports(res.counts || {});
+    } catch (e) {
+        if (!silent && box) box.innerHTML = '<p class="empty-hint">Сервер просыпается.</p>';
+    }
+}
+
+function setReportStatus(status) {
+    helperReportStatus = status;
+    helperReportsCache = [];
+    haptic('light');
+    document.querySelectorAll('.report-tab').forEach(b => b.classList.toggle('active', b.dataset.rstatus === status));
+    loadHelperReports(false);
+}
+
+function renderHelperReports(counts) {
+    const box = document.getElementById('helper-reports-list');
+    if (!box) return;
+    document.querySelectorAll('.report-tab').forEach(b => {
+        const n = counts[b.dataset.rstatus] || 0;
+        b.textContent = ({ open: 'Активные', closed: 'Закрытые', archived: 'Архив' })[b.dataset.rstatus] + (n ? ` · ${n}` : '');
+    });
+    box.innerHTML = helperReportsCache.length ? helperReportsCache.map(r => `
+        <button class="report-row ${r.status}" onclick="openHelperReport('${r.id}')">
+            <span class="report-row-top"><b>${escapeHtml(r.reason || 'Жалоба')}</b><i>${new Date((r.ts || 0) * 1000).toLocaleString()}</i></span>
+            <span class="report-row-mid">${escapeHtml(r.reporter || 'Игрок')} → ${escapeHtml(r.target || 'Игрок')}</span>
+            <span class="report-row-bot">${r.status === 'open' ? 'Ждёт решения' : (r.status === 'closed' ? 'Закрыта: ' + escapeHtml(r.closed_by || 'хелпер') : 'В архиве')}${r.file ? ' · есть доказательство' : ''}</span>
+        </button>`).join('') : '<p class="empty-hint">Жалоб нет.</p>';
+}
+
+function openHelperReport(id) {
+    const r = helperReportsCache.find(x => x.id === id);
+    if (!r) return;
+    activeReportId = id;
+    haptic('light');
+    const body = document.getElementById('report-view-body');
+    if (!body) return;
+    const evidence = r.file
+        ? (/\\.(mp4|webm|mov)$/i.test(r.file)
+            ? `<video class="report-evidence" src="${API_BASE}/api/reports/file/${encodeURIComponent(r.file)}" controls playsinline></video>`
+            : `<a class="report-evidence-link" href="${API_BASE}/api/reports/file/${encodeURIComponent(r.file)}" target="_blank" rel="noopener"><img class="report-evidence" src="${API_BASE}/api/reports/file/${encodeURIComponent(r.file)}" alt="Доказательство"></a>`)
+        : '<p class="mod-note">Доказательства нет.</p>';
+    body.innerHTML = `
+        <span class="report-view-reason">${escapeHtml(r.reason || 'Жалоба')}</span>
+        <div class="report-view-grid">
+            <span><i>На кого</i><b>${escapeHtml(r.target || 'Игрок')}</b></span>
+            <span><i>Кто пожаловался</i><b>${escapeHtml(r.reporter || 'Игрок')}</b></span>
+            <span><i>Номер жалобы</i><b>#${escapeHtml(r.id)}</b></span>
+            <span><i>Статус</i><b>${r.status === 'open' ? 'Активная' : r.status === 'closed' ? 'Закрыта' : 'Архив'}</b></span>
+        </div>
+        ${r.note ? `<p class="mod-note">Комментарий: ${escapeHtml(r.note)}</p>` : ''}
+        ${evidence}
+        ${r.status === 'open' ? `
+        <div class="report-panels">
+            <button class="report-panel" onclick="openReportClose()">
+                <b>ЗАКРЫТЬ ЖАЛОБУ</b><i>Причина и ваше имя хелпера</i>
+            </button>
+            <button class="report-panel is-archive" onclick="archiveHelperReport('${r.id}')">
+                <b>УБРАТЬ В АРХИВ</b><i>Жалоба сохранится в архиве</i>
+            </button>
+            <button class="report-panel is-cancel" onclick="openPlayerCard('${r.target_id}')">
+                <b>КАРТОЧКА ИГРОКА</b><i>Бан, мут, проверка читов</i>
+            </button>
+        </div>
+        <div id="report-close-box" class="report-close-box" style="display:none;">
+            <label class="setting-label" for="report-close-reason">Причина закрытия</label>
+            <textarea id="report-close-reason" class="promo-input textarea" placeholder="Что решили: бан 30 дней, предупреждение..."></textarea>
+            <label class="setting-label" for="report-close-name">Ваше имя хелпера</label>
+            <input type="text" id="report-close-name" class="promo-input" value="${escapeHtml(profile.nick || profile.name || 'Хелпер')}" maxlength="40">
+            <button class="send-btn btn-approve" onclick="submitReportClose()">ЗАКРЫТЬ И ПОДТВЕРДИТЬ</button>
+        </div>` : `<p class="mod-note">Закрывана: ${escapeHtml(r.closed_by || '—')}${r.close_reason ? ' · ' + escapeHtml(r.close_reason) : ''}</p>`}
+        <button class="close-btn close-btn-muted" onclick="closeModal('report-view-modal')">Закрыть панель</button>`;
+    openModal('report-view-modal');
+}
+
+function openReportClose() {
+    const box = document.getElementById('report-close-box');
+    if (box) box.style.display = 'block';
+    document.getElementById('report-close-reason')?.focus();
+}
+
+async function submitReportClose() {
+    const reason = (document.getElementById('report-close-reason')?.value || '').trim();
+    const name = (document.getElementById('report-close-name')?.value || '').trim();
+    if (!reason) { showToast('Напиши причину закрытия'); return; }
+    if (!name) { showToast('Напиши имя хелпера'); return; }
+    await finishHelperReport('close', reason, name);
+}
+
+async function archiveHelperReport(id) {
+    const reason = 'Убрана в архив';
+    const name = profile.nick || profile.name || 'Хелпер';
+    const r = helperReportsCache.find(x => x.id === id);
+    if (!r) return;
+    await finishHelperReport('archive', reason, name, id);
+}
+
+async function finishHelperReport(action, reason, helperName, id) {
+    const rid = id || activeReportId;
+    if (!rid) return;
+    try {
+        const res = await api('/api/mod/reports/close', {
+            method: 'POST',
+            body: { user_id: currentUser.id, report_id: rid, action, reason, helper_name: helperName },
+            timeout: 15000
+        });
+        if (!res || !res.ok) throw new Error('bad');
+        closeModal('report-view-modal');
+        showToast(action === 'close' ? 'Жалоба закрыта' : 'Жалоба убрана в архив');
+        helperReportsCache = [];
+        loadHelperReports(false);
+    } catch (e) {
+        showToast('Не получилось. Попробуй ещё раз');
+    }
 }
 
 function renderHelperChat(list) {
@@ -1476,7 +1736,7 @@ function initFlare() {
     startKeepAlive();
     clearInterval(profilePollTimer);
     profilePollTimer = setInterval(() => { loadProfile(true); pollMatchPresence(); }, 7000);
-    setTimeout(() => { if (!profile.registered) openRegistration(false); }, 800);
+    setTimeout(() => { if (!profile.registered) syncRegistration(); }, 800);
     setTimeout(pollMatchPresence, 2500);
 }
 
@@ -1881,23 +2141,60 @@ function renderHelperResult(m, live) {
     const score = m.rounds_a ? `${m.rounds_a}:${m.rounds_b}` : '—';
     const done = m.phase === 'done' || !live;
     box.innerHTML = `
+        <div class="hresult-head">
+            <span class="hresult-num">МАТЧ #${escapeHtml(m.id || '—')}</span>
+            <span class="hresult-state ${done ? 'is-done' : 'is-live'}">${done ? 'ЗАКРЫТ · ЭЛО НАЧИСЛЕНО' : 'ИДЁТ'}</span>
+        </div>
         <p class="match-status">${escapeHtml(m.map || 'Карта не выбрана')} · счёт <b>${score}</b> · ${done ? 'матч завершён' : 'матч идёт'}</p>
         <div class="hresult-teams">
-            <div class="hresult-team"><div class="hresult-team-title">Команда #1 · CT</div>${rows('a') || '<p class="empty-hint">Пусто</p>'}</div>
-            <div class="hresult-team"><div class="hresult-team-title">Команда #2 · T</div>${rows('b') || '<p class="empty-hint">Пусто</p>'}</div>
+            <div class="hresult-team">
+                <div class="hresult-team-title">Команда #1 · CT · ${team('a').length} игроков</div>
+                ${rows('a') || '<p class="empty-hint">Пусто</p>'}
+                ${done ? '' : `<button class="big-action win-team" onclick="helperFinish('a')">КОМАНДА #1 ВЫИГРАЛА · +25 ЭЛО</button>`}
+            </div>
+            <div class="hresult-team">
+                <div class="hresult-team-title">Команда #2 · T · ${team('b').length} игроков</div>
+                ${rows('b') || '<p class="empty-hint">Пусто</p>'}
+                ${done ? '' : `<button class="big-action lose-team" onclick="helperFinish('b')">КОМАНДА #2 ВЫИГРАЛА · +25 ЭЛО</button>`}
+            </div>
         </div>
         ${m.cancel_reason ? `<p class="mod-note">Отменён: ${escapeHtml(m.cancel_reason)}</p>` : ''}
-        ${done ? '<p class="mod-note">Матч уже закрыт. Эло начислено.</p>' : `
+        ${done ? `
+        <div class="hresult-done-panel">
+            <b>Матч закрыт</b>
+            <p>Итог записан, эло начислено автоматически.</p>
+            <button class="big-action mod-check" onclick="helperReopen()">ОТКРЫТЬ МАТЧ И ВМЕШАТЬСЯ</button>
+        </div>` : `
         <div class="hresult-actions">
-            <button class="big-action win-team" onclick="helperFinish('a')">КОМАНДА #1 ВЫИГРАЛА · +25 ЭЛО</button>
-            <button class="big-action lose-team" onclick="helperFinish('b')">КОМАНДА #2 ВЫИГРАЛА · +25 ЭЛО</button>
             <button class="big-action cancel-team" onclick="helperCancelAsk()">МАТЧ ОТМЕНЁН · +0 ЭЛО</button>
         </div>
         <div id="helper-cancel-box" style="display:none; margin-top:8px;">
-            <textarea id="helper-cancel-reason" class="promo-input textarea" placeholder="Напишите причину отмены. Её увидят все игроки."></textarea>
+            <span class="section-label">Причина отмены</span>
+            <div class="cancel-reasons">
+                <button class="reason-chip" onclick="pickCancelReason('Читерство')">ЧИТЕРСТВО</button>
+                <button class="reason-chip" onclick="pickCancelReason('Договорной матч')">ДОГОВОРНОЙ МАТЧ</button>
+                <button class="reason-chip" onclick="pickCancelReason('Слив игры')">СЛИВ</button>
+                <button class="reason-chip" onclick="pickCancelReason('Игроки не зашли')">НЕ ЗАШЛИ</button>
+            </div>
+            <textarea id="helper-cancel-reason" class="promo-input textarea" placeholder="Напиши точную причину. Её увидят все игроки."></textarea>
             <button class="send-btn btn-reject" onclick="helperCancelConfirm()">ОТПРАВИТЬ ОТМЕНУ</button>
         </div>`}
         <button class="close-btn close-btn-muted" onclick="closeModal('helper-result-modal')">Закрыть</button>`;
+}
+
+function pickCancelReason(text) {
+    const box = document.getElementById('helper-cancel-reason');
+    if (box) box.value = text + ': ';
+    const ask = document.getElementById('helper-cancel-box');
+    if (ask) ask.style.display = 'block';
+    box?.focus();
+}
+
+function helperReopen() {
+    if (!helperResultMatch) return;
+    closeModal('helper-result-modal');
+    if (helperResultMatch.phase === 'done') openHelperMatch(helperResultMatch.id);
+    else interveneMatch(helperResultMatch.id);
 }
 
 async function helperFinish(side) {
@@ -1910,7 +2207,9 @@ async function helperFinish(side) {
             timeout: 15000
         });
         showToast(side === 'a' ? 'Победа команды #1. Эло начислено' : 'Победа команды #2. Эло начислено');
-        closeModal('helper-result-modal');
+        if (helperResultMatch) helperResultMatch.phase = 'done';
+        renderHelperResult(helperResultMatch, false);
+        loadProfile(true);
     } catch (e) { showToast('Не получилось. Попробуй ещё раз'); }
 }
 
@@ -1929,7 +2228,8 @@ async function helperCancelConfirm() {
             body: { user_id: currentUser.id, match_id: helperResultMatch.id, action: 'cancel', reason },
             timeout: 15000
         });
-        closeModal('helper-result-modal');
+        if (helperResultMatch) { helperResultMatch.phase = 'done'; helperResultMatch.winner = 'cancel'; helperResultMatch.cancel_reason = reason; }
+        renderHelperResult(helperResultMatch, false);
         showToast('Матч отменён, все игроки получили сообщение');
     } catch (e) { showToast('Не получилось. Попробуй ещё раз'); }
 }

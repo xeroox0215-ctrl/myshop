@@ -12,7 +12,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="style.css?v=32">
     <link rel="stylesheet" href="flare.css?v=42">
-    <link rel="stylesheet" href="flare-v2.css?v=49">
+    <link rel="stylesheet" href="flare-v2.css?v=54">
 </head>
 <body>
 
@@ -94,13 +94,13 @@
 
             <section class="play-panel glass-panel">
                 <div class="league-head">
-                    <span class="league-label">Лига</span>
-                    <span class="league-name" id="league-current-name">Обычная</span>
+                    <span class="league-label">Режим</span>
+                    <span class="league-name" id="league-current-name">СТАРТ</span>
                 </div>
                 <div class="league-row" id="league-row" data-i18n-skip>
-                    <button class="league-chip active" data-league="normal" onclick="setLeague('normal')">Обычная</button>
-                    <button class="league-chip" data-league="qual" onclick="setLeague('qual')">Квалификация</button>
-                    <button class="league-chip" data-league="pro" onclick="setLeague('pro')">Про Лига</button>
+                    <button class="league-chip active" data-league="normal" onclick="setLeague('normal')">СТАРТ</button>
+                    <button class="league-chip" data-league="qual" onclick="setLeague('qual')">РЕЙТИНГ</button>
+                    <button class="league-chip" data-league="pro" onclick="setLeague('pro')">ЭЛИТА</button>
                 </div>
 
                 <div class="play-stats">
@@ -304,6 +304,7 @@
             <section class="glass-panel panel-pad">
                 <h3 class="section-label">Аватар</h3>
                 <div class="avatar-picker" id="avatar-picker" data-i18n-skip></div>
+                <div class="avatar-progress" id="avatar-progress" style="display:none"></div>
                 <div class="avatar-upload-row" id="avatar-upload-row" style="display:none">
                     <input type="file" id="avatar-file" class="avatar-file" accept="image/gif,image/webp,image/png,image/jpeg,video/mp4,video/webm">
                 </div>
@@ -630,6 +631,18 @@
         </div>
     </div>
 
+    <!-- ВХОД -->
+    <div class="register-overlay login-overlay" id="login-overlay">
+        <div class="register-card login-card glass-panel">
+            <div class="login-logo">FLARE <i>FACEIT</i></div>
+            <h2 class="login-title">ВХОД В ИГРУ</h2>
+            <p class="login-sub">В Telegram вход моментальный. Код не нужен.</p>
+            <button class="send-btn btn-play login-btn" id="login-btn" onclick="fastLogin()">ВОЙТИ В ИГРУ</button>
+            <button class="send-btn login-reg-btn" onclick="loginToRegister()">Я НОВЫЙ ИГРОК — РЕГИСТРАЦИЯ</button>
+            <p class="login-note">Регистрация занимает минуту: ник, ID в игре и код из бота.</p>
+        </div>
+    </div>
+
     <!-- РЕГИСТРАЦИЯ -->
     <div class="register-overlay" id="register-overlay">
         <div class="register-card glass-panel">
@@ -681,6 +694,7 @@
             <h2 class="modal-title">Хелперы</h2>
             <div class="helper-tabs">
                 <button class="helper-tab active" data-tab="rules" onclick="switchHelperTab('rules')">Правила</button>
+                <button class="helper-tab" data-tab="reports" onclick="switchHelperTab('reports')">Жалобы</button>
                 <button class="helper-tab" data-tab="players" onclick="switchHelperTab('players')">Игроки</button>
                 <button class="helper-tab" data-tab="log" onclick="switchHelperTab('log')">Лог</button>
                 <button class="helper-tab" data-tab="chat" onclick="switchHelperTab('chat')">Чат</button>
@@ -709,6 +723,16 @@
                     <p><b>Итоги матча</b></p>
                     <p>Нажми на матч в логе. Откроется окно с командами. Выбери «Команда #1 выиграла» или «Команда #2 выиграла» — эло начислится по сторонам. Или «Матч отменён»: напиши причину, все игроки получат «матч отменён +0 эло».</p>
                 </div>
+            </div>
+
+            <div class="helper-pane" data-pane="reports">
+                <p class="avatar-hint">Сюда приходят жалобы игроков с доказательствами. Открой жалобу, закрой её с причиной или убери в архив.</p>
+                <div class="report-tabs">
+                    <button class="report-tab active" data-rstatus="open" onclick="setReportStatus('open')">Активные</button>
+                    <button class="report-tab" data-rstatus="closed" onclick="setReportStatus('closed')">Закрытые</button>
+                    <button class="report-tab" data-rstatus="archived" onclick="setReportStatus('archived')">Архив</button>
+                </div>
+                <div id="helper-reports-list" class="report-list"></div>
             </div>
 
             <div class="helper-pane" data-pane="players">
@@ -798,6 +822,14 @@
         </div>
     </div>
 
+    <!-- ЖАЛОБА: РАЗБОР ХЕЛПЕРА -->
+    <div class="modal-overlay" id="report-view-modal">
+        <div class="modal-content glass-panel report-view-content">
+            <h2 class="modal-title">Разбор жалобы</h2>
+            <div id="report-view-body"></div>
+        </div>
+    </div>
+
     <!-- РЕЗУЛЬТАТЫ МАТЧА ДЛЯ ХЕЛПЕРА -->
     <div class="modal-overlay" id="helper-result-modal">
         <div class="modal-content glass-panel">
@@ -824,7 +856,7 @@
 
     <div id="toast" class="toast" role="status"></div>
 
-    <script defer src="app.js?v=47"></script>
-    <script defer src="flare-app.js?v=47"></script>
+    <script defer src="app.js?v=48"></script>
+    <script defer src="flare-app.js?v=48"></script>
 </body>
 </html>

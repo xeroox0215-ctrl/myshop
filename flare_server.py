@@ -84,6 +84,8 @@ DEMO_DIR = os.path.join(DATA_DIR, "demos")
 os.makedirs(DEMO_DIR, exist_ok=True)
 DEMO_FILE = os.path.join(DATA_DIR, "demos.json")
 demos = []
+REPORT_FILE = os.path.join(DATA_DIR, "reports.json")
+reports = []
 LOG_ARCHIVE_AFTER = 2 * 60 * 60   # лог старше 2 часов уходит в архив
 
 
@@ -124,6 +126,8 @@ def load_state():
         history.extend(data.get("history") or [])
         helper_chat.clear()
         helper_chat.extend(data.get("helper_chat") or [])
+        reports.clear()
+        reports.extend(data.get("reports") or _read_json(REPORT_FILE, []) or [])
 
 
 def save_state():
@@ -135,6 +139,7 @@ def save_state():
             "log": list(admin_log_items[-300:]),
             "history": list(history[-200:]),
             "helper_chat": list(helper_chat[-200:]),
+            "reports": list(reports[-500:]),
         }
     _write_json(STATE_FILE, payload)
 
@@ -1724,18 +1729,100 @@ def api_report():
         return jsonify({"ok": False, "error": "evidence_required"}), 400
     reporter = profiles.get(uid) or {}
     victim = get_profile(target) or {}
+    reporter_name = reporter.get("nick") or reporter.get("name") or uid
+    victim_name = victim.get("nick") or victim.get("name") or target
+    item = {
+        "id": uuid.uuid4().hex[:10],
+        "ts": time.time(),
+        "reporter_id": uid,
+        "reporter": reporter_name,
+        "target_id": target,
+        "target": victim_name,
+        "target_level": level_for((victim or {}).get("elo")),
+        "target_elo": int((victim or {}).get("elo") or 1000),
+        "reason": reason,
+        "note": note,
+        "file": saved,
+        "status": "open",
+        "closed_by": "",
+        "close_reason": "",
+        "closed_ts": 0,
+    }
+    with flare_lock:
+        reports.append(item)
+        del reports[:-500]
+        helper_chat.append({
+            "ts": time.time(),
+            "user_id": "report",
+            "name": "Жалобы",
+            "text": f"🚩 Новая жалоба #{item['id']}: {reporter_name} → {victim_name}. Причина: {reason}.",
+        })
+        del helper_chat[:-200]
+    _write_json(REPORT_FILE, reports[-500:])
+    save_state()
     admin_log(
-        f"🚩 Жалоба от {reporter.get('nick') or reporter.get('name') or uid} "
-        f"на {victim.get('nick') or victim.get('name') or target} (ID {target}).\n"
+        f"🚩 Жалоба #{item['id']} от {reporter_name} "
+        f"на {victim_name} (ID {target}).\n"
         f"Причина: {reason}.\nДоказательство: {saved}\nКомментарий: {note}",
         tg=True,
     )
-    return jsonify({"ok": True, "file": saved})
+    return jsonify({"ok": True, "file": saved, "report": item})
 
 
 @flare_bp.route("/api/reports/file/<name>")
 def api_report_file(name):
     return send_from_directory(REPORT_DIR, name)
+
+
+@flare_bp.route("/api/mod/reports", methods=["GET"])
+def api_mod_reports():
+    """Жалобы для хелперов: активные, закрытые и архив."""
+    uid = str(request.args.get("user_id") or "")
+    if not is_helper(uid):
+        return jsonify({"ok": False, "error": "forbidden"}), 403
+    status = str(request.args.get("status") or "open")
+    with flare_lock:
+        items = [dict(r) for r in reports if r.get("status") == status]
+        counts = {s: sum(1 for r in reports if r.get("status") == s)
+                  for s in ("open", "closed", "archived")}
+    items.sort(key=lambda r: r.get("ts") or 0, reverse=True)
+    return jsonify({"ok": True, "reports": items[:80], "counts": counts})
+
+
+@flare_bp.route("/api/mod/reports/close", methods=["POST"])
+def api_mod_reports_close():
+    """Закрыть жалобу с причиной или убрать в архив. Жалоба не удаляется."""
+    data = request.get_json(force=True, silent=True) or {}
+    uid = str(data.get("user_id") or "")
+    if not is_helper(uid):
+        return jsonify({"ok": False, "error": "forbidden"}), 403
+    action = str(data.get("action") or "close")
+    if action not in ("close", "archive"):
+        return jsonify({"ok": False, "error": "bad_action"}), 400
+    rid = str(data.get("report_id") or "")
+    reason = str(data.get("reason") or "").strip()[:400]
+    prof = profiles.get(uid) or {}
+    default_name = prof.get("nick") or prof.get("name") or "Хелпер"
+    helper_name = str(data.get("helper_name") or "").strip()[:40] or default_name
+    if action == "close" and not reason:
+        return jsonify({"ok": False, "error": "reason_required"}), 400
+    with flare_lock:
+        item = next((r for r in reports if r.get("id") == rid), None)
+        if not item:
+            return jsonify({"ok": False, "error": "no_report"}), 404
+        item["status"] = "closed" if action == "close" else "archived"
+        item["closed_by"] = helper_name
+        item["close_reason"] = reason
+        item["closed_ts"] = time.time()
+        snapshot = dict(item)
+    _write_json(REPORT_FILE, reports[-500:])
+    save_state()
+    admin_log(
+        f"Жалоба #{snapshot['id']} {'закрыта' if action == 'close' else 'в архиве'}: "
+        f"хелпер {helper_name}. Причина: {reason or 'без причины'}.",
+        tg=False,
+    )
+    return jsonify({"ok": True, "report": snapshot})
 
 
 # ------------------------------------------------------- демки
@@ -1815,6 +1902,9 @@ def init(app):
     loaded = _read_json(DEMO_FILE, [])
     if isinstance(loaded, list):
         demos.extend(loaded)
+    loaded_reports = _read_json(REPORT_FILE, [])
+    if isinstance(loaded_reports, list) and not reports:
+        reports.extend(loaded_reports)
     start_worker()
     core.log.info("flare: профилей %s, матчей %s", len(profiles), len(matches))
 
