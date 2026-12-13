@@ -97,6 +97,7 @@ let profile = {
     name: currentUser.first_name || 'Игрок', nick: '', game_id: '', registered: false,
     elo: 1000, level: 1, calib: 0, games: 0, wins: 0, losses: 0, avatar: 0,
     avatar_url: '', frame: 'aurora', decor: '', premium: false, unread: 0,
+    owned_decors: [],
     helper: false, nick_changed: 0, premium_until: 0, notifs: [],
     frames: DEFAULT_FRAMES, decorations: DEFAULT_DECOR
 };
@@ -175,8 +176,9 @@ function applyAvatarVisual() {
     ['user-avatar', 'profile-page-avatar'].forEach(id => {
         const el = document.getElementById(id);
         if (!el) return;
+        const owned = Array.isArray(profile.owned_decors) ? profile.owned_decors : [];
         const frame = profile.premium ? (profile.frame || 'aurora') : 'aurora';
-        const decor = profile.premium ? (profile.decor || '') : '';
+        const decor = (profile.premium || owned.includes(profile.decor)) ? (profile.decor || '') : '';
         const sig = `${profile.avatar_url || profile.avatar || 0}|${frame}|${decor}|${profile.premium ? 1 : 0}`;
         if (el.dataset.avSig === sig) return;   // не перерисовываем: видео не мигает
         el.dataset.avSig = sig;
@@ -329,26 +331,31 @@ async function uploadProfileBg(input) {
 
 function applyProfileBg() {
     const bg = localStorage.getItem('flare_profile_bg');
-    const page = document.querySelector('.profile-page');
     const bar = document.querySelector('.profile-bar');
-    [page, bar].forEach(target => {
-        if (!target) return;
-        let vid = target.querySelector('.profile-bg-video');
-        if (bg && bg.startsWith('data:video')) {
-            if (!vid) { vid = document.createElement('video'); vid.className = 'profile-bg-video'; vid.autoplay = true; vid.loop = true; vid.muted = true; vid.playsInline = true; vid.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:0;pointer-events:none;opacity:0.45;'; target.style.position = 'relative'; target.insertBefore(vid, target.firstChild); }
-            vid.src = bg; vid.play().catch(()=>{});
-            target.style.backgroundImage = '';
-        } else if (bg) {
-            if (vid) vid.remove();
-            target.style.backgroundImage = `url(${bg})`;
-            target.style.backgroundSize = 'cover';
-            target.style.backgroundPosition = 'center';
-            target.style.backgroundRepeat = 'no-repeat';
-        } else {
-            if (vid) vid.remove();
-            target.style.backgroundImage = '';
-        }
-    });
+    const page = document.querySelector('.profile-page');
+    // главный профиль — фон приложения, без анимированного фона
+    if (page) {
+        const vid = page.querySelector('.profile-bg-video');
+        if (vid) vid.remove();
+        page.style.backgroundImage = '';
+        page.style.background = '';
+    }
+    if (!bar) return;
+    let vid = bar.querySelector('.profile-bg-video');
+    if (bg && bg.startsWith('data:video')) {
+        if (!vid) { vid = document.createElement('video'); vid.className = 'profile-bg-video'; vid.autoplay = true; vid.loop = true; vid.muted = true; vid.playsInline = true; vid.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:0;pointer-events:none;opacity:0.45;'; bar.style.position = 'relative'; bar.insertBefore(vid, bar.firstChild); }
+        vid.src = bg; vid.play().catch(()=>{});
+        bar.style.backgroundImage = '';
+    } else if (bg) {
+        if (vid) vid.remove();
+        bar.style.backgroundImage = `url(${bg})`;
+        bar.style.backgroundSize = 'cover';
+        bar.style.backgroundPosition = 'center';
+        bar.style.backgroundRepeat = 'no-repeat';
+    } else {
+        if (vid) vid.remove();
+        bar.style.backgroundImage = '';
+    }
 }
 
 function pickAvatarFile() {
@@ -385,14 +392,19 @@ function renderDecor() {
     if (!box) return;
     const premiumDecorIds = ['d1', 'd10', 'd11'];
     const baseList = profile.decorations && profile.decorations.length ? profile.decorations : DEFAULT_DECOR;
-    const list = baseList.filter(d => premiumDecorIds.includes(d.id));
-    box.innerHTML = list.map(d => {
-        const active = profile.premium && profile.decor === d.id;
+    const owned = Array.isArray(profile.owned_decors) ? profile.owned_decors : [];
+    const ids = new Set();
+    if (profile.premium) premiumDecorIds.forEach(id => ids.add(id));
+    owned.forEach(id => ids.add(id));
+    const list = baseList.filter(d => ids.has(d.id));
+    box.innerHTML = list.length ? list.map(d => {
+        const active = profile.decor === d.id;
+        const locked = !(profile.premium && premiumDecorIds.includes(d.id)) && !owned.includes(d.id);
         const img = d.img ? `<img src="${d.img}" alt="" style="width:48px;height:48px;object-fit:contain;">` : (d.name || '');
-        return `            <button class="decor-opt decor-${d.id}${active ? ' selected' : ''}${profile.premium ? '' : ' locked'}" onclick="selectDecor('${d.id}')">
+        return `            <button class="decor-opt decor-${d.id}${active ? ' selected' : ''}${locked ? ' locked' : ''}" onclick="selectDecor('${d.id}')">
             <span class="decor-thumb" aria-hidden="true">${img}</span><span class="frame-name">${d.name}</span>
         </button>`;
-    }).join('');
+    }).join('') : '<p class="empty-hint">Нет доступных украшений. Купи в магазине или получи от админа.</p>';
     const hint = document.getElementById('decor-hint');
     if (hint) hint.textContent = profile.premium
         ? (LANG === 'en' ? 'Decoration flies around your avatar.' : 'Украшение летает вокруг твоей аватарки в матчах.')
@@ -446,7 +458,10 @@ function selectFrame(id) {
 }
 
 function selectDecor(id) {
-    if (!profile.premium) {
+    const owned = Array.isArray(profile.owned_decors) ? profile.owned_decors : [];
+    const premiumDecorIds = ['d1', 'd10', 'd11'];
+    const allowed = owned.includes(id) || (profile.premium && premiumDecorIds.includes(id));
+    if (!allowed) {
         showToast(LANG === 'en' ? 'Premium is required' : 'Нужен премиум статус');
         return;
     }
@@ -476,8 +491,13 @@ function renderShopDecors() {
 function buyDecor(id) {
     const info = (DEFAULT_DECOR || []).find(d => d.id === id);
     const name = info ? info.name : 'украшение';
-    const msg = `Чтобы приобрести за настоящие деньги данную вещь («${name}»), вам необходимо сообщить мне в личные сообщения @xeroox9, о том что вы хотите купить. Любые страны — оплата только криптовалютой.`;
-    alert(msg);
+    const hero = document.getElementById('decor-buy-hero');
+    if (hero) hero.innerHTML = info && info.img ? `<img src="${info.img}" alt="" style="width:80px;height:80px;object-fit:contain;">` : '';
+    const title = document.getElementById('decor-buy-title');
+    if (title) title.textContent = name;
+    const text = document.getElementById('decor-buy-text');
+    if (text) text.innerHTML = `Чтобы получить «${escapeHtml(name)}», напишите мне в личные сообщения <a href="https://t.me/xeroox9" target="_blank" rel="noopener" style="color:#ffb066;font-weight:800;">@xeroox9</a>. Любые страны — оплата только криптовалютой.`;
+    openModal('decor-buy-modal');
 }
 
 async function loadProfile(silent) {
@@ -1884,6 +1904,29 @@ async function grantPremiumById() {
         });
         showToast('Премиум выдан, игрок получил уведомление');
         input.value = '';
+    } catch (e) { showToast('Не удалось выдать'); }
+}
+
+async function grantDecorById() {
+    const idInput = document.getElementById('admin-decor-id');
+    const nameInput = document.getElementById('admin-decor-name');
+    const target = (idInput?.value || '').trim();
+    const decorName = (nameInput?.value || '').trim();
+    if (!target) { showToast('Введи ID игрока'); return; }
+    if (!decorName) { showToast('Введи название украшения'); return; }
+    try {
+        const res = await api('/api/admin/decor', {
+            method: 'POST',
+            body: { user_id: currentUser.id, target_id: target, decor_name: decorName },
+            timeout: 12000
+        });
+        if (res && res.ok) {
+            showToast('Украшение выдано игроку');
+            idInput.value = '';
+            nameInput.value = '';
+        } else {
+            showToast('Не удалось выдать: ' + (res?.error || ''));
+        }
     } catch (e) { showToast('Не удалось выдать'); }
 }
 
