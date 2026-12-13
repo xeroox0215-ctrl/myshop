@@ -152,7 +152,7 @@ function decorLayerHtml(id) {
     const info = (DEFAULT_DECOR || []).find(d => d.id === id);
     if (!info || !info.img) return '';
     return `<span class="decor-layer" aria-hidden="true" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;">
-        <img src="${info.img}" alt="" style="width:70%;height:70%;object-fit:contain;">
+        <img src="${info.img}" alt="" style="width:85%;height:85%;object-fit:contain;">
     </span>`;
 }
 
@@ -330,22 +330,25 @@ async function uploadProfileBg(input) {
 function applyProfileBg() {
     const bg = localStorage.getItem('flare_profile_bg');
     const page = document.querySelector('.profile-page');
-    if (!page) return;
-    let vid = page.querySelector('.profile-bg-video');
-    if (bg && bg.startsWith('data:video')) {
-        if (!vid) { vid = document.createElement('video'); vid.className = 'profile-bg-video'; vid.autoplay = true; vid.loop = true; vid.muted = true; vid.playsInline = true; vid.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:0;pointer-events:none;opacity:0.55;'; page.style.position = 'relative'; page.insertBefore(vid, page.firstChild); }
-        vid.src = bg; vid.play().catch(()=>{});
-        page.style.backgroundImage = '';
-    } else if (bg) {
-        if (vid) vid.remove();
-        page.style.backgroundImage = `url(${bg})`;
-        page.style.backgroundSize = 'cover';
-        page.style.backgroundPosition = 'center';
-        page.style.backgroundRepeat = 'no-repeat';
-    } else {
-        if (vid) vid.remove();
-        page.style.backgroundImage = '';
-    }
+    const bar = document.querySelector('.profile-bar');
+    [page, bar].forEach(target => {
+        if (!target) return;
+        let vid = target.querySelector('.profile-bg-video');
+        if (bg && bg.startsWith('data:video')) {
+            if (!vid) { vid = document.createElement('video'); vid.className = 'profile-bg-video'; vid.autoplay = true; vid.loop = true; vid.muted = true; vid.playsInline = true; vid.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:0;pointer-events:none;opacity:0.45;'; target.style.position = 'relative'; target.insertBefore(vid, target.firstChild); }
+            vid.src = bg; vid.play().catch(()=>{});
+            target.style.backgroundImage = '';
+        } else if (bg) {
+            if (vid) vid.remove();
+            target.style.backgroundImage = `url(${bg})`;
+            target.style.backgroundSize = 'cover';
+            target.style.backgroundPosition = 'center';
+            target.style.backgroundRepeat = 'no-repeat';
+        } else {
+            if (vid) vid.remove();
+            target.style.backgroundImage = '';
+        }
+    });
 }
 
 function pickAvatarFile() {
@@ -380,7 +383,9 @@ function renderFrames() {
 function renderDecor() {
     const box = document.getElementById('decor-picker');
     if (!box) return;
-    const list = profile.decorations && profile.decorations.length ? profile.decorations : DEFAULT_DECOR;
+    const premiumDecorIds = ['d1', 'd10', 'd11'];
+    const baseList = profile.decorations && profile.decorations.length ? profile.decorations : DEFAULT_DECOR;
+    const list = baseList.filter(d => premiumDecorIds.includes(d.id));
     box.innerHTML = list.map(d => {
         const active = profile.premium && profile.decor === d.id;
         const img = d.img ? `<img src="${d.img}" alt="" style="width:48px;height:48px;object-fit:contain;">` : (d.name || '');
@@ -451,6 +456,28 @@ function selectDecor(id) {
     renderDecor();
     applyAvatarVisual();
     savePrefs({ decor: profile.decor });
+}
+
+const DECOR_PRICE_STARS = 100;
+const DECOR_PRICE_RUB = 150;
+function renderShopDecors() {
+    const box = document.getElementById('shop-decor-grid');
+    if (!box) return;
+    const list = (typeof DEFAULT_DECOR !== 'undefined') ? DEFAULT_DECOR : [];
+    box.innerHTML = list.map(d => {
+        const img = d.img ? `<img src="${d.img}" alt="" style="width:56px;height:56px;object-fit:contain;">` : '';
+        return `<button class="shop-decor-card" onclick="buyDecor('${d.id}')">
+            <span class="shop-decor-thumb">${img}</span>
+            <span class="shop-decor-name">${escapeHtml(d.name)}</span>
+            <span class="shop-decor-price"><i class="ico-star"></i>${DECOR_PRICE_STARS} <small>≈ ${DECOR_PRICE_RUB} ₽</small></span>
+        </button>`;
+    }).join('');
+}
+function buyDecor(id) {
+    const info = (DEFAULT_DECOR || []).find(d => d.id === id);
+    const name = info ? info.name : 'украшение';
+    const msg = `Чтобы приобрести за настоящие деньги данную вещь («${name}»), вам необходимо сообщить мне в личные сообщения @xeroox9, о том что вы хотите купить. Любые страны — оплата только криптовалютой.`;
+    alert(msg);
 }
 
 async function loadProfile(silent) {
@@ -2515,3 +2542,4 @@ function matchNotifyBrief(n) {
 }
 
 setTimeout(applyProfileBg, 800);
+setTimeout(renderShopDecors, 900);
