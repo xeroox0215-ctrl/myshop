@@ -200,7 +200,7 @@ function playerAvatarHtml(p) {
         <i class="frame-ring" aria-hidden="true"></i>
         <i class="frame-sparks" aria-hidden="true"><b></b><b></b><b></b><b></b></i>
         ${decorLayerHtml((p && p.decor) || '')}
-        <span class="p-level">${p && p.level ? p.level : 1}</span>
+        <span class="p-level">${levelImg(p && p.level ? p.level : 1, '')}</span>
     </span>`;
 }
 
@@ -2249,16 +2249,16 @@ async function openPlayerCard(id, data) {
     body.innerHTML = `
         <div class="player-card-head">
             ${playerAvatarHtml(p)}
-            <div>
+            <div class="player-card-info">
                 <div class="player-card-name">${escapeHtml(p.name || 'Игрок')}</div>
                 <div class="player-card-meta">ID: ${escapeHtml(String(p.id))}${p.game_id ? ' · ' + escapeHtml(p.game_id) : ''}</div>
-                <div class="player-card-meta">${escapeHtml(levelLabel(p.level))} · ${p.elo} эло</div>
+                <div class="player-card-meta player-card-level">${levelImg(p.level || 1, '')} <span>${p.elo} эло</span></div>
             </div>
         </div>
         <div class="player-stat-grid">
-            <span class="stat-pill">ELO: <b>${p.elo}</b></span>
-            <span class="stat-pill">LVL: <b>${p.level || 1}</b></span>
-            <span class="stat-pill">Игр: <b>${p.games || 0}</b></span>
+            <span class="stat-pill">ELO <b>${p.elo}</b></span>
+            <span class="stat-pill">LVL <b>${p.level || 1}</b></span>
+            <span class="stat-pill">Игр <b>${p.games || 0}</b></span>
         </div>
         ${p.ban ? `<p class="mod-note"><b>Бан:</b> ${escapeHtml(p.ban.reason || '')}</p>` : ''}
         ${p.mute ? `<p class="mod-note"><b>Мут:</b> ${escapeHtml(p.mute.reason || '')}</p>` : ''}
