@@ -1095,6 +1095,7 @@ function buildConfirmShell(m, isEn) {
             <div class="mf-seg" id="mf-seg"></div>
             ${teamsHtml}
             <div class="mf-bar"><button class="mf-btn" id="mf-btn" type="button" onclick="confirmMatch()">Подтвердить участие</button></div>
+            <button class="close-btn close-btn-muted" id="mf-exit" style="margin-top:10px;" onclick="leaveCurrentMatch()">ВЫЙТИ ИЗ МАТЧА</button>
         </div>`;
     // сегменты
     const seg = document.getElementById('mf-seg');
@@ -1318,7 +1319,7 @@ function renderMatchState() {
     } else if (phase === 'done') {
         body.innerHTML = resultCardHtml(m, isEn);
     }
-    if (['confirm', 'pick', 'room', 'live', 'result'].includes(phase)) {
+    if (['pick', 'room', 'live', 'result'].includes(phase)) {
         body.innerHTML += `<button class="close-btn close-btn-muted" style="margin-top:10px;" onclick="leaveCurrentMatch()">ВЫЙТИ ИЗ МАТЧА</button>`;
     }
 }

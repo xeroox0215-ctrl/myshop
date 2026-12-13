@@ -1400,7 +1400,8 @@ body {
 .match-body { position: relative; z-index: 1; }
 
 .mf-wrap { max-width: 430px; margin: 0 auto; padding: 20px 14px 0; min-height: 100%; }
-.mf-pill { display: flex; width: max-content; margin: 0 auto; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 99px; background: rgba(52, 211, 153, .1); border: 1px solid rgba(52, 211, 153, .4); color: #34D399; font: 700 11px 'Onest', sans-serif; letter-spacing: .14em; text-transform: uppercase; }
+.mf-pill { display: flex; width: max-content; margin: 0 auto; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 99px; background: rgba(255, 122, 26, .1); border: 1px solid rgba(255, 122, 26, .45); color: #FF9A4D; font: 700 11px 'Onest', sans-serif; letter-spacing: .14em; text-transform: uppercase; }
+.mf-done .mf-pill { background: rgba(52, 211, 153, .1); border-color: rgba(52, 211, 153, .5); color: #34D399; }
 .mf-pill i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; animation: mf-pulse 1.3s infinite; }
 .mf-title { margin: 14px 0 0; text-align: center; font: 800 24px/1.15 'Onest', system-ui, sans-serif; letter-spacing: .03em; text-transform: uppercase; text-shadow: 0 0 16px rgba(255, 106, 0, .2); color: #F5EFE8; }
 .mf-ring { position: relative; width: 210px; height: 210px; margin: 20px auto 6px; }
@@ -1444,7 +1445,7 @@ body {
 .mf-bar { position: sticky; bottom: 0; margin: 0 -14px; padding: 14px 14px calc(14px + env(safe-area-inset-bottom, 0px)); background: linear-gradient(transparent, #060507 40%); }
 .mf-btn { display: block; width: 100%; height: 56px; border: 0; border-radius: 16px; font: 800 15px 'Onest', system-ui, sans-serif; letter-spacing: .08em; text-transform: uppercase; cursor: pointer; color: #1A0B00; background: linear-gradient(180deg, #FF8A2A, #F2640A); box-shadow: 0 0 18px rgba(255, 106, 0, .3), inset 0 1px 0 rgba(255, 255, 255, .25); }
 .mf-btn:active { transform: scale(.98); }
-.mf-btn.ok { color: #34D399; background: rgba(52, 211, 153, .1); box-shadow: 0 0 0 1.5px rgba(52, 211, 153, .55); font-size: 14px; }
+.mf-btn.ok { color: #FFC38A; background: rgba(255, 122, 26, .12); box-shadow: 0 0 0 1.5px rgba(255, 122, 26, .5); font-size: 14px; }
 .mf-btn.bad { color: #FF4A3D; background: rgba(255, 74, 61, .1); box-shadow: 0 0 0 1.5px rgba(255, 74, 61, .55); }
 
 @keyframes mf-rot { to { transform: rotate(360deg); } }
