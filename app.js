@@ -522,7 +522,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
 // ------------------------------------------------------------------ навигация и модалки
 function switchTab(tabName, btnElement) {
-    if (tabName === 'profile') refreshMyOrders();
+    if (tabName === 'profile') { refreshMyOrders(); if (typeof applyProfileBg === 'function') applyProfileBg(); }
     document.querySelectorAll('.tab-content').forEach(tab => tab.classList.remove('active'));
     document.getElementById('tab-' + tabName).classList.add('active');
     document.querySelectorAll('.nav-item').forEach(btn => btn.classList.remove('active'));

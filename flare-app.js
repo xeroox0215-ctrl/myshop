@@ -396,8 +396,21 @@ async function uploadProfileBg(input) {
             }
         }
         showToast('Фон сохранён');
+        applyProfileBg();
     };
     reader.readAsDataURL(file);
+}
+
+function applyProfileBg() {
+    const bg = localStorage.getItem('flare_profile_bg');
+    const page = document.querySelector('.profile-page');
+    if (!page) return;
+    if (bg) {
+        page.style.backgroundImage = `url(${bg})`;
+        page.style.backgroundSize = 'cover';
+        page.style.backgroundPosition = 'center';
+        page.style.backgroundRepeat = 'no-repeat';
+    }
 }
 
 function pickAvatarFile() {
@@ -2514,3 +2527,5 @@ function matchNotifyBrief(n) {
     if (text.length <= 110) return text;
     return text.slice(0, 107) + '…';
 }
+
+setTimeout(applyProfileBg, 800);
