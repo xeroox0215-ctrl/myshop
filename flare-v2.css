@@ -1399,7 +1399,7 @@ body {
 .mf-bg i:nth-child(3) { width: 280px; height: 280px; left: 20%; bottom: -120px; background: #FFA23A; opacity: .13; animation: mf-d3 24s ease-in-out infinite alternate; }
 .match-body { position: relative; z-index: 1; }
 
-.mf-wrap { max-width: 430px; margin: 0 auto; padding: 20px 14px 0; min-height: 100%; }
+.mf-wrap { max-width: 430px; margin: 0 auto; padding: 20px 14px 92px; min-height: 100%; }
 .mf-pill { display: flex; width: max-content; margin: 0 auto; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 99px; background: rgba(255, 122, 26, .1); border: 1px solid rgba(255, 122, 26, .45); color: #FF9A4D; font: 700 11px 'Onest', sans-serif; letter-spacing: .14em; text-transform: uppercase; }
 .mf-done .mf-pill { background: rgba(52, 211, 153, .1); border-color: rgba(52, 211, 153, .5); color: #34D399; }
 .mf-pill i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; animation: mf-pulse 1.3s infinite; }
