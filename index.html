@@ -98,9 +98,9 @@
                     <span class="league-name" id="league-current-name">СТАРТ</span>
                 </div>
                 <div class="league-row" id="league-row" data-i18n-skip>
-                    <button class="league-chip active" data-league="normal" onclick="setLeague('normal')">СТАРТ</button>
-                    <button class="league-chip" data-league="qual" onclick="setLeague('qual')">РЕЙТИНГ</button>
-                    <button class="league-chip" data-league="pro" onclick="setLeague('pro')">ЭЛИТА</button>
+                    <button class="league-chip active" data-league="normal" onclick="setLeague('normal')">ОБЫЧНАЯ</button>
+                    <button class="league-chip" data-league="qual" onclick="setLeague('qual')">КВАЛИФИКАЦИЯ</button>
+                    <button class="league-chip" data-league="pro" onclick="setLeague('pro')">ПРО ЛИГА</button>
                 </div>
 
                 <div class="play-stats">
@@ -180,6 +180,13 @@
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1"></path><path d="M3.5 4.5V10H9"></path><path d="M12 8v4.5l3 1.8"></path></svg>
                     </div>
                     <div class="menu-info"><h3>История матчей</h3><p>Карты, счёт и состав</p></div>
+                    <span class="menu-chevron" aria-hidden="true"></span>
+                </button>
+                <button class="menu-card glass-panel" onclick="openRating()">
+                    <div class="menu-icon">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.6 5.4 5.9.8-4.3 4.2 1 5.9L12 16.5 6.8 19.3l1-5.9L3.5 9.2l5.9-.8z"></path></svg>
+                    </div>
+                    <div class="menu-info"><h3>Рейтинг</h3><p>Топ-100 игроков от 7 уровня</p></div>
                     <span class="menu-chevron" aria-hidden="true"></span>
                 </button>
                 <button class="menu-card glass-panel" onclick="openAboutModal()">
@@ -357,6 +364,16 @@
         </nav>
     </div>
 
+    <!-- РЕЙТИНГ -->
+    <div class="modal-overlay" id="rating-modal">
+        <div class="modal-content glass-panel animated-border" style="max-width:460px;">
+            <h2 class="modal-title">Рейтинг · Топ-100</h2>
+            <p class="avatar-hint">Показаны игроки от 7 уровня FACEIT и выше.</p>
+            <div id="rating-list" class="stack" style="max-height:60vh; overflow-y:auto;"></div>
+            <button class="close-btn close-btn-muted" onclick="closeModal('rating-modal')">Закрыть</button>
+        </div>
+    </div>
+
     <!-- МАТЧ -->
     <div class="modal-overlay" id="match-modal">
         <div class="modal-content glass-panel match-modal-content">
@@ -402,6 +419,14 @@
                 <input type="text" id="admin-premium-id" class="promo-input" placeholder="ID игрока">
                 <button class="send-btn" onclick="grantPremiumById()">Выдать премиум на 30 дней</button>
                 <p class="admin-hint">Премиум также выдаётся сам: заказ → «Оплачено».</p>
+            </section>
+
+            <section class="admin-block">
+                <h3 class="section-label">Начислить Эло</h3>
+                <input type="text" id="admin-elo-id" class="promo-input" placeholder="ID игрока">
+                <input type="number" id="admin-elo-amount" class="promo-input" placeholder="Эло (+/-)">
+                <button class="send-btn" onclick="grantEloById()">Начислить эло</button>
+                <p class="admin-hint">Хелперы могут начислять эло командам в матче через панель итогов.</p>
             </section>
 
             <section class="admin-block">

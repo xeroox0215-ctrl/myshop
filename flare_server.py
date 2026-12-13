@@ -1825,6 +1825,72 @@ def api_mod_reports_close():
     return jsonify({"ok": True, "report": snapshot})
 
 
+@flare_bp.route("/api/mod/reports/reopen", methods=["POST"])
+def api_mod_reports_reopen():
+    """Вернуть жалобу в активные (продолжить диалог)."""
+    data = request.get_json(force=True, silent=True) or {}
+    uid = str(data.get("user_id") or "")
+    if not is_helper(uid):
+        return jsonify({"ok": False, "error": "forbidden"}), 403
+    rid = str(data.get("report_id") or "")
+    with flare_lock:
+        item = next((r for r in reports if r.get("id") == rid), None)
+        if not item:
+            return jsonify({"ok": False, "error": "no_report"}), 404
+        item["status"] = "open"
+        item["closed_by"] = ""
+        item["close_reason"] = ""
+        item["closed_ts"] = 0
+        snapshot = dict(item)
+    _write_json(REPORT_FILE, reports[-500:])
+    save_state()
+    admin_log(f"Жалоба #{rid} снова открыта хелпером {snapshot.get('closed_by') or uid}.", tg=False)
+    return jsonify({"ok": True, "report": snapshot})
+
+
+# ------------------------------------------------------- эло от админа / хелпера
+@flare_bp.route("/api/admin/elo", methods=["POST"])
+def api_admin_elo():
+    """Начислить эло игроку (админ или хелпер). amount — число эло (может быть отрицательным)."""
+    data = request.get_json(force=True, silent=True) or {}
+    uid = str(data.get("user_id") or "")
+    if not (uid == str(ADMIN_ID) or is_helper(uid)):
+        return jsonify({"ok": False, "error": "forbidden"}), 403
+    target = str(data.get("target_id") or "").strip()
+    prof = get_profile(target)
+    if not prof:
+        return jsonify({"ok": False, "error": "no_profile"}), 404
+    try:
+        amount = int(data.get("amount") or 0)
+    except (TypeError, ValueError):
+        amount = 0
+    if amount == 0:
+        return jsonify({"ok": False, "error": "bad_amount"}), 400
+    with flare_lock:
+        prof["elo"] = max(0, int(prof.get("elo") or 1000) + amount)
+        prof["level"] = level_for(prof["elo"])
+        snapshot = {"id": target, "elo": prof["elo"], "level": prof["level"]}
+    save_profiles()
+    push_notif(target, f"Админ начислил {amount:+d} эло. Теперь у тебя {snapshot['elo']} эло (ур. {snapshot['level']}).", kind="mod")
+    admin_log(f"Эло: {uid} -> {target} {amount:+d}. Итог {snapshot['elo']} (ур. {snapshot['level']}).", tg=False)
+    return jsonify({"ok": True, "profile": profile_public(prof)})
+
+
+@flare_bp.route("/api/rating", methods=["GET"])
+def api_rating():
+    """Топ-100 игроков по эло (для категории Рейтинг)."""
+    limit = int(request.args.get("limit") or 100)
+    limit = max(1, min(200, limit))
+    with flare_lock:
+        items = sorted(profiles.values(), key=lambda p: int(p.get("elo") or 0), reverse=True)
+        out = []
+        for p in items[:limit]:
+            if int(p.get("level") or 1) < 7:
+                continue
+            out.append(profile_public(p))
+    return jsonify({"ok": True, "players": out})
+
+
 # ------------------------------------------------------- демки
 @flare_bp.route("/api/demos", methods=["GET"])
 def api_demos_list():

@@ -12,9 +12,9 @@ const FLARE_MAP_IMG = {
 const FLARE_SIDES = ['CT', 'T'];
 
 const LEAGUES = {
-    normal: { ru: 'СТАРТ', en: 'START' },
-    qual: { ru: 'РЕЙТИНГ', en: 'RANKED' },
-    pro: { ru: 'ЭЛИТА', en: 'ELITE' }
+    normal: { ru: 'ОБЫЧНАЯ', en: 'REGULAR' },
+    qual: { ru: 'КВАЛИФИКАЦИЯ', en: 'QUALIFICATION' },
+    pro: { ru: 'ПРО ЛИГА', en: 'PRO LEAGUE' }
 };
 
 const DEFAULT_FRAMES = [
@@ -27,9 +27,6 @@ const DEFAULT_FRAMES = [
 const DEFAULT_DECOR = [
     { id: 'monkey', name: 'Обезьяна' },
     { id: 'tiger', name: 'Тигр' },
-    { id: 'ak', name: 'AK-47' },
-    { id: 'glock', name: 'Glock' },
-    { id: 'tree', name: 'Ёлка' },
     { id: 'moon', name: 'Луна' },
     { id: 'star', name: 'Звезда' },
     { id: 'bolt', name: 'Молния' },
@@ -1268,6 +1265,27 @@ async function openMatchHistory() {
     }
 }
 
+async function openRating() {
+    haptic('light');
+    const box = document.getElementById('rating-list');
+    if (box) box.innerHTML = '<p class="empty-hint">Загрузка…</p>';
+    openModal('rating-modal');
+    flashNow();
+    try {
+        const res = await api(`/api/rating?user_id=${currentUser.id}&limit=100`, { timeout: 12000 });
+        const players = (res && res.players) || [];
+        if (!box) return;
+        box.innerHTML = players.length ? players.map((p, i) => `
+            <div class="hresult-row" onclick="openPlayerCard('${p.id}')">
+                <span style="width:32px;text-align:center;font-weight:900;color:#ffb066;">${i + 1}</span>
+                ${playerAvatarHtml(p)}
+                <span style="flex:1;min-width:0;"><b>${escapeHtml(p.name || 'Игрок')}</b><br><i>${p.elo} эло · lvl ${p.level || 1}</i></span>
+            </div>`).join('') : '<p class="empty-hint">Пока никого нет.</p>';
+    } catch (e) {
+        if (box) box.innerHTML = '<p class="empty-hint">Сервер просыпается.</p>';
+    }
+}
+
 function renderHistoryList() {
     const box = document.getElementById('history-list');
     if (!box) return;
@@ -1446,6 +1464,8 @@ function openHelperReport(id) {
         </div>
         ${r.note ? `<p class="mod-note">Комментарий: ${escapeHtml(r.note)}</p>` : ''}
         ${evidence}
+        ${r.status !== 'open' ? `
+        <button class="big-action mod-check" onclick="reopenHelperReport('${r.id}')">ОТКРЫТЬ ЖАЛОБУ СНОВА</button>` : ''}
         ${r.status === 'open' ? `
         <div class="report-panels">
             <button class="report-panel" onclick="openReportClose()">
@@ -1504,6 +1524,27 @@ async function finishHelperReport(action, reason, helperName, id) {
         closeModal('report-view-modal');
         showToast(action === 'close' ? 'Жалоба закрыта' : 'Жалоба убрана в архив');
         helperReportsCache = [];
+        loadHelperReports(false);
+    } catch (e) {
+        showToast('Не получилось. Попробуй ещё раз');
+    }
+}
+
+async function reopenHelperReport(id) {
+    const rid = id || activeReportId;
+    if (!rid) return;
+    try {
+        const res = await api('/api/mod/reports/reopen', {
+            method: 'POST',
+            body: { user_id: currentUser.id, report_id: rid },
+            timeout: 15000
+        });
+        if (!res || !res.ok) throw new Error('bad');
+        closeModal('report-view-modal');
+        showToast('Жалоба снова открыта');
+        helperReportsCache = [];
+        helperReportStatus = 'open';
+        document.querySelectorAll('.report-tab').forEach(b => b.classList.toggle('active', b.dataset.rstatus === 'open'));
         loadHelperReports(false);
     } catch (e) {
         showToast('Не получилось. Попробуй ещё раз');
@@ -1692,6 +1733,27 @@ async function grantPremiumById() {
         showToast('Премиум выдан, игрок получил уведомление');
         input.value = '';
     } catch (e) { showToast('Не удалось выдать'); }
+}
+
+async function grantEloById() {
+    const idInput = document.getElementById('admin-elo-id');
+    const amtInput = document.getElementById('admin-elo-amount');
+    const target = (idInput?.value || '').trim();
+    const amount = parseInt(amtInput?.value || '0', 10);
+    if (!target) { showToast('Введи ID игрока'); return; }
+    if (!amount) { showToast('Введи количество эло'); return; }
+    try {
+        const res = await api('/api/admin/elo', {
+            method: 'POST',
+            body: { user_id: currentUser.id, target_id: target, amount },
+            timeout: 12000
+        });
+        if (res && res.ok) {
+            showToast(`Эло начислено: ${amount > 0 ? '+' : ''}${amount}. Теперь ${res.profile.elo}`);
+            idInput.value = '';
+            amtInput.value = '';
+        } else throw new Error('bad');
+    } catch (e) { showToast('Не удалось начислить эло'); }
 }
 
 async function grantHelperById() {
@@ -2013,7 +2075,7 @@ async function openPlayerCard(id, data) {
 /* Модалка поверх другой модалки: не закрывает окно под ней. */
 function openStackModal(id) {
     const el = document.getElementById(id);
-    if (el) el.classList.add('active');
+    if (el) { el.classList.add('active'); el.style.zIndex = '700'; }
 }
 
 function levelLabel(level) {
