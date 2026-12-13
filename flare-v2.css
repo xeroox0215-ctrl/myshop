@@ -692,3 +692,126 @@ body.flare-flash::after { display: none !important; content: none !important; }
 }
 .shot-link:hover { color: #fff; }
 .shot-link svg { width: 18px; height: 18px; }
+
+/* ============================================================ */
+/* ГЛОБАЛЬНЫЙ РЕДИЗАЙН ПРОФИЛЯ ИГРОКА (glassmorphism)          */
+/* ============================================================ */
+
+/* glassmorphism для всех модальных окон */
+.modal-content.glass-panel {
+    background: rgba(20, 20, 20, 0.7) !important;
+    backdrop-filter: blur(15px) !important;
+    -webkit-backdrop-filter: blur(15px) !important;
+    border: 1px solid rgba(255, 255, 255, 0.1) !important;
+    border-radius: 16px !important;
+    padding: 20px !important;
+}
+.modal-title {
+    font-size: 20px !important;
+    font-weight: 800 !important;
+    color: #ffffff !important;
+}
+
+/* карточка игрока: крупный ник, светлые мета-строки */
+.player-card-head {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-bottom: 12px;
+}
+.player-card-info { min-width: 0; flex: 1; }
+.player-card-name {
+    font-size: 28px !important;
+    font-weight: 800 !important;
+    color: #ffffff !important;
+    line-height: 1.1;
+    word-break: break-word;
+}
+.player-card-meta {
+    font-size: 14px !important;
+    color: rgba(255, 255, 255, 0.75) !important;
+    margin-top: 4px;
+    font-weight: 600;
+}
+.player-card-level {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.player-card-level .faceit-level {
+    width: 28px !important;
+    height: 28px !important;
+}
+
+/* плашки статы: тёмный фон, оранжевая обводка, крупные цифры */
+.player-stat-grid .stat-pill {
+    background: rgba(15, 15, 15, 0.85) !important;
+    border: 1px solid rgba(255, 122, 24, 0.55) !important;
+    border-radius: 10px !important;
+    padding: 8px 14px !important;
+    font-size: 14px !important;
+    font-weight: 800 !important;
+    color: #ffffff !important;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+.player-stat-grid .stat-pill b {
+    color: #ffb066 !important;
+    font-size: 18px !important;
+    font-weight: 900 !important;
+    margin-left: 0 !important;
+}
+
+/* кнопки действий */
+.big-action {
+    padding: 15px !important;
+    border-radius: 12px !important;
+    font-size: 14px !important;
+    font-weight: 900 !important;
+    min-height: 48px;
+}
+/* красные: насыщенный тёмно-красный фон, белый жирный текст */
+.big-action.mod-ban {
+    background: rgba(255, 0, 0, 0.2) !important;
+    border: 1px solid #ff4444 !important;
+    color: #ffffff !important;
+    font-weight: 900 !important;
+}
+.big-action.mod-ban:hover { background: rgba(255, 0, 0, 0.32) !important; }
+/* остальные в стиле главного меню */
+.big-action.mod-check,
+.big-action.mod-mute {
+    background: rgba(255, 255, 255, 0.06) !important;
+    border: 1px solid var(--fl-line) !important;
+    color: var(--fl-text) !important;
+}
+.big-action.mod-check:hover,
+.big-action.mod-mute:hover {
+    border-color: rgba(255, 122, 24, 0.6) !important;
+    color: #ffb066 !important;
+}
+
+/* иконка уровня в p-avatar (маленький бейдж) */
+.p-avatar .p-level {
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    padding: 0 !important;
+}
+.p-avatar .p-level .faceit-level {
+    width: 100% !important;
+    height: 100% !important;
+    filter: drop-shadow(0 1px 3px rgba(0,0,0,0.8));
+}
+
+/* глобальные анимации и переходы */
+.glass-panel, .modal-content, .big-action, .shop-decor-card, .menu-card, .rating-row, .stat-pill {
+    transition: all 0.3s ease;
+}
+.glass-panel:hover, .menu-card:hover {
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
+}
+/* убрать белые дефолтные элементы браузера */
+input[type="file"] { color: var(--fl-text); }
+select, input, textarea { background: rgba(255,255,255,0.04); color: var(--fl-text); border: 1px solid var(--fl-line); border-radius: 10px; }
