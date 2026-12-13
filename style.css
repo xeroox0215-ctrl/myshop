@@ -1492,10 +1492,10 @@ body {
     bottom: 104px;
     z-index: 2000;
     max-width: calc(100% - 48px);
-    padding: 12px 18px;
-    border-radius: 16px;
-    font-size: 13px;
-    font-weight: 600;
+    padding: 16px 22px;
+    border-radius: 18px;
+    font-size: 16px;
+    font-weight: 700;
     text-align: center;
     color: #f2fbff;
     background: linear-gradient(160deg, rgba(26, 46, 76, 0.97), rgba(10, 20, 38, 0.97));

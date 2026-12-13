@@ -25,12 +25,17 @@ const DEFAULT_FRAMES = [
     { id: 'aurora', name: 'Аврора', cls: 'aurora' }
 ];
 const DEFAULT_DECOR = [
-    { id: 'monkey', name: 'Обезьяна' },
-    { id: 'tiger', name: 'Тигр' },
-    { id: 'moon', name: 'Луна' },
-    { id: 'star', name: 'Звезда' },
-    { id: 'bolt', name: 'Молния' },
-    { id: 'crown', name: 'Корона' }
+    { id: 'd10', name: 'Астронавт', img: 'assets/decor/10_Astronaut-Helmet.png' },
+    { id: 'd11', name: 'Гёко', img: 'assets/decor/11_Gyoko-Green.png' },
+    { id: 'd1', name: 'Злость', img: 'assets/decor/1_Angry.png' },
+    { id: 'd2', name: 'Кибер', img: 'assets/decor/2_Cybernetic.png' },
+    { id: 'd3', name: 'Гарнитура', img: 'assets/decor/3_DISXCORE Headset.png' },
+    { id: 'd4', name: 'Щит', img: 'assets/decor/4_Defensive Shield.png' },
+    { id: 'd5', name: 'Дракон', img: "assets/decor/5_Dragon's Smile.png" },
+    { id: 'd6', name: 'Воздух', img: 'assets/decor/6_Air.png' },
+    { id: 'd7', name: 'Хромавейв', img: 'assets/decor/7_Chromawave.png' },
+    { id: 'd8', name: 'Гвоздика', img: 'assets/decor/8_a-hint-of-clove.png' },
+    { id: 'd9', name: 'Бабочки', img: 'assets/decor/9_butterflies.png' }
 ];
 const DECOR_GLYPH = { monkey: '🐒', tiger: '🐯', ak: '🔫', glock: '🔫', tree: '🎄', moon: '🌙', star: '⭐', bolt: '⚡', crown: '👑' };
 const DECOR_LABEL = { ak: 'AK-47', glock: 'GLOCK' };
@@ -327,6 +332,26 @@ function renderAvatarPicker() {
     if (up) up.style.display = 'none';
 }
 
+async function uploadProfileBg(input) {
+    const file = input && input.files && input.files[0];
+    if (!file) return;
+    if (file.size > 20 * 1024 * 1024) { showToast('Файл больше 20 МБ'); return; }
+    const reader = new FileReader();
+    reader.onload = () => {
+        try { localStorage.setItem('flare_profile_bg', reader.result); } catch (e) {}
+        const preview = document.getElementById('profile-bg-preview');
+        if (preview) {
+            if (file.type.startsWith('video/')) {
+                preview.innerHTML = `<video src="${reader.result}" autoplay loop muted playsinline style="max-width:100%;border-radius:12px;"></video>`;
+            } else {
+                preview.innerHTML = `<img src="${reader.result}" alt="" style="max-width:100%;border-radius:12px;">`;
+            }
+        }
+        showToast('Фон сохранён');
+    };
+    reader.readAsDataURL(file);
+}
+
 function pickAvatarFile() {
     if (!profile.premium) {
         showToast('Анимированная аватарка — с премиумом');
@@ -362,8 +387,9 @@ function renderDecor() {
     const list = profile.decorations && profile.decorations.length ? profile.decorations : DEFAULT_DECOR;
     box.innerHTML = list.map(d => {
         const active = profile.premium && profile.decor === d.id;
+        const img = d.img ? `<img src="${d.img}" alt="" style="width:48px;height:48px;object-fit:contain;">` : (d.name || '');
         return `            <button class="decor-opt decor-${d.id}${active ? ' selected' : ''}${profile.premium ? '' : ' locked'}" onclick="selectDecor('${d.id}')">
-            <span class="decor-thumb" aria-hidden="true">${decorIcon(d.id)}</span><span class="frame-name">${d.name}</span>
+            <span class="decor-thumb" aria-hidden="true">${img}</span><span class="frame-name">${d.name}</span>
         </button>`;
     }).join('');
     const hint = document.getElementById('decor-hint');
@@ -916,8 +942,9 @@ function teamBlock(match) {
     const me = String(currentUser.id);
     const a = (match.players || []).filter(p => p.side === 'a');
     const b = (match.players || []).filter(p => p.side === 'b');
+    const slot = (p) => p ? playerRowHtml(p, p.id === me) : `<div class="match-player empty-slot"><span class="p-name">—</span></div>`;
     const block = (list, title) => `<div class="match-team"><span class="match-team-title">${title}</span>
-        ${list.map(p => playerRowHtml(p, p.id === me)).join('')}</div>`;
+        ${Array.from({length:5}, (_, i) => slot(list[i])).join('')}</div>`;
     return `<div class="match-teams">${block(a, 'CT')}${block(b, 'T')}</div>`;
 }
 

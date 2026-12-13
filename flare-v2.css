@@ -488,16 +488,18 @@ video.av-photo { pointer-events: none; }
 }
 .match-team-title { font-size: 14px; letter-spacing: 2px; font-weight: 900; }
 .match-player {
-    padding: 10px;
+    padding: 12px 14px;
     gap: 12px;
     border-radius: 14px;
     cursor: pointer;
+    min-height: 64px;
 }
 .match-player .p-avatar, .match-player .p-av-in { width: 54px; height: 54px; }
 .match-player .p-avatar .p-level { width: 20px; height: 20px; font-size: 11px; }
 .match-player .p-main { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; }
-.match-player .p-name { font-size: 16px; font-weight: 800; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.match-player .p-name { font-size: 16px; font-weight: 800; max-width: 100%; white-space: normal; word-break: break-word; overflow: visible; }
 .match-player .p-elo { font-size: 13px; white-space: nowrap; }
+.match-player.empty-slot { opacity: 0.4; cursor: default; }
 .match-found-badge { font-size: 12px; letter-spacing: 2px; }
 .match-status { font-size: 15px; }
 
