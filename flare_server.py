@@ -1630,6 +1630,53 @@ def api_match_info():
     return jsonify({"ok": False, "error": "no_match"}), 404
 
 
+@flare_bp.route("/api/player/stats", methods=["GET"])
+def api_player_stats():
+    """KD и статистика по картам для игрока из истории матчей."""
+    uid = str(request.args.get("user_id") or "")
+    if not uid:
+        return jsonify({"ok": False, "error": "no_user_id"}), 400
+    prof = get_profile(uid)
+    wins = int(prof.get("wins") or 0)
+    losses = int(prof.get("losses") or 0)
+    games = int(prof.get("games") or 0)
+    kd = (wins / losses) if losses else float(wins)
+    # per-map stats
+    by_map = {}
+    for entry in history:
+        players = entry.get("players") or []
+        me = None
+        for p in players:
+            if str(p.get("id")) == uid:
+                me = p
+                break
+        if not me:
+            continue
+        mname = entry.get("map") or "—"
+        side = me.get("side") or ("a" if players.index(me) < 5 else "b")
+        winner = entry.get("winner") or ""
+        won = (side == "a" and winner == "win") or (side == "b" and winner == "lose")
+        if winner == "cancel":
+            won = None
+        rec = by_map.setdefault(mname, {"map": mname, "games": 0, "wins": 0, "losses": 0})
+        rec["games"] += 1
+        if won is True:
+            rec["wins"] += 1
+        elif won is False:
+            rec["losses"] += 1
+    maps_list = sorted(by_map.values(), key=lambda x: x["games"], reverse=True)
+    return jsonify({
+        "ok": True,
+        "uid": uid,
+        "wins": wins,
+        "losses": losses,
+        "games": games,
+        "kd": round(kd, 2),
+        "calib": int(prof.get("calib") or 0),
+        "maps": maps_list,
+    })
+
+
 # ------------------------------------------------------- хелперы
 @flare_bp.route("/api/helper/state", methods=["GET"])
 def api_helper_state():

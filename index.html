@@ -12,7 +12,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="style.css?v=35">
     <link rel="stylesheet" href="flare.css?v=45">
-    <link rel="stylesheet" href="flare-v2.css?v=66">
+    <link rel="stylesheet" href="flare-v2.css?v=67">
 </head>
 <body>
 
@@ -679,6 +679,23 @@
         </div>
     </div>
 
+    <!-- ПРОВЕРКА ЧИТОВ -->
+    <div class="modal-overlay" id="cheat-check-modal">
+        <div class="modal-content glass-panel animated-border">
+            <h2 class="modal-title">Проверка читов</h2>
+            <p class="mod-note" id="cheat-check-target">Игрок: —</p>
+            <p class="mod-note">Игрок должен зайти в Discord и подключиться к голосовому каналу проверки.</p>
+            <a class="send-btn btn-play" id="cheat-check-discord" href="https://discord.gg/" target="_blank" rel="noopener" style="text-decoration:none;display:inline-flex;justify-content:center;">
+                ЗАЙТИ В DISCORD
+            </a>
+            <div class="cheat-check-timer" id="cheat-check-timer">05:00</div>
+            <p class="mod-note" id="cheat-check-status">Ожидание подключения игрока…</p>
+            <button class="send-btn btn-approve" onclick="cheatCheckPass()">ИГРОК ЧИСТ · СНЯТЬ ВЫЗОВ</button>
+            <button class="send-btn btn-reject" onclick="cheatCheckBan()">ЧИТЕР · ЗАБАНИТЬ</button>
+            <button class="close-btn close-btn-muted" onclick="closeModal('cheat-check-modal'); stopCheatTimer()">Закрыть</button>
+        </div>
+    </div>
+
     <!-- НАСТРОЙКИ ПРОФИЛЯ -->
     <div class="modal-overlay" id="settings-modal">
         <div class="modal-content glass-panel settings-modal-content">
@@ -958,6 +975,6 @@
     <div id="toast" class="toast" role="status"></div>
 
     <script defer src="app.js?v=49"></script>
-    <script defer src="flare-app.js?v=56"></script>
+    <script defer src="flare-app.js?v=57"></script>
 </body>
 </html>
