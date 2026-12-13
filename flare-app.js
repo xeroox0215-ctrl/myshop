@@ -1385,19 +1385,22 @@ function renderRatingList() {
     }
     const top3 = players.slice(0, 3);
     const rest = players.slice(3);
-    const podiumOrder = [1, 0, 2];
-    const crowns = ['🥈', '👑', '🥉'];
+    // podium: left=2nd, center=1st (tallest, crown), right=3rd
+    const slots = [
+        { p: top3[1], cls: 'podium-2', crown: '🥈', rank: 2 },
+        { p: top3[0], cls: 'podium-1', crown: '👑', rank: 1 },
+        { p: top3[2], cls: 'podium-3', crown: '🥉', rank: 3 },
+    ];
     let html = '<div class="rating-podium">';
-    for (const idx of podiumOrder) {
-        const p = top3[idx];
+    for (const s of slots) {
+        const p = s.p;
         if (!p) continue;
-        const rank = idx + 1;
-        const sizeClass = idx === 1 ? 'podium-1' : (idx === 0 ? 'podium-2' : 'podium-3');
-        html += `<div class="podium-slot ${sizeClass}" onclick="openPlayerCard('${p.id}')">
-            <div class="podium-crown">${crowns[idx]}</div>
+        html += `<div class="podium-slot ${s.cls}" onclick="openPlayerCard('${p.id}')">
+            <div class="podium-crown">${s.crown}</div>
             ${playerAvatarHtml(p)}
             <div class="podium-name">${escapeHtml(p.name || p.nick || 'Игрок')}</div>
             <div class="podium-elo">${p.elo} эло</div>
+            <div class="podium-rank">#${s.rank}</div>
         </div>`;
     }
     html += '</div>';
@@ -1405,7 +1408,8 @@ function renderRatingList() {
         <div class="rating-row" onclick="openPlayerCard('${p.id}')">
             <span class="rating-rank">${i + 4}</span>
             ${playerAvatarHtml(p)}
-            <span class="rating-main"><b>${escapeHtml(p.name || p.nick || 'Игрок')}</b><br><i>${p.elo} эло · lvl ${p.level || 1}</i></span>
+            <span class="rating-main"><b>${escapeHtml(p.name || p.nick || 'Игрок')}</b><br><i>${p.wins || 0}W · ${p.losses || 0}L</i></span>
+            <span class="rating-elo">${p.elo} эло</span>
             <span class="rating-level">${p.level || 1}</span>
         </div>`).join('');
     box.innerHTML = html;
