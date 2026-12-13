@@ -524,7 +524,15 @@ function syncNotifs(list) {
     notifSignature = sig;
     const fresh = list.filter(n => !prev.includes(n.ts + '|' + n.text));
     const last = fresh[fresh.length - 1];
-    if (last && prev) showToast(last.text);
+    if (last && prev) {
+        const t = String(last.text || '');
+        // матч начался и подобные — всплывающим окном, не в уведомлениях
+        if (/матч начался|матч найден|хелпер/i.test(t)) {
+            showPopup(t, last.map || '');
+        } else {
+            showToast(t);
+        }
+    }
     renderUserNotifs(list);
 }
 
@@ -2071,6 +2079,16 @@ function playHelperSound() {
     } catch (e) { /* звук не критичен */ }
 }
 
+function showPopup(text, mapName) {
+    const old = document.querySelector('.match-popup');
+    if (old) old.remove();
+    const box = document.createElement('div');
+    box.className = 'match-popup';
+    box.innerHTML = `<span class="mp-ico">🎮</span><span class="mp-text"><b>${escapeHtml(text)}</b>${mapName ? `<i>${escapeHtml(mapName)}</i>` : ''}</span>`;
+    document.body.appendChild(box);
+    setTimeout(() => { box.classList.add('hide'); setTimeout(() => box.remove(), 420); }, 5000);
+}
+
 function helperAnnounce(name) {
     playHelperSound();
     haptic('heavy');
@@ -2267,6 +2285,17 @@ async function openPlayerCard(id, data) {
     if (!body) return;
     const isSelf = String(p.id) === String(currentUser.id);
     const canMod = isHelper() && !isSelf;
+    // fetch KD + per-map stats
+    let stats = null;
+    try { stats = await api(`/api/player/stats?user_id=${encodeURIComponent(p.id)}`, { timeout: 10000 }); } catch (e) { /* нет */ }
+    const wins = stats?.wins ?? p.wins ?? 0;
+    const losses = stats?.losses ?? p.losses ?? 0;
+    const kd = stats?.kd ?? (losses ? (wins / losses).toFixed(2) : wins);
+    const mapsHtml = (stats?.maps || []).map(m => `
+        <div class="stat-map-row">
+            <span class="stat-map-name">${escapeHtml(m.map)}</span>
+            <span class="stat-map-val">${m.wins}W / ${m.losses}L · ${m.games} игр</span>
+        </div>`).join('') || '<p class="empty-hint" style="font-size:12px;">Матчей пока нет.</p>';
     body.innerHTML = `
         <div class="player-card-head">
             ${playerAvatarHtml(p)}
@@ -2279,7 +2308,14 @@ async function openPlayerCard(id, data) {
         <div class="player-stat-grid">
             <span class="stat-pill">ELO <b>${p.elo}</b></span>
             <span class="stat-pill">LVL <b>${p.level || 1}</b></span>
-            <span class="stat-pill">Игр <b>${p.games || 0}</b></span>
+            <span class="stat-pill">Игр <b>${p.games || stats?.games || 0}</b></span>
+            <span class="stat-pill">W <b style="color:#4ade80;">${wins}</b></span>
+            <span class="stat-pill">L <b style="color:#f87171;">${losses}</b></span>
+            <span class="stat-pill">KD <b>${kd}</b></span>
+        </div>
+        <div class="stat-maps-block">
+            <span class="section-label">Статистика по картам</span>
+            <div class="stat-maps-list">${mapsHtml}</div>
         </div>
         ${p.ban ? `<p class="mod-note"><b>Бан:</b> ${escapeHtml(p.ban.reason || '')}</p>` : ''}
         ${p.mute ? `<p class="mod-note"><b>Мут:</b> ${escapeHtml(p.mute.reason || '')}</p>` : ''}
@@ -2323,8 +2359,72 @@ const MOD_REASONS = {
 let modAction = '';
 let modTarget = '';
 
+let cheatTimerInterval = null;
+let cheatTimerEnd = 0;
+let cheatTarget = '';
+
+function startCheatTimer(seconds) {
+    stopCheatTimer();
+    cheatTimerEnd = Date.now() + seconds * 1000;
+    const el = document.getElementById('cheat-check-timer');
+    const tick = () => {
+        const left = Math.max(0, Math.ceil((cheatTimerEnd - Date.now()) / 1000));
+        const m = String(Math.floor(left / 60)).padStart(2, '0');
+        const s = String(left % 60).padStart(2, '0');
+        if (el) el.textContent = `${m}:${s}`;
+        if (left <= 0) { stopCheatTimer(); if (el) el.textContent = '00:00'; }
+    };
+    tick();
+    cheatTimerInterval = setInterval(tick, 1000);
+}
+function stopCheatTimer() {
+    if (cheatTimerInterval) { clearInterval(cheatTimerInterval); cheatTimerInterval = null; }
+}
+
+function openCheatCheck(targetId) {
+    const p = playerById(targetId) || playerCardData || {};
+    cheatTarget = String(targetId);
+    const targetEl = document.getElementById('cheat-check-target');
+    if (targetEl) targetEl.textContent = `Игрок: ${p.name || 'Игрок'} · ID ${targetId}`;
+    startCheatTimer(300);
+    openStackModal('cheat-check-modal');
+}
+
+async function cheatCheckPass() {
+    stopCheatTimer();
+    try {
+        await api('/api/mod/action', {
+            method: 'POST',
+            body: { user_id: currentUser.id, target_id: cheatTarget, action: 'unmute', reason: 'Проверка читов пройдена', hours: 0 },
+            timeout: 12000
+        });
+    } catch (e) { /* не критично */ }
+    closeModal('cheat-check-modal');
+    showToast('Игрок проверен, вызов снят');
+}
+
+async function cheatCheckBan() {
+    stopCheatTimer();
+    closeModal('cheat-check-modal');
+    openModAction('ban', cheatTarget);
+}
+
 function openModAction(action, targetId) {
     if (!isHelper()) return;
+    if (action === 'check') {
+        // сразу вызываем проверку читов и открываем меню с Discord + таймером
+        modAction = action;
+        modTarget = String(targetId);
+        try {
+            api('/api/mod/action', {
+                method: 'POST',
+                body: { user_id: currentUser.id, target_id: modTarget, action: 'check', reason: 'Проверка читов', hours: 0 },
+                timeout: 12000
+            });
+        } catch (e) { /* сервер просыпается */ }
+        openCheatCheck(targetId);
+        return;
+    }
     modAction = action;
     modTarget = String(targetId);
     const p = playerById(targetId) || playerCardData || {};
