@@ -25,71 +25,71 @@ const DEFAULT_FRAMES = [
     { id: 'aurora', name: 'Аврора', cls: 'aurora' }
 ];
 const DEFAULT_DECOR = [
-    { id: 'd1', name: 'Украшение 1', img: "assets/decor/10_Astronaut-Helmet.png" },
-    { id: 'd2', name: 'Украшение 2', img: "assets/decor/10_Black-Hole.png" },
-    { id: 'd3', name: 'Украшение 3', img: "assets/decor/10_Constellations.png" },
-    { id: 'd4', name: 'Украшение 4', img: "assets/decor/10_Solar-Orbit.png" },
-    { id: 'd5', name: 'Украшение 5', img: "assets/decor/10_Stardust.png" },
-    { id: 'd6', name: 'Украшение 6', img: "assets/decor/10_UFO.png" },
-    { id: 'd7', name: 'Украшение 7', img: "assets/decor/11_Gyoko-Green.png" },
-    { id: 'd8', name: 'Украшение 8', img: "assets/decor/11_Gyoko-Pink.png" },
-    { id: 'd9', name: 'Украшение 9', img: "assets/decor/1_Angry.png" },
-    { id: 'd10', name: 'Украшение 10', img: "assets/decor/1_In-Love.png" },
-    { id: 'd11', name: 'Украшение 11', img: "assets/decor/1_Radiating-Energy.png" },
-    { id: 'd12', name: 'Украшение 12', img: "assets/decor/1_Shocked.png" },
-    { id: 'd13', name: 'Украшение 13', img: "assets/decor/1_Soul-Leaving-Body.png" },
-    { id: 'd14', name: 'Украшение 14', img: "assets/decor/1_Starry-Eyed.png" },
-    { id: 'd15', name: 'Украшение 15', img: "assets/decor/1_Sweat-Drops.png" },
-    { id: 'd16', name: 'Украшение 16', img: "assets/decor/1_cat-ears.png" },
-    { id: 'd17', name: 'Украшение 17', img: "assets/decor/1_dismay.png" },
-    { id: 'd18', name: 'Украшение 18', img: "assets/decor/1_heartbloom.png" },
-    { id: 'd19', name: 'Украшение 19', img: "assets/decor/1_in-tears.png" },
-    { id: 'd20', name: 'Украшение 20', img: "assets/decor/1_ki-energy.png" },
-    { id: 'd21', name: 'Украшение 21', img: "assets/decor/1_rage.png" },
-    { id: 'd22', name: 'Украшение 22', img: "assets/decor/2_Cybernetic.png" },
-    { id: 'd23', name: 'Украшение 23', img: "assets/decor/2_Digital Sunrise.png" },
-    { id: 'd24', name: 'Украшение 24', img: "assets/decor/2_Glitch.png" },
-    { id: 'd25', name: 'Украшение 25', img: "assets/decor/2_Implant.png" },
-    { id: 'd26', name: 'Украшение 26', img: "assets/decor/3_DISXCORE Headset.png" },
-    { id: 'd27', name: 'Украшение 27', img: "assets/decor/3_Futuristic UI.png" },
-    { id: 'd28', name: 'Украшение 28', img: "assets/decor/3_Smoke.png" },
-    { id: 'd29', name: 'Украшение 29', img: "assets/decor/4_Defensive Shield.png" },
-    { id: 'd30', name: 'Украшение 30', img: "assets/decor/4_Fairy Sprites.png" },
-    { id: 'd31', name: 'Украшение 31', img: "assets/decor/4_Flaming Sword.png" },
-    { id: 'd32', name: 'Украшение 32', img: "assets/decor/4_GLowing Runes.png" },
-    { id: 'd33', name: 'Украшение 33', img: "assets/decor/4_Magical Potion.png" },
-    { id: 'd34', name: 'Украшение 34', img: "assets/decor/4_Skull Medallion.png" },
-    { id: 'd35', name: 'Украшение 35', img: "assets/decor/4_Treasure and Key.png" },
-    { id: 'd36', name: 'Украшение 36', img: "assets/decor/4_Wizard's Staff.png" },
-    { id: 'd37', name: 'Украшение 37', img: "assets/decor/5_Dragon's Smile.png" },
-    { id: 'd38', name: 'Украшение 38', img: "assets/decor/5_Fan Fluorish.png" },
-    { id: 'd39', name: 'Украшение 39', img: "assets/decor/5_Firecrackers.png" },
-    { id: 'd40', name: 'Украшение 40', img: "assets/decor/5_Koi Pond.png" },
-    { id: 'd41', name: 'Украшение 41', img: "assets/decor/5_Lucky Envelopes.png" },
-    { id: 'd42', name: 'Украшение 42', img: "assets/decor/5_Lunar Lanterns.png" },
-    { id: 'd43', name: 'Украшение 43', img: "assets/decor/6_Air.png" },
-    { id: 'd44', name: 'Украшение 44', img: "assets/decor/6_Balance.png" },
-    { id: 'd45', name: 'Украшение 45', img: "assets/decor/6_Earth.png" },
-    { id: 'd46', name: 'Украшение 46', img: "assets/decor/6_Fire.png" },
-    { id: 'd47', name: 'Украшение 47', img: "assets/decor/6_Lightning.png" },
-    { id: 'd48', name: 'Украшение 48', img: "assets/decor/6_Water.png" },
-    { id: 'd49', name: 'Украшение 49', img: "assets/decor/7_Chromawave.png" },
-    { id: 'd50', name: 'Украшение 50', img: "assets/decor/7_Cozy-Cat.png" },
-    { id: 'd51', name: 'Украшение 51', img: "assets/decor/7_Cozy-Headphones.png" },
-    { id: 'd52', name: 'Украшение 52', img: "assets/decor/7_Doodling.png" },
-    { id: 'd53', name: 'Украшение 53', img: "assets/decor/7_Oasis.png" },
-    { id: 'd54', name: 'Украшение 54', img: "assets/decor/7_Rainy-Mood.png" },
-    { id: 'd55', name: 'Украшение 55', img: "assets/decor/8_a-hint-of-clove.png" },
-    { id: 'd56', name: 'Украшение 56', img: "assets/decor/8_blade-storm.png" },
-    { id: 'd57', name: 'Украшение 57', img: "assets/decor/8_frag-out.png" },
-    { id: 'd58', name: 'Украшение 58', img: "assets/decor/8_omens-cowl.png" },
-    { id: 'd59', name: 'Украшение 59', img: "assets/decor/8_reynas-leer.png" },
-    { id: 'd60', name: 'Украшение 60', img: "assets/decor/9_butterflies.png" },
-    { id: 'd61', name: 'Украшение 61', img: "assets/decor/9_dandelion-duo.png" },
-    { id: 'd62', name: 'Украшение 62', img: "assets/decor/9_honeyblossom.png" },
-    { id: 'd63', name: 'Украшение 63', img: "assets/decor/9_hug-the-rainbow.png" },
-    { id: 'd64', name: 'Украшение 64', img: "assets/decor/9_strawberry-vine.png" },
-    { id: 'd65', name: 'Украшение 65', img: "assets/decor/9_the-petal-pack.png" },
+    { id: 'd1', name: 'Шлем астронавта', img: "assets/decor/10_Astronaut-Helmet.png" },
+    { id: 'd2', name: 'Чёрная дыра', img: "assets/decor/10_Black-Hole.png" },
+    { id: 'd3', name: 'Созвездия', img: "assets/decor/10_Constellations.png" },
+    { id: 'd4', name: 'Солнечная орбита', img: "assets/decor/10_Solar-Orbit.png" },
+    { id: 'd5', name: 'Звёздная пыль', img: "assets/decor/10_Stardust.png" },
+    { id: 'd6', name: 'НЛО', img: "assets/decor/10_UFO.png" },
+    { id: 'd7', name: 'Гёко зелёный', img: "assets/decor/11_Gyoko-Green.png" },
+    { id: 'd8', name: 'Гёко розовый', img: "assets/decor/11_Gyoko-Pink.png" },
+    { id: 'd9', name: 'Злость', img: "assets/decor/1_Angry.png" },
+    { id: 'd10', name: 'Влюблённость', img: "assets/decor/1_In-Love.png" },
+    { id: 'd11', name: 'Излучающая энергия', img: "assets/decor/1_Radiating-Energy.png" },
+    { id: 'd12', name: 'Шок', img: "assets/decor/1_Shocked.png" },
+    { id: 'd13', name: 'Душа покидает тело', img: "assets/decor/1_Soul-Leaving-Body.png" },
+    { id: 'd14', name: 'Звёздные глаза', img: "assets/decor/1_Starry-Eyed.png" },
+    { id: 'd15', name: 'Капли пота', img: "assets/decor/1_Sweat-Drops.png" },
+    { id: 'd16', name: 'Кошачьи ушки', img: "assets/decor/1_cat-ears.png" },
+    { id: 'd17', name: 'Уныние', img: "assets/decor/1_dismay.png" },
+    { id: 'd18', name: 'Цветение сердца', img: "assets/decor/1_heartbloom.png" },
+    { id: 'd19', name: 'В слезах', img: "assets/decor/1_in-tears.png" },
+    { id: 'd20', name: 'Ки-энергия', img: "assets/decor/1_ki-energy.png" },
+    { id: 'd21', name: 'Ярость', img: "assets/decor/1_rage.png" },
+    { id: 'd22', name: 'Кибернетика', img: "assets/decor/2_Cybernetic.png" },
+    { id: 'd23', name: 'Цифровой рассвет', img: "assets/decor/2_Digital Sunrise.png" },
+    { id: 'd24', name: 'Глитч', img: "assets/decor/2_Glitch.png" },
+    { id: 'd25', name: 'Имплант', img: "assets/decor/2_Implant.png" },
+    { id: 'd26', name: 'Гарнитура DISXCORE', img: "assets/decor/3_DISXCORE Headset.png" },
+    { id: 'd27', name: 'Футуристичный интерфейс', img: "assets/decor/3_Futuristic UI.png" },
+    { id: 'd28', name: 'Дым', img: "assets/decor/3_Smoke.png" },
+    { id: 'd29', name: 'Защитный щит', img: "assets/decor/4_Defensive Shield.png" },
+    { id: 'd30', name: 'Феи-спрайты', img: "assets/decor/4_Fairy Sprites.png" },
+    { id: 'd31', name: 'Пылающий меч', img: "assets/decor/4_Flaming Sword.png" },
+    { id: 'd32', name: 'Светящиеся руны', img: "assets/decor/4_GLowing Runes.png" },
+    { id: 'd33', name: 'Волшебное зелье', img: "assets/decor/4_Magical Potion.png" },
+    { id: 'd34', name: 'Череп-медальон', img: "assets/decor/4_Skull Medallion.png" },
+    { id: 'd35', name: 'Сокровище и ключ', img: "assets/decor/4_Treasure and Key.png" },
+    { id: 'd36', name: 'Посох волшебника', img: "assets/decor/4_Wizard's Staff.png" },
+    { id: 'd37', name: 'Улыбка дракона', img: "assets/decor/5_Dragon's Smile.png" },
+    { id: 'd38', name: 'Веерный взмах', img: "assets/decor/5_Fan Fluorish.png" },
+    { id: 'd39', name: 'Хлопушки', img: "assets/decor/5_Firecrackers.png" },
+    { id: 'd40', name: 'Пруд с кои', img: "assets/decor/5_Koi Pond.png" },
+    { id: 'd41', name: 'Счастливые конверты', img: "assets/decor/5_Lucky Envelopes.png" },
+    { id: 'd42', name: 'Лунные фонари', img: "assets/decor/5_Lunar Lanterns.png" },
+    { id: 'd43', name: 'Воздух', img: "assets/decor/6_Air.png" },
+    { id: 'd44', name: 'Баланс', img: "assets/decor/6_Balance.png" },
+    { id: 'd45', name: 'Земля', img: "assets/decor/6_Earth.png" },
+    { id: 'd46', name: 'Огонь', img: "assets/decor/6_Fire.png" },
+    { id: 'd47', name: 'Молния', img: "assets/decor/6_Lightning.png" },
+    { id: 'd48', name: 'Вода', img: "assets/decor/6_Water.png" },
+    { id: 'd49', name: 'Хромаволна', img: "assets/decor/7_Chromawave.png" },
+    { id: 'd50', name: 'Уютный кот', img: "assets/decor/7_Cozy-Cat.png" },
+    { id: 'd51', name: 'Уютные наушники', img: "assets/decor/7_Cozy-Headphones.png" },
+    { id: 'd52', name: 'Каракули', img: "assets/decor/7_Doodling.png" },
+    { id: 'd53', name: 'Оазис', img: "assets/decor/7_Oasis.png" },
+    { id: 'd54', name: 'Дождливое настроение', img: "assets/decor/7_Rainy-Mood.png" },
+    { id: 'd55', name: 'Намёк на гвоздику', img: "assets/decor/8_a-hint-of-clove.png" },
+    { id: 'd56', name: 'Буря клинков', img: "assets/decor/8_blade-storm.png" },
+    { id: 'd57', name: 'Фраг наружу', img: "assets/decor/8_frag-out.png" },
+    { id: 'd58', name: 'Капюшон омена', img: "assets/decor/8_omens-cowl.png" },
+    { id: 'd59', name: 'Взгляд Рейны', img: "assets/decor/8_reynas-leer.png" },
+    { id: 'd60', name: 'Бабочки', img: "assets/decor/9_butterflies.png" },
+    { id: 'd61', name: 'Дуэт одуванчиков', img: "assets/decor/9_dandelion-duo.png" },
+    { id: 'd62', name: 'Медовый цветок', img: "assets/decor/9_honeyblossom.png" },
+    { id: 'd63', name: 'Обними радугу', img: "assets/decor/9_hug-the-rainbow.png" },
+    { id: 'd64', name: 'Клубничная лоза', img: "assets/decor/9_strawberry-vine.png" },
+    { id: 'd65', name: 'Набор лепестков', img: "assets/decor/9_the-petal-pack.png" },
 ];
 const AVATAR_GLYPHS = ['', 'F', 'I', 'N', 'T', 'X', 'A', 'Z', 'K', 'R'];
 
@@ -331,11 +331,20 @@ function applyProfileBg() {
     const bg = localStorage.getItem('flare_profile_bg');
     const page = document.querySelector('.profile-page');
     if (!page) return;
-    if (bg) {
+    let vid = page.querySelector('.profile-bg-video');
+    if (bg && bg.startsWith('data:video')) {
+        if (!vid) { vid = document.createElement('video'); vid.className = 'profile-bg-video'; vid.autoplay = true; vid.loop = true; vid.muted = true; vid.playsInline = true; vid.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:0;pointer-events:none;opacity:0.55;'; page.style.position = 'relative'; page.insertBefore(vid, page.firstChild); }
+        vid.src = bg; vid.play().catch(()=>{});
+        page.style.backgroundImage = '';
+    } else if (bg) {
+        if (vid) vid.remove();
         page.style.backgroundImage = `url(${bg})`;
         page.style.backgroundSize = 'cover';
         page.style.backgroundPosition = 'center';
         page.style.backgroundRepeat = 'no-repeat';
+    } else {
+        if (vid) vid.remove();
+        page.style.backgroundImage = '';
     }
 }
 
@@ -1299,45 +1308,75 @@ function applyRatingBannerBg() {
     const bg = localStorage.getItem('ratingBannerBg');
     if (bg) { el.style.backgroundImage = `url(${bg})`; el.style.backgroundSize = 'cover'; el.style.backgroundPosition = 'center'; }
 }
-async function openRating() {
-    haptic('light');
+let ratingFilter = 'all';
+let ratingRegion = 'all';
+let ratingCache = [];
+function setRatingFilter(val, btn) {
+    ratingFilter = val;
+    document.querySelectorAll('.rating-switch[data-rfilter]').forEach(b => b.classList.toggle('active', b.dataset.rfilter === val));
+    renderRatingList();
+}
+function setRatingRegion(val, btn) {
+    ratingRegion = val;
+    document.querySelectorAll('.rating-switch[data-region]').forEach(b => b.classList.toggle('active', b.dataset.region === val));
+    renderRatingList();
+}
+function renderRatingList() {
     const box = document.getElementById('rating-list');
-    if (box) box.innerHTML = '<p class="empty-hint">Загрузка…</p>';
-    openModal('rating-modal');
-    applyRatingBannerBg();
-    flashNow();
-    try {
-        const res = await api(`/api/rating?user_id=${currentUser.id}&limit=100`, { timeout: 12000 });
-        const players = (res && res.players) || [];
-        window.isTop100 = players.some(p => String(p.id) === String(currentUser.id));
-        if (!box) return;
-        if (!players.length) { box.innerHTML = '<p class="empty-hint">Пока никого нет.</p>'; return; }
+    const empty = document.getElementById('rating-empty');
+    if (!box) return;
+    let players = ratingCache.slice();
+    if (ratingFilter !== 'all') {
+        const lvl = parseInt(ratingFilter, 10);
+        players = players.filter(p => (p.level || 1) >= lvl);
+    }
+    window.isTop100 = ratingCache.some(p => String(p.id) === String(currentUser.id));
+    if (!players.length) {
+        box.innerHTML = '<p class="empty-hint">Пока никого нет.</p>';
+        if (empty) empty.style.display = window.isTop100 ? 'none' : 'flex';
+        return;
+    }
     const top3 = players.slice(0, 3);
     const rest = players.slice(3);
-    const podiumOrder = [1, 0, 2]; // 2nd, 1st, 3rd
-    const sizes = ['110px', '140px', '90px'];
+    const podiumOrder = [1, 0, 2];
     const crowns = ['🥈', '👑', '🥉'];
     let html = '<div class="rating-podium">';
     for (const idx of podiumOrder) {
         const p = top3[idx];
         if (!p) continue;
         const rank = idx + 1;
-        const size = idx === 0 ? '140px' : (idx === 1 ? '110px' : '90px');
-        html += `<div class="podium-slot podium-${rank}" onclick="openPlayerCard('${p.id}')" style="width:${size};">
+        const sizeClass = idx === 1 ? 'podium-1' : (idx === 0 ? 'podium-2' : 'podium-3');
+        html += `<div class="podium-slot ${sizeClass}" onclick="openPlayerCard('${p.id}')">
             <div class="podium-crown">${crowns[idx]}</div>
             ${playerAvatarHtml(p)}
-            <div class="podium-name">${escapeHtml(p.name || 'Игрок')}</div>
+            <div class="podium-name">${escapeHtml(p.name || p.nick || 'Игрок')}</div>
             <div class="podium-elo">${p.elo} эло</div>
         </div>`;
     }
     html += '</div>';
     html += rest.map((p, i) => `
-        <div class="hresult-row" onclick="openPlayerCard('${p.id}')">
-            <span style="width:32px;text-align:center;font-weight:900;color:#ffb066;">${i + 4}</span>
+        <div class="rating-row" onclick="openPlayerCard('${p.id}')">
+            <span class="rating-rank">${i + 4}</span>
             ${playerAvatarHtml(p)}
-            <span style="flex:1;min-width:0;"><b>${escapeHtml(p.name || 'Игрок')}</b><br><i>${p.elo} эло · lvl ${p.level || 1}</i></span>
+            <span class="rating-main"><b>${escapeHtml(p.name || p.nick || 'Игрок')}</b><br><i>${p.elo} эло · lvl ${p.level || 1}</i></span>
+            <span class="rating-level">${p.level || 1}</span>
         </div>`).join('');
     box.innerHTML = html;
+    if (empty) empty.style.display = window.isTop100 ? 'none' : 'flex';
+}
+async function openRating() {
+    haptic('light');
+    const box = document.getElementById('rating-list');
+    if (box) box.innerHTML = '<p class="empty-hint">Загрузка…</p>';
+    const empty = document.getElementById('rating-empty');
+    if (empty) empty.style.display = 'none';
+    openModal('rating-modal');
+    applyRatingBannerBg();
+    flashNow();
+    try {
+        const res = await api(`/api/rating?user_id=${currentUser.id}&limit=100`, { timeout: 12000 });
+        ratingCache = (res && res.players) || [];
+        renderRatingList();
     } catch (e) {
         if (box) box.innerHTML = '<p class="empty-hint">Сервер просыпается.</p>';
     }

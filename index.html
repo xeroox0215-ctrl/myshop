@@ -10,9 +10,9 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=32">
-    <link rel="stylesheet" href="flare.css?v=42">
-    <link rel="stylesheet" href="flare-v2.css?v=54">
+    <link rel="stylesheet" href="style.css?v=33">
+    <link rel="stylesheet" href="flare.css?v=43">
+    <link rel="stylesheet" href="flare-v2.css?v=55">
 </head>
 <body>
 
@@ -239,9 +239,9 @@
             <section class="glass-panel panel-pad shop-section">
                 <h3 class="section-label">Украшения премиума</h3>
                 <div class="decor-preview">
-                    <div class="decor-preview-item"><img src="assets/decor/10_Astronaut-Helmet.png" alt="" style="width:48px;height:48px;object-fit:contain;"><b>Украшение 1</b><i>премиум</i></div>
-                    <div class="decor-preview-item"><img src="assets/decor/1_In-Love.png" alt="" style="width:48px;height:48px;object-fit:contain;"><b>Украшение 2</b><i>премиум</i></div>
-                    <div class="decor-preview-item"><img src="assets/decor/1_Radiating-Energy.png" alt="" style="width:48px;height:48px;object-fit:contain;"><b>Украшение 3</b><i>премиум</i></div>
+                    <div class="decor-preview-item"><img src="assets/decor/10_Astronaut-Helmet.png" alt="" style="width:48px;height:48px;object-fit:contain;"><b>Шлем астронавта</b><i>премиум</i></div>
+                    <div class="decor-preview-item"><img src="assets/decor/1_In-Love.png" alt="" style="width:48px;height:48px;object-fit:contain;"><b>Влюблённость</b><i>премиум</i></div>
+                    <div class="decor-preview-item"><img src="assets/decor/1_Radiating-Energy.png" alt="" style="width:48px;height:48px;object-fit:contain;"><b>Излучающая энергия</b><i>премиум</i></div>
                 </div>
                 <p class="shop-foot">Украшение ставят на аватар в профиле. Его видят все игроки в матче.</p>
             </section>
@@ -393,8 +393,25 @@
                     Свой фон
                 </label>
             </div>
+            <div class="rating-switches" data-i18n-skip>
+                <div class="rating-switch-row">
+                    <button class="rating-switch active" data-rfilter="all" onclick="setRatingFilter('all', this)">Все</button>
+                    <button class="rating-switch" data-rfilter="7" onclick="setRatingFilter('7', this)">7+</button>
+                    <button class="rating-switch" data-rfilter="8" onclick="setRatingFilter('8', this)">8+</button>
+                    <button class="rating-switch" data-rfilter="9" onclick="setRatingFilter('9', this)">9+</button>
+                    <button class="rating-switch" data-rfilter="10" onclick="setRatingFilter('10', this)">10</button>
+                </div>
+                <div class="rating-switch-row rating-region-row">
+                    <button class="rating-switch active" data-region="all" onclick="setRatingRegion('all', this)">🌍 Все регионы</button>
+                </div>
+            </div>
             <p class="avatar-hint">Показаны игроки от 7 уровня FACEIT и выше.</p>
             <div id="rating-list" class="stack" style="max-height:60vh; overflow-y:auto;"></div>
+            <div id="rating-empty" class="rating-empty" style="display:none;">
+                <div class="rating-empty-crown">🏆</div>
+                <b>Ты ещё не в топе</b>
+                <i>Достигни 7-го уровня FACEIT — и попадёшь в рейтинг.</i>
+            </div>
             <button class="close-btn close-btn-muted" onclick="closeModal('rating-modal')">Закрыть</button>
         </div>
     </div>
@@ -920,6 +937,6 @@
     <div id="toast" class="toast" role="status"></div>
 
     <script defer src="app.js?v=48"></script>
-    <script defer src="flare-app.js?v=48"></script>
+    <script defer src="flare-app.js?v=49"></script>
 </body>
 </html>
