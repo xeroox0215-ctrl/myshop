@@ -1416,16 +1416,15 @@ function renderRatingList() {
     const rest = players.slice(3);
     // podium: left=2nd, center=1st (tallest, crown), right=3rd
     const slots = [
-        { p: top3[1], cls: 'podium-2', crown: '🥈', rank: 2 },
-        { p: top3[0], cls: 'podium-1', crown: '', rank: 1 },
-        { p: top3[2], cls: 'podium-3', crown: '🥉', rank: 3 },
+        { p: top3[1], cls: 'podium-2', rank: 2 },
+        { p: top3[0], cls: 'podium-1', rank: 1 },
+        { p: top3[2], cls: 'podium-3', rank: 3 },
     ];
     let html = '<div class="rating-podium">';
     for (const s of slots) {
         const p = s.p;
         if (!p) continue;
         html += `<div class="podium-slot ${s.cls}" onclick="openPlayerCard('${p.id}')">
-            <div class="podium-crown">${s.crown}</div>
             ${playerAvatarHtml(p)}
             <div class="podium-name">${escapeHtml(p.name || p.nick || 'Игрок')}</div>
             <div class="podium-elo">${p.elo} эло</div>

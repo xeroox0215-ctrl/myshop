@@ -18,7 +18,7 @@ import time
 import urllib.error
 import urllib.request
 
-TOKEN = os.environ.get("BOT_TOKEN", "9272871777:AAGp-nfdwn-92-WW7Yza0NPK-5ChUiWBUzk")
+TOKEN = os.environ.get("BOT_TOKEN", "")
 WEBAPP_URL = os.environ.get("WEBAPP_URL", "https://xeroox0215-ctrl.github.io/myshop/")
 API_BASE = os.environ.get("API_BASE", "https://myshop-o4pl.onrender.com")
 ADMIN_ID = int(os.environ.get("ADMIN_ID", "1494459013"))
@@ -26,7 +26,7 @@ BOT_DIR = os.path.dirname(os.path.abspath(__file__))
 API = f"https://api.telegram.org/bot{TOKEN}"
 
 # Общий секрет с приложением и бэкендом: по нему проверяется подпись ключа.
-TOKEN_SECRET = "XRC-7f3a91c4e2b84d16"
+TOKEN_SECRET = os.environ.get("TOKEN_SECRET", "")
 
 PLANS = {
     "std": {

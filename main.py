@@ -49,7 +49,7 @@ logging.basicConfig(
 log = logging.getLogger("xero")
 log.info("SillyDev deploy test: %s", time.strftime("%Y-%m-%d %H:%M:%S"))
 
-TOKEN = os.environ.get("BOT_TOKEN", "9272871777:AAGp-nfdwn-92-WW7Yza0NPK-5ChUiWBUzk")
+TOKEN = os.environ.get("BOT_TOKEN", "")
 WEBAPP_URL = os.environ.get("WEBAPP_URL", "https://xeroox0215-ctrl.github.io/myshop/")
 ADMIN_ID = int(os.environ.get("ADMIN_ID", "1494459013"))
 ADMIN_USERNAME = (os.environ.get("ADMIN_USERNAME") or "xeroox9").lstrip('@')
@@ -57,7 +57,7 @@ BOT_DIR = os.path.dirname(os.path.abspath(__file__))
 API = f"https://api.telegram.org/bot{TOKEN}"
 
 app = Flask(__name__)
-app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY', 'xero_secret_key')
+app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY', '')
 socketio = SocketIO(app, cors_allowed_origins="*", async_mode="threading")
 if _SILLYDEV and MonitoringMiddleware is not None:
     app.wsgi_app = MonitoringMiddleware(app.wsgi_app)
@@ -1853,7 +1853,7 @@ def api_bans():
 
 
 # ---------------------------------------------------------------- ключи Cleaner
-CLEANER_TOKEN_SECRET = "XRC-7f3a91c4e2b84d16"
+CLEANER_TOKEN_SECRET = os.environ.get("CLEANER_TOKEN_SECRET", "")
 CLEANER_USED_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'cleaner_used.json')
 
 
