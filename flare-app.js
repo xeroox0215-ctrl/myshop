@@ -843,7 +843,7 @@ function closeMatchModal() {
 function startMatchWatch() {
     stopMatchWatch();
     fetchMatchState();
-    matchPollTimer = setInterval(fetchMatchState, 1600);
+    matchPollTimer = setInterval(fetchMatchState, 3000);
 }
 
 function stopMatchWatch() {
@@ -1265,11 +1265,28 @@ async function openMatchHistory() {
     }
 }
 
+function uploadRatingBanner(input) {
+    const file = input.files && input.files[0];
+    if (!file) return;
+    if (file.size > 20 * 1024 * 1024) { showToast('Файл больше 20 МБ'); input.value = ''; return; }
+    const reader = new FileReader();
+    reader.onload = (e) => {
+        try { localStorage.setItem('ratingBannerBg', e.target.result); applyRatingBannerBg(); } catch (err) { showToast('Не удалось сохранить фон'); }
+    };
+    reader.readAsDataURL(file);
+}
+function applyRatingBannerBg() {
+    const el = document.getElementById('rating-banner');
+    if (!el) return;
+    const bg = localStorage.getItem('ratingBannerBg');
+    if (bg) { el.style.backgroundImage = `url(${bg})`; el.style.backgroundSize = 'cover'; el.style.backgroundPosition = 'center'; }
+}
 async function openRating() {
     haptic('light');
     const box = document.getElementById('rating-list');
     if (box) box.innerHTML = '<p class="empty-hint">Загрузка…</p>';
     openModal('rating-modal');
+    applyRatingBannerBg();
     flashNow();
     try {
         const res = await api(`/api/rating?user_id=${currentUser.id}&limit=100`, { timeout: 12000 });
@@ -1403,6 +1420,7 @@ async function loadHelperState(silent) {
         if (!silent) showToast('Сервер просыпается');
     }
     if (helperTab === 'reports') loadHelperReports(silent);
+    if (helperTab === 'bans') loadHelperBans(silent);
 }
 
 /* --- жалобы для хелперов ----------------------------------- */
@@ -1417,6 +1435,34 @@ async function loadHelperReports(silent) {
     } catch (e) {
         if (!silent && box) box.innerHTML = '<p class="empty-hint">Сервер просыпается.</p>';
     }
+}
+
+async function loadHelperBans(silent) {
+    const box = document.getElementById('helper-bans-list');
+    if (box && !silent) box.innerHTML = '<p class="empty-hint">Загрузка…</p>';
+    try {
+        const res = await api(`/api/mod/bans?user_id=${currentUser.id}`, { timeout: 12000 });
+        if (!res || !res.ok) return;
+        const bans = res.bans || [];
+        if (box) box.innerHTML = bans.length ? bans.map(b => `
+            <div class="hresult-row">
+                ${playerAvatarHtml(b)}
+                <span style="flex:1;min-width:0;"><b>${escapeHtml(b.name || 'Игрок')}</b><br><i>${escapeHtml(b.reason || '—')} · ${b.by ? 'забанил: ' + escapeHtml(b.by) : ''}${b.until ? ' · до ' + new Date(b.until * 1000).toLocaleString() : ' · навсегда'}</i></span>
+            </div>`).join('') : '<p class="empty-hint">Банов нет.</p>';
+    } catch (e) { if (!silent && box) box.innerHTML = '<p class="empty-hint">Сервер просыпается.</p>'; }
+}
+
+async function unbanHelperPlayer() {
+    const id = (document.getElementById('helper-unban-id')?.value || '').trim();
+    const reason = (document.getElementById('helper-unban-reason')?.value || '').trim();
+    if (!id) { showToast('Введи ID игрока'); return; }
+    try {
+        const res = await api('/api/mod/action', {
+            method: 'POST', body: { user_id: currentUser.id, target_id: id, action: 'unban', reason: reason || 'Разбан хелпером' }, timeout: 12000
+        });
+        if (res && res.ok) { showToast('Игрок разбанен'); loadHelperBans(); }
+        else throw new Error('bad');
+    } catch (e) { showToast('Не получилось разбанить'); }
 }
 
 function setReportStatus(status) {
@@ -2193,11 +2239,14 @@ function renderHelperResult(m, live) {
     const box = document.getElementById('helper-result-body');
     if (!box || !m) return;
     const players = m.players || [];
+    const shotById = {};
+    (m.results || []).forEach(r => { if (r && r.id && r.shot) shotById[String(r.id)] = r.shot; });
     const team = side => players.filter(p => (p.side || (players.indexOf(p) < 5 ? 'a' : 'b')) === side);
     const rows = side => team(side).map(p => `
         <div class="hresult-row" onclick="openPlayerCard('${p.id}')">
             ${playerAvatarHtml(p)}
             <span style="flex:1;min-width:0;"><b>${escapeHtml(p.name || 'Игрок')}</b><br><i>${p.elo || 1000} эло · lvl ${p.level || 1}${p.result ? ' · ' + (p.result === 'win' ? 'победа' : 'поражение') : ''}</i></span>
+            ${shotById[String(p.id)] ? `<a href="${API_BASE}/api/match/screen/${encodeURIComponent(shotById[String(p.id)])}" target="_blank" rel="noopener"><img src="${API_BASE}/api/match/screen/${encodeURIComponent(shotById[String(p.id)])}" alt="скрин" style="width:44px;height:44px;object-fit:cover;border-radius:6px;margin-left:6px;"></a>` : ''}
             <span class="p-report">›</span>
         </div>`).join('');
     const score = m.rounds_a ? `${m.rounds_a}:${m.rounds_b}` : '—';
@@ -2252,11 +2301,17 @@ function pickCancelReason(text) {
     box?.focus();
 }
 
-function helperReopen() {
+async function helperReopen() {
     if (!helperResultMatch) return;
-    closeModal('helper-result-modal');
-    if (helperResultMatch.phase === 'done') openHelperMatch(helperResultMatch.id);
-    else interveneMatch(helperResultMatch.id);
+    haptic('medium');
+    flashNow();
+    try {
+        await api('/api/match/reopen', {
+            method: 'POST', body: { user_id: currentUser.id, match_id: helperResultMatch.id }, timeout: 12000
+        });
+        showToast('Матч переоткрыт');
+    } catch (e) { showToast('Не получилось переоткрыть'); }
+    openHelperResult(helperResultMatch.id);
 }
 
 async function helperFinish(side) {

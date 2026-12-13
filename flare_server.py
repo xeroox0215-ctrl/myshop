@@ -513,6 +513,7 @@ def public_match(match, user_id=None):
         "team_a": team_a,
         "team_b": team_b,
         "confirmed": sum(1 for p in match["players"] if p.get("confirmed")),
+        "results": [{"id": r.get("id"), "result": r.get("result"), "shot": r.get("shot")} for r in results],
     }
 
 
@@ -1137,8 +1138,6 @@ def api_match_admin_list():
 def api_match_helper():
     data = request.get_json(force=True, silent=True) or {}
     uid = str(data.get("user_id") or "")
-    if uid != str(core.ADMIN_ID):
-        return jsonify({"ok": False, "error": "forbidden"}), 403
     if not is_helper(uid):
         return jsonify({"ok": False, "error": "forbidden"}), 403
     match = matches.get(str(data.get("match_id") or ""))
@@ -1612,6 +1611,64 @@ def api_match_intervene():
     return jsonify({"ok": True, "match": public_match(match, uid)})
 
 
+@flare_bp.route("/api/match/reopen", methods=["POST"])
+def api_match_reopen():
+    """Хелпер переоткрывает завершённый матч для изменения итога."""
+    data = request.get_json(force=True, silent=True) or {}
+    uid = str(data.get("user_id") or "")
+    if not is_helper(uid):
+        return jsonify({"ok": False, "error": "forbidden"}), 403
+    match = matches.get(str(data.get("match_id") or ""))
+    if not match:
+        return jsonify({"ok": False, "error": "no_match"}), 404
+    with flare_lock:
+        if match.get("phase") != "done":
+            return jsonify({"ok": True, "match": public_match(match, uid)})
+        # откатываем эло по предыдущему итогу
+        winner = match.get("winner")
+        winning_side = None
+        if winner == "win" and int(match.get("rounds_a") or 0) == 13:
+            winning_side = "a"
+        elif winner == "win" and int(match.get("rounds_b") or 0) == 13:
+            winning_side = "b"
+        elif winner == "lose" and int(match.get("rounds_b") or 0) == 13:
+            winning_side = "b"
+        elif winner == "lose" and int(match.get("rounds_a") or 0) == 13:
+            winning_side = "a"
+        if winner in ("win", "lose"):
+            for index, p in enumerate(match["players"]):
+                if p.get("is_bot"):
+                    continue
+                prof = profiles.get(str(p.get("id")))
+                if not prof:
+                    continue
+                my_side = "a" if index < 5 else "b"
+                if winning_side in ("a", "b"):
+                    won = my_side == winning_side
+                else:
+                    won = winner == "win"
+                delta = 25 if won else -25
+                # откат: обратный дельта
+                prof["elo"] = max(100, int(prof.get("elo") or 1000) - delta)
+                prof["games"] = max(0, int(prof.get("games") or 0) - 1)
+                prof["calib"] = max(0, int(prof.get("calib") or 0) - 1)
+                if won:
+                    prof["wins"] = max(0, int(prof.get("wins") or 0) - 1)
+                else:
+                    prof["losses"] = max(0, int(prof.get("losses") or 0) - 1)
+                save_profiles()
+        match["phase"] = "helper"
+        match["phase_at"] = time.time()
+        match["winner"] = None
+        match["rounds_a"] = 0
+        match["rounds_b"] = 0
+        prof = profiles.get(uid) or {}
+        helper = prof.get("nick") or prof.get("name") or "Хелпер"
+        match["helper"] = f"Хелпер — {helper}, проверяет ваш матч, ожидайте."
+        save_matches()
+    return jsonify({"ok": True, "match": public_match(match, uid)})
+
+
 @flare_bp.route("/api/match/dodge", methods=["POST"])
 def api_match_dodge():
     """Выйти из матча. Четыре выхода — матч отменяется для всех."""
@@ -1659,6 +1716,30 @@ def api_mod_search():
 
 
 HOURS_DAY = 24 * 60 * 60
+
+
+@flare_bp.route("/api/mod/bans", methods=["GET"])
+def api_mod_bans():
+    uid = str(request.args.get("user_id") or "")
+    if not is_helper(uid):
+        return jsonify({"ok": False, "error": "forbidden"}), 403
+    with flare_lock:
+        banned = []
+        for p in profiles.values():
+            b = p.get("ban")
+            if b:
+                banned.append({
+                    "id": p.get("id"),
+                    "name": p.get("nick") or p.get("name") or p.get("id"),
+                    "elo": p.get("elo") or 1000,
+                    "level": p.get("level") or 1,
+                    "reason": b.get("reason") or "",
+                    "by": b.get("by") or "",
+                    "until": b.get("until") or 0,
+                    "ts": b.get("ts") or 0,
+                })
+    banned.sort(key=lambda x: x.get("ts") or 0, reverse=True)
+    return jsonify({"ok": True, "bans": banned})
 
 
 @flare_bp.route("/api/mod/action", methods=["POST"])
@@ -1774,6 +1855,11 @@ def api_report_file(name):
     return send_from_directory(REPORT_DIR, name)
 
 
+@flare_bp.route("/api/match/screen/<name>")
+def api_match_screen(name):
+    return send_from_directory(SCREEN_DIR, name)
+
+
 @flare_bp.route("/api/mod/reports", methods=["GET"])
 def api_mod_reports():
     """Жалобы для хелперов: активные, закрытые и архив."""
@@ -1817,6 +1903,11 @@ def api_mod_reports_close():
         snapshot = dict(item)
     _write_json(REPORT_FILE, reports[-500:])
     save_state()
+    # уведомление автору жалобы
+    reporter_id = str(snapshot.get("reporter_id") or "")
+    if reporter_id and reporter_id != "report":
+        status_text = "Жалоба рассмотрена" if action == "close" else "Жалоба отправлена в архив"
+        push_notif(reporter_id, f"{status_text}.\n{reason or 'Без дополнительного описания.'}", match_id=None, kind="report")
     admin_log(
         f"Жалоба #{snapshot['id']} {'закрыта' if action == 'close' else 'в архиве'}: "
         f"хелпер {helper_name}. Причина: {reason or 'без причины'}.",
@@ -1854,7 +1945,7 @@ def api_admin_elo():
     """Начислить эло игроку (админ или хелпер). amount — число эло (может быть отрицательным)."""
     data = request.get_json(force=True, silent=True) or {}
     uid = str(data.get("user_id") or "")
-    if not (uid == str(ADMIN_ID) or is_helper(uid)):
+    if not (uid == str(getattr(core, "ADMIN_ID", "")) or is_helper(uid)):
         return jsonify({"ok": False, "error": "forbidden"}), 403
     target = str(data.get("target_id") or "").strip()
     prof = get_profile(target)

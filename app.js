@@ -588,6 +588,7 @@ function exitDaily() {
 }
 
 function openSupportModal() { openModal('support-modal'); }
+function openMyTickets() { closeModal('support-modal'); openModal('notify-modal'); }
 function openAboutModal() { openModal('about-modal'); }
 function openRulesModal() { openModal('rules-modal'); }
 
@@ -1787,6 +1788,18 @@ async function userCloseTicket() {
     try { await api(`/api/tickets/${ticketId}/close`, { method: 'POST' }); } catch (e) { /* не критично */ }
     showToast('Тикет закрыт');
     closeModal('ticket-modal');
+}
+
+async function helperCloseTicket() {
+    const ticketId = currentTicketId;
+    const reason = prompt('Причина закрытия заявки:') || '';
+    const helperName = (currentUser && (currentUser.first_name || currentUser.username)) || 'Хелпер';
+    try {
+        await api(`/api/tickets/${ticketId}/close`, { method: 'POST', body: { reason, closed_by: helperName } });
+        socket.emit('close_ticket', { ticket_id: ticketId });
+        showToast('Заявка закрыта');
+        closeModal('ticket-modal');
+    } catch (e) { showToast('Не получилось закрыть'); }
 }
 
 /* убирает тикет со всех локальных кэшей, чтобы он не вернулся после перезагрузки */

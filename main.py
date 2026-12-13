@@ -450,6 +450,27 @@ def save_bans():
 load_bans()
 
 
+def cleanup_old_files(days=7):
+    """Удаляет старые скриншоты/отчёты/демо, чтобы не копить мусор на диске и в памяти."""
+    import time as _t
+    cutoff = _t.time() - days * 86400
+    for folder in ('flare_data/screens', 'flare_data/reports', 'flare_data/demos', 'flare_data/archive'):
+        path = os.path.join(BASE_DIR if False else os.path.dirname(os.path.abspath(__file__)), folder)
+        if not os.path.isdir(path):
+            continue
+        for name in os.listdir(path):
+            full = os.path.join(path, name)
+            if not os.path.isfile(full):
+                continue
+            try:
+                if os.path.getmtime(full) < cutoff:
+                    os.remove(full)
+            except Exception:
+                pass
+
+cleanup_old_files()
+
+
 def is_banned(user_id):
     return bool(user_id) and str(user_id) in banned_users
 
@@ -1053,6 +1074,8 @@ def ticket_summary(ticket_id, ticket):
         "unread_admin": ticket.get("unread_admin", 0),
         "created": ticket.get("created"),
         "closed": ticket.get("closed", False),
+        "closed_reason": ticket.get("closed_reason", ""),
+        "closed_by": ticket.get("closed_by", ""),
     }
 
 
@@ -1193,13 +1216,15 @@ def delete_ticket(ticket_id):
     return summary
 
 
-def close_ticket(ticket_id):
+def close_ticket(ticket_id, reason="", closed_by=""):
     ticket_id = str(ticket_id or "").strip()
     with state_lock:
         ticket = active_tickets.get(ticket_id)
         if not ticket:
             return None
         ticket['closed'] = True
+        ticket['closed_reason'] = str(reason or "")[:400]
+        ticket['closed_by'] = str(closed_by or "")[:40]
         summary = ticket_summary(ticket_id, ticket)
     socketio.emit('ticket_update', summary, room='admins')
     return summary
@@ -1743,6 +1768,10 @@ def api_ticket_history(ticket_id):
 @app.route('/api/tickets/<ticket_id>/messages', methods=['POST'])
 def api_ticket_send(ticket_id):
     data = request.get_json(force=True, silent=True) or {}
+    with state_lock:
+        _t = active_tickets.get(str(ticket_id))
+        if _t and _t.get('closed'):
+            return jsonify({"ok": False, "error": "closed"}), 403
     if check_fraud(data.get('user_id'), data.get('user_name'), data.get('text')):
         return jsonify({"ok": False, "error": "blocked"}), 403
     msg = add_ticket_message(
@@ -1928,7 +1957,10 @@ def api_cleaner_admin_unuse():
 
 @app.route('/api/tickets/<ticket_id>/close', methods=['POST'])
 def api_ticket_close(ticket_id):
-    summary = close_ticket(ticket_id)
+    data = request.get_json(force=True, silent=True) or {}
+    reason = str(data.get('reason') or "")
+    closed_by = str(data.get('closed_by') or data.get('helper_name') or "")
+    summary = close_ticket(ticket_id, reason=reason, closed_by=closed_by)
     return jsonify({"ok": bool(summary), "summary": summary})
 
 

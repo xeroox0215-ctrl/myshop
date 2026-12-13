@@ -601,7 +601,9 @@ body {
     background: #191920;
     border: 1px solid var(--fl-line);
 }
-.shop-row.is-premium { border-color: rgba(255, 122, 24, 0.4); background: linear-gradient(150deg, rgba(255,122,24,0.12), #191920 60%); }
+.shop-row.is-premium { border-color: rgba(255, 122, 24, 0.4); background: linear-gradient(150deg, rgba(255,122,24,0.12), #191920 60%); padding: 14px; }
+.shop-row.is-premium .shop-ico { width: 48px; height: 48px; }
+.shop-row.is-premium .shop-row-title { font-size: 14.5px; }
 .shop-ico {
     width: 42px; height: 42px;
     border-radius: 11px;
@@ -1783,7 +1785,7 @@ body.flare-flash::after {
 .map-mini b { position: relative; z-index: 2; font-size: 8px; padding: 3px 4px; color: #fff; font-weight: 800; }
 .picked-map {
     position: relative;
-    height: 108px;
+    height: 72px;
     border-radius: 12px;
     background-size: cover;
     background-position: center;

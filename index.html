@@ -368,6 +368,17 @@
     <div class="modal-overlay" id="rating-modal">
         <div class="modal-content glass-panel animated-border" style="max-width:460px;">
             <h2 class="modal-title">Рейтинг · Топ-100</h2>
+            <div class="rating-banner" id="rating-banner">
+                <span class="rating-banner-glow"></span>
+                <span class="rating-banner-text">
+                    <b>Войдите — и откройте топ-100!</b>
+                    <i>Достигните 7-го уровня FACEIT — и выбирайте любой баннер из своей галереи</i>
+                </span>
+                <label class="rating-banner-upload">
+                    <input type="file" id="rating-banner-file" accept="image/*" onchange="uploadRatingBanner(this)">
+                    Свой фон
+                </label>
+            </div>
             <p class="avatar-hint">Показаны игроки от 7 уровня FACEIT и выше.</p>
             <div id="rating-list" class="stack" style="max-height:60vh; overflow-y:auto;"></div>
             <button class="close-btn close-btn-muted" onclick="closeModal('rating-modal')">Закрыть</button>
@@ -485,6 +496,7 @@
                 </button>
             </div>
             <button class="send-btn btn-approve" id="btn-user-close-ticket" onclick="userCloseTicket()">Спасибо, закрыть</button>
+            <button class="send-btn btn-reject" id="btn-helper-close-ticket" onclick="helperCloseTicket()" style="display:none;">Закрыть заявку</button>
             <button class="send-btn btn-reject" id="btn-admin-delete-ticket" onclick="adminDeleteTicket()">Удалить</button>
             <button class="close-btn close-btn-muted" onclick="closeModal('ticket-modal')">Свернуть</button>
         </div>
@@ -586,6 +598,7 @@
             <p class="modal-hint">Опишите проблему ниже — чат с поддержкой откроется сразу, ответ придёт в него же.</p>
             <textarea id="support-message" class="promo-input textarea" placeholder="Ваш текст..."></textarea>
             <button class="send-btn" onclick="createTicket()">Отправить</button>
+            <button class="send-btn" onclick="openMyTickets()">Мои заявки</button>
             <button class="close-btn close-btn-muted" onclick="closeModal('support-modal')">Закрыть</button>
         </div>
     </div>
@@ -721,6 +734,7 @@
                 <button class="helper-tab active" data-tab="rules" onclick="switchHelperTab('rules')">Правила</button>
                 <button class="helper-tab" data-tab="reports" onclick="switchHelperTab('reports')">Жалобы</button>
                 <button class="helper-tab" data-tab="players" onclick="switchHelperTab('players')">Игроки</button>
+                <button class="helper-tab" data-tab="bans" onclick="switchHelperTab('bans')">Баны</button>
                 <button class="helper-tab" data-tab="log" onclick="switchHelperTab('log')">Лог</button>
                 <button class="helper-tab" data-tab="chat" onclick="switchHelperTab('chat')">Чат</button>
             </div>
@@ -767,6 +781,16 @@
                     <button class="send-btn icon-send" onclick="searchHelperPlayers()" aria-label="Найти">→</button>
                 </div>
                 <div id="helper-search-results" class="helper-log-list" style="margin-top:10px;"></div>
+            </div>
+
+            <div class="helper-pane" data-pane="bans">
+                <p class="avatar-hint">Забаненные игроки. Причина, кто забанил и срок.</p>
+                <div id="helper-bans-list" class="helper-log-list"></div>
+                <div class="chat-input-row" style="margin-top:10px;">
+                    <input type="text" id="helper-unban-id" class="promo-input" placeholder="ID игрока для разбана">
+                    <button class="send-btn icon-send" onclick="unbanHelperPlayer()" aria-label="Разбанить">✓</button>
+                </div>
+                <textarea id="helper-unban-reason" class="promo-input textarea" placeholder="Причина разбана (необязательно)"></textarea>
             </div>
 
             <div class="helper-pane" data-pane="log">
