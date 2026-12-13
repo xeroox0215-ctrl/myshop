@@ -121,3 +121,6 @@ body.flare-flash::after { display: none !important; content: none !important; }
     height: 72px;
     border-radius: 14px;
 }
+
+/* рамка не крутится */
+.avatar-frame .frame-ring { animation: none !important; }
