@@ -556,9 +556,14 @@ function renderUserNotifs(list) {
             const t = String(n.text || '');
             const win = /победа/i.test(t) && !/поражение/i.test(t);
             const lose = /поражение/i.test(t);
-            return `<div class="notify-item${n.match_id ? ' notify-match' : ''}${win ? ' notify-win' : (lose ? ' notify-lose' : '')}" ${n.match_id ? `onclick="openMatchInfo('${n.match_id}')"` : ''}>
+            const isReport = /жалоб/i.test(t) || n.kind === 'report';
+            const clickable = !!n.match_id && !isReport;
+            const eloMatch = t.match(/[+-]\d+\s*эло/);
+            const eloText = eloMatch ? eloMatch[0] : '';
+            return `<div class="notify-item${clickable ? ' notify-match' : ''}${win ? ' notify-win' : (lose ? ' notify-lose' : '')}${isReport ? ' notify-report' : ''}" ${clickable ? `onclick="openMatchInfo('${n.match_id}')"` : ''}>
             <p class="notify-item-last">${escapeHtml(matchNotifyBrief(n))}</p>
-            <p class="notify-item-meta">${new Date((n.ts || 0) * 1000).toLocaleString()}${n.match_id ? ' · открыть матч ›' : ''}</p>
+            ${eloText ? `<p class="notify-item-elo ${win ? 'pos' : (lose ? 'neg' : '')}">${escapeHtml(eloText)}</p>` : ''}
+            <p class="notify-item-meta">${new Date((n.ts || 0) * 1000).toLocaleString()}${clickable ? ' · открыть матч ›' : (isReport ? ' · ответ на жалобу' : '')}</p>
             ${n.map && FLARE_MAP_IMG[n.map] ? `<span class="notify-item-map" style="background-image:url('${FLARE_MAP_IMG[n.map]}')"></span>` : ''}
         </div>`;
         }).join('')
