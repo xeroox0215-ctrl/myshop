@@ -110,6 +110,10 @@ try { profile.blocked = JSON.parse(localStorage.getItem('flareBlocked') || '[]')
 
 let currentLeague = localStorage.getItem('flareLeague') || 'normal';
 let matchState = { phase: 'idle', queue: 0, wait: 0, match: null };
+let confirmLeft = 30;
+let confirmTimer = null;
+let confirmShellBuilt = false;
+let confirmMatchId = null;
 let matchPollTimer = null;
 let matchRenderSig = '';
 let countdownTimer = null;
@@ -927,6 +931,9 @@ function closeMatchModal() {
     closeModal('match-modal');
     stopMatchWatch();
     clearInterval(countdownTimer);
+    stopConfirmTimer();
+    confirmShellBuilt = false;
+    confirmMatchId = null;
 }
 
 function startMatchWatch() {
@@ -958,6 +965,7 @@ async function fetchMatchState() {
             helperAnnounce('Хелпер проверяет ваш матч');
         }
         if (matchState.match && matchState.match.id !== beforeMatchId) applyMatchPresence();
+        if (matchState.phase !== 'confirm') { stopConfirmTimer(); confirmShellBuilt = false; confirmMatchId = null; }
         if (matchState.phase === 'done' && before !== 'done') {
             loadProfile(true);
             haptic('heavy');
@@ -967,6 +975,8 @@ async function fetchMatchState() {
             haptic('heavy');
             flashNow();
             playMatchFoundSound();
+            confirmLeft = 30;
+            startConfirmTimer();
         }
         renderMatchState();
     } catch (e) { /* ждём следующий тик */ }
@@ -1014,6 +1024,190 @@ function teamBlock(match) {
     return `<div class="match-teams">${block(a, 'CT')}${block(b, 'T')}</div>`;
 }
 
+/* ---------- экран «Матч найден» ---------- */
+const MF_RINGS = ["linear-gradient(135deg,#7DD3FC,#A78BFA,#F472B6)","linear-gradient(135deg,#FF5A1F,#FFB347)","rgba(255,255,255,.22)","linear-gradient(135deg,#22C55E,#BEF264)","linear-gradient(135deg,#38BDF8,#E0F2FE)","linear-gradient(135deg,#B8860B,#FFE9A8)","rgba(255,255,255,.22)"];
+const MF_HUES = [24,200,350,150,265,32,215,335,165,280];
+
+function mfCardBg(hue, isMe) {
+    const stripes = `repeating-linear-gradient(115deg,hsl(${hue},40%,26%) 0 9px,hsl(${hue},45%,19%) 9px 18px)`;
+    const dark = `linear-gradient(90deg,rgba(6,5,7,.94) 0,rgba(6,5,7,.86) 40%,rgba(6,5,7,.35) 100%)`;
+    return `${dark},${stripes}`;
+}
+
+function buildConfirmShell(m, isEn) {
+    const body = document.getElementById('match-body');
+    if (!body) return;
+    const myId = String(currentUser.id);
+    const me = (m && m.players || []).find(p => p.id === myId);
+    const meBanner = (function(){
+        try { const bg = localStorage.getItem('flare_profile_bg'); if (bg) return bg; } catch(e){}
+        return '';
+    })();
+    const bannerStyle = meBanner ? `background-image:url(${meBanner});` : 'background:linear-gradient(135deg,rgba(255,106,0,.35),rgba(6,5,7,.2));';
+
+    const renderCard = (p, idx, isMe) => {
+        const hue = MF_HUES[idx % MF_HUES.length];
+        const ring = isMe ? MF_RINGS[0] : MF_RINGS[idx % MF_RINGS.length];
+        const avInner = avatarInner(p);
+        const name = escapeHtml(p.name || 'Игрок');
+        const elo = p.elo || 1000;
+        const level = p.level || 1;
+        return `<div class="mf-p${isMe ? ' mf-me' : ''}" data-pid="${escapeHtml(p.id)}" style="background:${mfCardBg(hue, isMe)};">
+            ${isMe ? `<div class="mf-p-bg" style="${bannerStyle}"></div>` : ''}
+            <div class="mf-av" style="background:${ring};">
+                <div class="mf-ai">${avInner}</div>
+                <span class="mf-lv">${level}</span>
+            </div>
+            <div class="mf-inf">
+                <div class="mf-nk">${name}${isMe ? '<em>ТЫ</em>' : ''}</div>
+                <div class="mf-el">${isMe ? 'ID ' + escapeHtml(currentUser.id) + ' · ' : ''}<b>${elo}</b> эло</div>
+            </div>
+            <div class="mf-st w" data-status="wait"></div>
+        </div>`;
+    };
+
+    const players = (m && m.players) || [];
+    const mySide = (me && me.side) || (players.find(p => p.id === myId) || {}).side || 'a';
+    const teamMine = players.filter(p => p.side === mySide);
+    const teamOpp = players.filter(p => p.side !== mySide);
+    const slot = (list, i) => list[i] ? renderCard(list[i], i, list[i].id === myId) : `<div class="mf-p"><span class="mf-nk">—</span></div>`;
+
+    const teamsHtml = `
+        <h2 class="mf-th">Твоя команда</h2>
+        <div class="mf-list" id="mf-team-mine">${Array.from({length:5}, (_,i) => slot(teamMine, i)).join('')}</div>
+        <h2 class="mf-th en">Соперники</h2>
+        <div class="mf-list" id="mf-team-opp">${Array.from({length:5}, (_,i) => slot(teamOpp, i)).join('')}</div>`;
+
+    body.innerHTML = `
+        <div class="mf-wrap" id="mf-root">
+            <div class="mf-pill"><i></i><span id="mf-pill">Матч найден</span></div>
+            <h1 class="mf-title" id="mf-title">Подтверди участие</h1>
+            <div class="mf-ring">
+                <div class="mf-spin"></div>
+                <svg viewBox="0 0 200 200" aria-hidden="true"><defs>
+                    <linearGradient id="mf-gO" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FF4A3D"/><stop offset=".5" stop-color="#FF7A1A"/><stop offset="1" stop-color="#FFB347"/></linearGradient>
+                </defs>
+                    <circle class="mf-trk" cx="100" cy="100" r="88"/><circle class="mf-prg" id="mf-prg" cx="100" cy="100" r="88"/>
+                </svg>
+                <div class="mf-mid"><div class="mf-num" id="mf-num">30</div><div class="mf-sub" id="mf-sub">секунд на подтверждение</div></div>
+            </div>
+            <div class="mf-cnt">Подтвердили <b id="mf-cn"></b></div>
+            <div class="mf-seg" id="mf-seg"></div>
+            ${teamsHtml}
+            <div class="mf-bar"><button class="mf-btn" id="mf-btn" type="button" onclick="confirmMatch()">Подтвердить участие</button></div>
+        </div>`;
+    // сегменты
+    const seg = document.getElementById('mf-seg');
+    if (seg) { seg.innerHTML = ''; for (let k = 0; k < 10; k++) seg.appendChild(document.createElement('i')); }
+    // начальные статусы
+    updateConfirmDynamic(m, isEn);
+}
+
+function updateConfirmDynamic(m, isEn) {
+    if (!m) return;
+    const myId = String(currentUser.id);
+    const me = (m.players || []).find(p => p.id === myId);
+    const ready = !!(me && me.confirmed);
+    const confirmed = m.confirmed || 0;
+    const allReady = confirmed >= 10;
+    const timedOut = (confirmLeft <= 0) && !ready && !allReady;
+
+    const root = document.getElementById('mf-root');
+    if (root) {
+        root.classList.toggle('mf-low', confirmLeft <= 10 && !allReady && !timedOut && !ready);
+        root.classList.toggle('mf-done', allReady);
+    }
+
+    const pill = document.getElementById('mf-pill');
+    const title = document.getElementById('mf-title');
+    const sub = document.getElementById('mf-sub');
+    const num = document.getElementById('mf-num');
+    const prg = document.getElementById('mf-prg');
+    const cn = document.getElementById('mf-cn');
+    const seg = document.getElementById('mf-seg');
+    const btn = document.getElementById('mf-btn');
+
+    if (timedOut) {
+        if (pill) pill.textContent = 'Время вышло';
+        if (title) title.textContent = 'Время вышло';
+        if (sub) sub.textContent = 'ты не успел';
+        if (num) num.textContent = '0';
+    } else if (allReady) {
+        if (pill) pill.textContent = 'Матч готов';
+        if (title) title.textContent = 'Все в сборе';
+        if (sub) sub.textContent = 'переход к выбору карты';
+        if (num) num.textContent = '10/10';
+    } else {
+        if (pill) pill.textContent = 'Матч найден';
+        if (title) title.textContent = 'Подтверди участие';
+        if (sub) sub.textContent = 'секунд на подтверждение';
+        if (num) num.textContent = String(Math.max(0, confirmLeft));
+    }
+    if (prg) prg.style.strokeDashoffset = allReady ? 0 : (553 * (1 - Math.max(0, confirmLeft) / 30));
+    if (cn) { cn.textContent = ''; const s = document.createElement('span'); s.textContent = confirmed; cn.appendChild(s); cn.appendChild(document.createTextNode('/10')); }
+    if (seg) {
+        const cells = seg.children;
+        for (let i = 0; i < cells.length; i++) cells[i].className = i < confirmed ? 'on' : '';
+    }
+    // статусы игроков
+    const statusMap = {};
+    (m.players || []).forEach(p => { statusMap[p.id] = !!p.confirmed; });
+    document.querySelectorAll('.mf-st').forEach(el => {
+        // найти pid по родительской карточке
+        const card = el.closest('.mf-p');
+        const pid = card && card.dataset.pid;
+        const ok = pid ? !!statusMap[pid] : false;
+        el.className = 'mf-st ' + (ok ? 'ok' : 'w');
+        el.textContent = ok ? '✓' : '';
+    });
+    // кнопка
+    if (btn) {
+        if (timedOut) {
+            btn.className = 'mf-btn bad';
+            btn.textContent = 'Искать заново';
+            btn.disabled = false;
+            btn.onclick = function(){ cancelMatch(); startSearch(); };
+        } else if (allReady) {
+            btn.className = 'mf-btn';
+            btn.textContent = 'Показать ещё раз';
+            btn.disabled = true;
+        } else if (ready) {
+            btn.className = 'mf-btn ok';
+            btn.textContent = 'Ты в игре. Ждём остальных';
+            btn.disabled = true;
+        } else {
+            btn.className = 'mf-btn';
+            btn.textContent = 'Подтвердить участие';
+            btn.disabled = false;
+            btn.onclick = function(){ confirmMatch(); };
+        }
+    }
+}
+
+function startConfirmTimer() {
+    stopConfirmTimer();
+    confirmLeft = (typeof confirmLeft === 'number' && confirmLeft > 0) ? confirmLeft : 30;
+    if (confirmLeft <= 0) confirmLeft = 30;
+    confirmTimer = setInterval(() => {
+        confirmLeft = Math.max(0, confirmLeft - 1);
+        const num = document.getElementById('mf-num');
+        const prg = document.getElementById('mf-prg');
+        const root = document.getElementById('mf-root');
+        if (num) num.textContent = String(confirmLeft);
+        if (prg) prg.style.strokeDashoffset = 553 * (1 - confirmLeft / 30);
+        if (root && confirmLeft <= 10 && confirmLeft > 0) root.classList.add('mf-low');
+        if (confirmLeft <= 0) {
+            stopConfirmTimer();
+            // перерисовать динамику (таймаут-состояние)
+            updateConfirmDynamic(matchState.match, LANG === 'en');
+        }
+    }, 1000);
+}
+
+function stopConfirmTimer() {
+    if (confirmTimer) { clearInterval(confirmTimer); confirmTimer = null; }
+}
+
 function renderMatchState() {
     const body = document.getElementById('match-body');
     if (!body) return;
@@ -1044,17 +1238,14 @@ function renderMatchState() {
             <button class="close-btn close-btn-muted" onclick="cancelMatch()">${isEn ? 'Cancel' : 'Отменить'}</button>`;
         startCountdown();
     } else if (phase === 'confirm') {
-        const myId = String(currentUser.id);
-        const me = (m.players || []).find(p => p.id === myId);
-        const ready = me && me.confirmed;
-        body.innerHTML = `
-            <span class="match-found-badge">${isEn ? 'Match found' : 'Матч найден'}</span>
-            <h2 class="modal-title">${isEn ? 'Confirm your spot' : 'Подтверди участие'}</h2>
-            <p class="match-status">${isEn ? 'Confirmed' : 'Подтвердили'} ${m.confirmed}/10</p>
-            ${teamBlock(m)}
-            <button class="send-btn btn-approve" ${ready ? 'disabled' : ''} onclick="confirmMatch()">
-                ${ready ? (isEn ? 'Waiting for others…' : 'Ждём остальных…') : (isEn ? 'I am in' : 'Я участвую')}
-            </button>`;
+        // стоп таймера предыдущего состояния не нужен; стартуем если ещё не идёт
+        if (!confirmTimer) startConfirmTimer();
+        if (!confirmShellBuilt || confirmMatchId !== (m && m.id)) {
+            buildConfirmShell(m, isEn);
+            confirmShellBuilt = true;
+            confirmMatchId = m && m.id;
+        }
+        updateConfirmDynamic(m, isEn);
     } else if (phase === 'pick') {
         const myId = String(currentUser.id);
         const canMap = String(m.map_picker) === myId && !m.map;
@@ -1226,6 +1417,9 @@ async function cancelMatch() {
 }
 
 async function confirmMatch() {
+    // не срабатывает дважды
+    const me = matchState.match && (matchState.match.players || []).find(p => p.id === String(currentUser.id));
+    if (me && me.confirmed) return;
     haptic('medium');
     flashNow();
     if (matchState.match) {
