@@ -976,8 +976,10 @@ function playerRowHtml(p, me) {
             <span class="p-name">${escapeHtml(p.name || 'Игрок')}</span>
             <span class="p-elo">${p.elo} эло · lvl ${p.level || 1}</span>
         </span>
-        ${p.confirmed ? '<span class="p-ok">✓</span>' : '<span class="p-wait">…</span>'}
-        <button class="p-report" title="Пожаловаться на игрока" onclick="event.stopPropagation(); openReport('${p.id}')">⚠</button>
+        <span class="p-side-col">
+            ${p.confirmed ? '<span class="p-ok">✓</span>' : '<span class="p-wait">…</span>'}
+            <button class="p-report" title="Пожаловаться на игрока" onclick="event.stopPropagation(); openReport('${p.id}')">⚠</button>
+        </span>
     </div>`;
 }
 
@@ -2254,13 +2256,13 @@ async function openPlayerCard(id, data) {
             </div>
         </div>
         <div class="player-stat-grid">
-            <span>Эло<b>${p.elo}</b></span>
-            <span>Уровень<b>${p.level || 1}</b></span>
-            <span>Игр<b>${p.games || 0}</b></span>
+            <span class="stat-pill">ELO: <b>${p.elo}</b></span>
+            <span class="stat-pill">LVL: <b>${p.level || 1}</b></span>
+            <span class="stat-pill">Игр: <b>${p.games || 0}</b></span>
         </div>
         ${p.ban ? `<p class="mod-note"><b>Бан:</b> ${escapeHtml(p.ban.reason || '')}</p>` : ''}
         ${p.mute ? `<p class="mod-note"><b>Мут:</b> ${escapeHtml(p.mute.reason || '')}</p>` : ''}
-        <button class="big-action mod-ban">ПОЖАЛОВАТЬСЯ НА ИГРОКА</button>
+        <button class="big-action mod-ban">⚠ ПОЖАЛОВАТЬСЯ НА ИГРОКА</button>
         ${canMod ? `<div class="mod-actions">
             <button class="big-action mod-check" onclick="openModAction('check','${p.id}')">ВЫЗВАТЬ НА ПРОВЕРКУ ЧИТОВ</button>
             <button class="big-action mod-ban" onclick="openModAction('ban','${p.id}')">ЗАБАНИТЬ</button>
@@ -2399,7 +2401,7 @@ function renderHelperResult(m, live) {
         <div class="hresult-row" onclick="openPlayerCard('${p.id}')">
             ${playerAvatarHtml(p)}
             <span style="flex:1;min-width:0;"><b>${escapeHtml(p.name || 'Игрок')}</b><br><i>${p.elo || 1000} эло · lvl ${p.level || 1}${p.result ? ' · ' + (p.result === 'win' ? 'победа' : 'поражение') : ''}</i></span>
-            ${shotById[String(p.id)] ? `<a href="${API_BASE}/api/match/screen/${encodeURIComponent(shotById[String(p.id)])}" target="_blank" rel="noopener"><img src="${API_BASE}/api/match/screen/${encodeURIComponent(shotById[String(p.id)])}" alt="скрин" style="width:44px;height:44px;object-fit:cover;border-radius:6px;margin-left:6px;"></a>` : ''}
+            ${shotById[String(p.id)] ? `<a class="shot-link" href="${API_BASE}/api/match/screen/${encodeURIComponent(shotById[String(p.id)])}" target="_blank" rel="noopener" title="Открыть скриншот"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg></a>` : ''}
             <span class="p-report">›</span>
         </div>`).join('');
     const score = m.rounds_a ? `${m.rounds_a}:${m.rounds_b}` : '—';
