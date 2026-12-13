@@ -999,9 +999,13 @@ function renderMatchState() {
             ${m.map ? `<div class="picked-map" style="background-image:url('${FLARE_MAP_IMG[m.map] || ''}')"><b>${m.map}</b><span>${m.side || ''}</span></div>` : ''}
             ${canMap ? `<div class="pick-block"><span class="section-label">${isEn ? 'You pick the map' : 'Ты выбираешь карту'}</span>
                 <div class="pick-maps">${FLARE_MAPS.map(x => mapCardHtml(x, `onclick="pickMatch('map','${x}')"`)).join('')}</div></div>` : ''}
-            ${canSide ? `<div class="pick-block"><span class="section-label">${isEn ? 'You pick the side' : 'Ты выбираешь сторону'}</span>
-                <div class="pick-row">${FLARE_SIDES.map(x => `<button class="pick-btn" onclick="pickMatch('side','${x}')">${x}</button>`).join('')}</div></div>` : ''}
-            ${!canMap && !canSide ? `<p class="match-note">${isEn ? 'The strongest players of each team choose map and side.' : 'Карту выбирает сильнейший игрок первой стороны, сторону — второй.'}</p>` : ''}
+            ${m.map && !m.side ? `<div class="pick-block"><span class="section-label">${isEn ? 'Vote for side' : 'Голосуй за сторону'}</span>
+                <div class="side-vote-row">
+                    ${FLARE_SIDES.map(x => `<button class="side-vote-btn glass" onclick="pickMatch('side','${x}')">${x === 'CT' ? 'Сторона CT' : 'Сторона T'}</button>`).join('')}
+                </div>
+                <p class="match-note" id="side-timer">${isEn ? 'Voting ends in 30s' : 'Голосование 30 сек'}</p>
+            </div>` : ''}
+            ${!canMap && !m.map ? `<p class="match-note">${isEn ? 'The strongest player picks the map.' : 'Карту выбирает сильнейший игрок.'}</p>` : ''}
             ${teamBlock(m)}`;
     } else if (phase === 'room') {
         const isHost = String(m.host_id) === String(currentUser.id);
@@ -1321,7 +1325,7 @@ async function openRating() {
         if (!box) return;
         box.innerHTML = players.length ? players.map((p, i) => `
             <div class="hresult-row" onclick="openPlayerCard('${p.id}')">
-                <span style="width:32px;text-align:center;font-weight:900;color:#ffb066;">${i + 1}</span>
+                <span style="width:32px;text-align:center;font-weight:900;color:#ffb066;">${i === 0 ? '👑' : i === 1 ? '🥈' : i === 2 ? '🥉' : (i + 1)}</span>
                 ${playerAvatarHtml(p)}
                 <span style="flex:1;min-width:0;"><b>${escapeHtml(p.name || 'Игрок')}</b><br><i>${p.elo} эло · lvl ${p.level || 1}</i></span>
             </div>`).join('') : '<p class="empty-hint">Пока никого нет.</p>';

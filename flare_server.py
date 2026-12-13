@@ -414,6 +414,8 @@ def create_match(league, players, admin=False):
         "no_limit": admin,
         "map_picker": None,
         "side_picker": None,
+        "side_votes": {},
+        "side_deadline": 0,
         "bot_at": {},
         "helper_in": "",
         "rounds_a": 0,
@@ -446,6 +448,31 @@ def create_match(league, players, admin=False):
     return match
 
 
+def resolve_side_votes(match):
+    if not match or match.get("side"):
+        return
+    if not match.get("map"):
+        return
+    votes = match.get("side_votes") or {}
+    deadline = match.get("side_deadline") or 0
+    all_voted = len(votes) >= len(match.get("players") or [])
+    if not all_voted and (not deadline or time.time() < deadline):
+        return
+    # подсчёт
+    cnt = {"CT": 0, "T": 0}
+    for v in votes.values():
+        if v in cnt:
+            cnt[v] += 1
+    if cnt["CT"] >= cnt["T"]:
+        match["side"] = "CT"
+    else:
+        match["side"] = "T"
+    if match.get("map") and match.get("side"):
+        match["phase"] = "room"
+        match["phase_at"] = time.time()
+    save_matches()
+
+
 def find_match_of(user_id):
     uid = str(user_id or "")
     with flare_lock:
@@ -453,6 +480,7 @@ def find_match_of(user_id):
             if match.get("phase") == "done":
                 continue
             if any(str(p.get("id")) == uid for p in match["players"]):
+                resolve_side_votes(match)
                 return match
     return None
 
@@ -489,6 +517,8 @@ def public_match(match, user_id=None):
         "rounds_b": int(match.get("rounds_b") or 0),
         "map_picker": match.get("map_picker"),
         "side_picker": match.get("side_picker"),
+        "side_votes": match.get("side_votes") or {},
+        "side_deadline": match.get("side_deadline") or 0,
         "results_needed": RESULTS_NEEDED,
         "results_count": len(results),
         "my_result": mine.get("result") if mine else None,
@@ -979,11 +1009,15 @@ def api_match_pick():
             return jsonify({"ok": False, "error": "not_picker"}), 403
         if value in MAPS:
             match["map"] = value
+            if not match.get("side_deadline"):
+                match["side_deadline"] = time.time() + 30
     elif kind == "side":
-        if str(match.get("side_picker")) != uid:
-            return jsonify({"ok": False, "error": "not_picker"}), 403
         if value in SIDES:
-            match["side"] = value
+            match.setdefault("side_votes", {})[uid] = value
+            # старт таймера при первом голосе
+            if not match.get("side_deadline"):
+                match["side_deadline"] = time.time() + 30
+            resolve_side_votes(match)
     else:
         return jsonify({"ok": False, "error": "bad_kind"}), 400
     if match.get("map") and match.get("side"):
