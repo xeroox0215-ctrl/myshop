@@ -13,14 +13,17 @@ function getInitData() {
   if (window.__INIT_DATA__) return window.__INIT_DATA__;
   return '';
 }
-const IS_TEST = new URLSearchParams(location.search).get('test') === '1';
+const IS_TEST = new URLSearchParams(location.search).get('test') === '1' || !!localStorage.getItem('flare_test_user');
+function getTestUser() {
+  return localStorage.getItem('flare_test_user') || new URLSearchParams(location.search).get('testuser') || '';
+}
 
 async function api(method, path, body) {
   const opts = { method: method, headers: {} };
   const _id = getInitData();
   if (_id) opts.headers['X-Telegram-Init-Data'] = _id;
   if (IS_TEST) {
-    const tu = new URLSearchParams(location.search).get('testuser');
+    const tu = getTestUser();
     if (tu) opts.headers['X-Test-User'] = tu;
   }
   if (body !== undefined) { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
@@ -272,6 +275,9 @@ async function loadMe() {
       state.searchCount = body.search_count || 0;
       state.notifCount = body.notif_count || 0;
       state.role = body.role || 'player';
+      state.activeBan = body.active_ban || null;
+      state.activeMute = body.active_mute || null;
+      state.user.is_banned = u.is_banned; state.user.is_muted = u.is_muted;
       updateTopbar();
       // re-render current screen
       renderScreen(state.currentScreen);
@@ -315,12 +321,34 @@ SCREEN_RENDERERS.home = function () {
   tiles.appendChild(lvlTile);
   root.appendChild(tiles);
 
-  // главная кнопка ИГРАТЬ
+  // главная кнопка ИГРАТЬ: при активном бане — серая с замком, клик показывает детали бана
+  const isLocked = !DEMO && state.activeBan && state.role !== 'admin' && state.role !== 'developer';
   const playBtn = el('button', 'btn primary', icon('play',20) + ' ИГРАТЬ');
   playBtn.style.marginTop = '4px';
+  if (isLocked) {
+    playBtn.className = 'btn play-locked';
+    playBtn.innerHTML = icon('lock',20) + ' ЗАБАНЕНЫ';
+  }
   playBtn.addEventListener('click', async () => { haptic();
+    if (isLocked) {
+      const b = state.activeBan;
+      const untilTxt = b.expires_at ? ('до ' + new Date(b.expires_at * 1000).toLocaleString('ru-RU')) : 'навсегда';
+      if (!playBtn._banDetails) {
+        const d = el('div', 'glass', '');
+        d.style.cssText = 'padding:12px 14px;font-size:13px;display:flex;flex-direction:column;gap:8px';
+        const t1 = el('div',''); t1.style.fontWeight = '800'; t1.textContent = 'Бан активен';
+        const t2 = el('div',''); t2.style.color = 'var(--muted)'; t2.textContent = 'Причина: ' + (b.reason || 'не указана') + ' · Срок: ' + untilTxt;
+        const appeal = el('button','btn glass inline','ОБЖАЛОВАТЬ В ПОДДЕРЖКЕ');
+        appeal.addEventListener('click', () => { state.supportDraft = { subject: 'Обжалование бана', message: 'Прошу рассмотреть бан. Причина бана: ' + (b.reason || '') }; showScreen('support'); });
+        d.appendChild(t1); d.appendChild(t2); d.appendChild(appeal);
+        playBtn._banDetails = d;
+        playBtn.after(d);
+      }
+      playBtn._banDetails.style.display = playBtn._banDetails.style.display === 'none' ? '' : 'none';
+      return;
+    }
     if (!DEMO) {
-      try { await api('POST','/api/match/join', { mode: state.mode }); } catch(e){}
+      try { const r = await api('POST','/api/match/join', { mode: state.mode }); if (!(r.status === 200 && r.body.ok)) { toastError(r.body); return; } } catch(e){ toast('Ошибка соединения'); return; }
     }
     showScreen('search');
   });
@@ -481,6 +509,8 @@ SCREEN_RENDERERS.shop = function () {
     '<div style="font-size:13px;color:var(--muted)">Премиум открывает украшения аватара и цветные обводки.</div>' +
     '<button class="btn primary" style="margin-top:4px">КУПИТЬ</button>';
   root.appendChild(prem);
+  const premBuy = prem.querySelector('button');
+  if (premBuy) premBuy.addEventListener('click', () => openPurchaseSheet('Flare Premium', '499'));
 
   root.appendChild(makeSection('Украшения премиума'));
   const premDecos = DEMO ? ['Аврора','Феникс','Дракон'] : [];
@@ -499,7 +529,7 @@ SCREEN_RENDERERS.shop = function () {
     allDecos.forEach(n => { g2.appendChild(shopItem(n, '99')); });
     root.appendChild(g2);
   }
-  const note = el('div', '', 'Оплата через Telegram Stars. Средства не возвращаются.');
+  const note = el('div', '', 'Оплата через менеджера @xeroox9. Средства не возвращаются.');
   note.style.cssText = 'font-size:11px;color:var(--muted);text-align:center;margin-top:6px';
   root.appendChild(note);
 };
@@ -510,7 +540,35 @@ function shopItem(name, price) {
     '<div style="width:84px;height:84px;border-radius:14px;background:rgba(0,0,0,.35);border:1px solid rgba(255,255,255,.1);display:flex;align-items:center;justify-content:center">' + icon('palette',32) + '</div>' +
     '<div style="font-weight:700;font-size:14px">' + name + '</div>' +
     '<div style="font-weight:800;font-size:13px;color:var(--amber);display:flex;align-items:center;gap:4px">' + icon('star',14) + price + '</div>';
+  const buy = el('button','btn glass inline','КУПИТЬ');
+  buy.style.alignSelf = 'center';
+  buy.addEventListener('click', () => openPurchaseSheet('Украшение «' + name + '»', price));
+  d.appendChild(buy);
   return d;
+}
+// Меню оплаты: покупка пока вручную через менеджера @xeroox9 (без авто-заказа в приложении).
+function openPurchaseSheet(title, price) {
+  const root = $('screen-shop');
+  const old = $('purchase-sheet'); if (old) old.remove();
+  const sheet = el('div','glass',''); sheet.id = 'purchase-sheet';
+  sheet.style.cssText = 'padding:16px;display:flex;flex-direction:column;gap:10px;border-color:rgba(255,179,71,.45)';
+  const h = el('div',''); h.style.cssText = 'font-weight:800;font-size:16px'; h.textContent = 'Оплата: ' + title;
+  const p = el('div',''); p.style.cssText = 'font-weight:800;font-size:15px;color:var(--amber);display:flex;align-items:center;gap:5px';
+  p.innerHTML = icon('star',16) + '<span></span>'; p.querySelector('span').textContent = price + ' Telegram Stars';
+  const t = el('div',''); t.style.cssText = 'font-size:13px;color:var(--muted);line-height:1.45';
+  t.textContent = 'Напишите @xeroox9 менеджеру для совершения покупки. Укажите товар «' + title + '», после оплаты вам выдадут его в приложении.';
+  const row = el('div',''); row.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap';
+  const writeBtn = el('button','btn primary inline','НАПИСАТЬ МЕНЕДЖЕРУ');
+  writeBtn.addEventListener('click', () => {
+    try { if (tg && tg.openTelegramLink) { tg.openTelegramLink('https://t.me/xeroox9'); return; } } catch(e){}
+    window.open('https://t.me/xeroox9', '_blank');
+  });
+  const closeBtn = el('button','btn glass inline','ЗАКРЫТЬ');
+  closeBtn.addEventListener('click', () => sheet.remove());
+  row.appendChild(writeBtn); row.appendChild(closeBtn);
+  sheet.appendChild(h); sheet.appendChild(p); sheet.appendChild(t); sheet.appendChild(row);
+  root.appendChild(sheet);
+  try { sheet.scrollIntoView({behavior:'smooth', block:'center'}); } catch(e){}
 }
 
 // ---------- экран: Профиль ----------
@@ -713,6 +771,29 @@ SCREEN_RENDERERS.admin = async function () {
   root.innerHTML = '';
   root.appendChild(el('div', 'screen-title', 'Админ-панель'));
   if (DEMO) { root.appendChild(emptyState(icon('shield',32), 'Демо-режим')); return; }
+  // Тестовый бот (только TEST_MODE): создать игрока и переключаться аккаунтами для проверки бана/мута/проверки читов
+  if (IS_TEST) {
+    root.appendChild(makeSection('Тестовый бот'));
+    const botCard = el('div','glass','');
+    botCard.style.cssText = 'padding:14px;display:flex;flex-direction:column;gap:8px';
+    const botInfo = el('div',''); botInfo.style.cssText = 'font-size:13px;color:var(--muted)';
+    botInfo.textContent = 'Текущий аккаунт: ' + (state.user.tgId || '—') + ' (' + (state.user.name || '—') + '). Бот: FlareBot, ID 910001.';
+    botCard.appendChild(botInfo);
+    const botRow = el('div',''); botRow.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap';
+    const createBot = el('button','btn primary inline','СОЗДАТЬ БОТА');
+    createBot.addEventListener('click', async () => {
+      createBot.disabled = true;
+      try { const {status,body} = await api('POST','/api/admin/testbot', {}); if (status===200 && body.ok) toast(body.created ? 'Бот создан' : 'Бот уже существует', 'success'); else toastError(body); } catch(e){ toast('Ошибка соединения'); }
+      createBot.disabled = false;
+    });
+    const asBot = el('button','btn glass inline','ВОЙТИ КАК БОТ');
+    asBot.addEventListener('click', () => { localStorage.setItem('flare_test_user', '910001'); location.reload(); });
+    const asMe = el('button','btn glass inline','ВОЙТИ КАК Я');
+    if (state.user.tgId) asMe.addEventListener('click', () => { localStorage.setItem('flare_test_user', String(state.user.tgId)); location.reload(); });
+    botRow.appendChild(createBot); botRow.appendChild(asBot); botRow.appendChild(asMe);
+    botCard.appendChild(botRow);
+    root.appendChild(botCard);
+  }
   // поиск игрока
   root.appendChild(makeSection('Поиск игрока'));
   const searchBox = el('input', 'input', '');
@@ -865,8 +946,10 @@ SCREEN_RENDERERS.support = async function () {
   // создать заявку
   root.appendChild(makeSection('Новая заявка'));
   const subj = el('input', 'input', ''); subj.placeholder = 'Тема'; subj.style.marginBottom = '8px';
+  if (state.supportDraft) { subj.value = state.supportDraft.subject || ''; }
   root.appendChild(subj);
-  const msg = el('textarea', 'input', ''); msg.placeholder = 'Сообщение'; msg.style.marginBottom = '8px'; msg.style.minHeight = '80px';
+  const msg = el('textarea', 'input', ''); msg.placeholder = 'Сообщение'; msg.style.cssText = 'margin-bottom:8px;min-height:80px;resize:none';
+  if (state.supportDraft) { msg.value = state.supportDraft.message || ''; state.supportDraft = null; }
   root.appendChild(msg);
   const btn = el('button', 'btn primary', 'ОТПРАВИТЬ');
   btn.addEventListener('click', async () => {
@@ -1058,9 +1141,10 @@ SCREEN_RENDERERS.notif = async function () {
     card.style.cssText = 'padding:12px;display:flex;flex-direction:column;gap:6px;margin-bottom:8px';
     const tid = n.data && (n.data.ticket_id || n.data.ticketId);
     const shopTarget = n.data && n.data.shop;
-    if (tid || shopTarget) {
+    const supportTarget = n.data && n.data.support;
+    if (tid || shopTarget || supportTarget) {
       card.style.cursor = 'pointer';
-      card.addEventListener('click', () => { if (tid) { state.currentTicket = tid; showScreen('ticket'); } else { showScreen('shop'); } });
+      card.addEventListener('click', () => { if (tid) { state.currentTicket = tid; showScreen('ticket'); } else if (supportTarget) { showScreen('support'); } else { showScreen('shop'); } });
     }
     card.innerHTML = '<div style="font-weight:800;font-size:14px">' + (n.title || 'Уведомление') + '</div>' +
       '<div style="font-size:13px;color:var(--muted)">' + (n.body || '') + (when ? ' · ' + when : '') + '</div>';
@@ -1088,11 +1172,15 @@ SCREEN_RENDERERS.search = function () {
   const root = $('screen-search');
   root.innerHTML = '';
   root.appendChild(el('div', 'screen-title', 'Поиск матча'));
-  const ring = el('div', 'glass', '');
-  ring.style.cssText = 'padding:24px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:8px';
+  const ring = el('div', 'glass search-hero', '');
   ring.id = 'search-ring';
-  ring.innerHTML = '<div style="width:96px;height:96px;border-radius:50%;border:4px solid rgba(255,122,26,.25);border-top-color:var(--accent);animation:spin 1.2s linear infinite;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:22px" id="search-count">0/10</div>' +
-    '<div style="font-weight:700;font-size:14px;color:var(--muted)">Ищем игроков...</div>';
+  ring.innerHTML =
+    '<div class="search-chip c1">' + icon('map',20) + '</div>' +
+    '<div class="search-chip c2">' + icon('bolt',20) + '</div>' +
+    '<div class="search-chip c3">' + icon('trophy',20) + '</div>' +
+    '<div class="search-ringwrap"><div class="search-halo"></div><div class="search-ringcore" id="search-count">' + (DEMO ? '7/10' : '0/10') + '</div></div>' +
+    '<div class="search-title">Ищем игроков\u2026</div>' +
+    '<div class="search-sub">Подберём матч вашего уровня</div>';
   root.appendChild(ring);
   if (_matchPoll) clearInterval(_matchPoll);
   if (!DEMO) {
@@ -1115,7 +1203,7 @@ SCREEN_RENDERERS.search = function () {
   root.appendChild(makeSection('Карты в пуле'));
   const pool = DEMO ? DEMO_MATCH.mapPool : [];
   if (pool.length === 0) root.appendChild(emptyState(icon('map',32), 'Нет данных'));
-  else pool.forEach(m => { const b = banner({ icon: icon('map',22), title: m, sub: 'В пуле', noChevron: true }); const ch = b.querySelector('.chev'); if (ch) ch.remove(); root.appendChild(b); });
+  else pool.forEach((m, i) => { const b = banner({ icon: icon('map',22), title: m, sub: 'В пуле', noChevron: true }); const ch = b.querySelector('.chev'); if (ch) ch.remove(); b.classList.add('floaty-card'); b.style.animationDelay = (i * 0.35) + 's'; root.appendChild(b); });
   const cancel = el('button', 'btn danger', 'ОТМЕНИТЬ');
   cancel.addEventListener('click', () => showScreen('home'));
   root.appendChild(cancel);
@@ -1133,8 +1221,9 @@ SCREEN_RENDERERS.matchfound = function () {
   root.appendChild(el('div', 'screen-title', 'Подтверждение'));
   const ring = el('div', 'glass', '');
   ring.style.cssText = 'padding:18px;text-align:center';
+  ring.classList.add('floaty-card');
   ring.innerHTML = '<div style="font-weight:900;font-size:32px;color:var(--green)">30</div><div style="font-size:12px;color:var(--muted)">Подтвердили ' + (DEMO ? '7/10' : '0/10') + '</div>' +
-    '<div style="display:flex;gap:4px;margin-top:10px;justify-content:center">' + Array.from({length:10}).map((_,i) => '<div style="width:18px;height:6px;border-radius:3px;background:' + (DEMO && i < 7 ? 'var(--green)' : 'rgba(255,255,255,.1)') + '"></div>').join('') + '</div>';
+    '<div style="display:flex;gap:4px;margin-top:10px;justify-content:center">' + Array.from({length:10}).map((_,i) => '<div class="mf-seg' + (DEMO && i < 7 ? ' on' : '') + '" style="width:18px;animation-delay:' + (i * 0.14) + 's"></div>').join('') + '</div>';
   root.appendChild(ring);
 
   // две секции карточек игроков

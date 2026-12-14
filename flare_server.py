@@ -612,7 +612,12 @@ def me():
     ms = db.execute("SELECT map,matches,wins FROM map_stats WHERE user_id=?", (tid,)).fetchall()
     notif_count = db.execute("SELECT COUNT(*) c FROM notifications WHERE user_id=? AND read=0", (tid,)).fetchone()["c"]
     search_count = db.execute("SELECT COUNT(*) c FROM matches WHERE status IN ('searching','found')").fetchone()["c"]
-    return _json(True, user=_user_to_dict(row, st, ms), notif_count=notif_count, search_count=search_count, role=role)
+    # активные бан/мут — для серой кнопки «Играть» и деталей на главном экране
+    ban_row = db.execute("SELECT reason,duration,expires_at,ts FROM bans WHERE user_id=? AND status='active' ORDER BY ts DESC LIMIT 1", (tid,)).fetchone()
+    mute_row = db.execute("SELECT reason,expires_at,ts FROM mutes WHERE user_id=? AND (expires_at=0 OR expires_at>?) ORDER BY ts DESC LIMIT 1", (tid, int(time.time()))).fetchone()
+    active_ban = {"reason": ban_row["reason"], "duration": ban_row["duration"], "expires_at": ban_row["expires_at"]} if ban_row else None
+    active_mute = {"reason": mute_row["reason"], "expires_at": mute_row["expires_at"]} if mute_row else None
+    return _json(True, user=_user_to_dict(row, st, ms), notif_count=notif_count, search_count=search_count, role=role, active_ban=active_ban, active_mute=active_mute)
 
 
 def _user_to_dict(row, st=None, ms=None):
@@ -1229,6 +1234,10 @@ def ban_create():
     db.execute("UPDATE users SET is_banned=1 WHERE telegram_id=?", (target,))
     db.commit()
     audit(tid, "ban", target, None, {"reason": reason, "duration": duration})
+    dur_text = {"hour": "1 час", "day": "1 день", "7d": "7 дней", "30d": "30 дней", "permanent": "навсегда"}.get(duration, duration)
+    notify(target, "banned", "Вы забанены",
+           "Причина: " + (reason or "не указана") + ". Срок: " + dur_text + ". Обжалование — в поддержке.",
+           {"support": 1}, 1)
     return _json(True)
 
 
@@ -1287,6 +1296,11 @@ def mute_create():
     db.execute("INSERT INTO mutes(user_id,reason,expires_at,issued_by,ts) VALUES(?,?,?,?,?)", (target, reason, expires, tid, int(time.time())))
     db.execute("UPDATE users SET is_muted=1 WHERE telegram_id=?", (target,))
     db.commit()
+    audit(tid, "mute", target, None, {"reason": reason, "duration": duration})
+    dur_text = {"hour": "1 час", "day": "1 день", "7d": "7 дней", "30d": "30 дней", "permanent": "навсегда"}.get(duration, duration)
+    notify(target, "muted", "Вы замучены",
+           "Причина: " + (reason or "не указана") + ". Срок: " + dur_text + ". Обжалование — в поддержке.",
+           {"support": 1}, 1)
     return _json(True)
 
 
@@ -1812,6 +1826,35 @@ def order_cancel(oid):
 
 
 # ---- admin: users search, role, elo adjust, config, audit ----
+TEST_BOT_ID = 910001
+
+@bp.route("/api/admin/testbot", methods=["POST"])
+def admin_testbot():
+    """Создать (идемпотентно) тестового игрока-бота для проверки бана/мута/проверки читов.
+    Только TEST_MODE=1: в проде переключение аккаунтов недоступно."""
+    auth = _require_role("admin")
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True, telegram_id=TEST_BOT_ID)
+    if os.environ.get("TEST_MODE") != "1":
+        return _json(False, error="not_allowed"), 403
+    db = get_db()
+    existing = db.execute("SELECT telegram_id,short_id,nick,role,is_banned,is_muted FROM users WHERE telegram_id=?", (TEST_BOT_ID,)).fetchone()
+    if existing:
+        return _json(True, created=False, user=dict(existing))
+    short_id = _gen_short_id(db)
+    now = int(time.time())
+    db.execute("INSERT INTO users(telegram_id,short_id,nick,role,elo,level,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)",
+               (TEST_BOT_ID, short_id, "FlareBot", "player", 1000, 1, now, now))
+    db.execute("INSERT OR IGNORE INTO user_stats(user_id) VALUES(?)", (TEST_BOT_ID,))
+    db.commit()
+    audit(tid, "testbot_create", TEST_BOT_ID, None, {"short_id": short_id})
+    u = db.execute("SELECT telegram_id,short_id,nick,role,is_banned,is_muted FROM users WHERE telegram_id=?", (TEST_BOT_ID,)).fetchone()
+    return _json(True, created=True, user=dict(u))
+
+
 @bp.route("/api/admin/users")
 def admin_users_search():
     auth = _require_role("admin")
