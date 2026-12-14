@@ -989,12 +989,6 @@ def handle_update(update):
             handle_cleaner_buy(callback)
             return
 
-        flare_mod = sys.modules.get("flare_server")
-        if callback and str(callback.get("data") or "").startswith("reg:"):
-            if flare_mod:
-                flare_mod.handle_bot_reg_callback(sender_id, chat_id, str(callback.get("data")))
-                return
-
         if callback and str(callback.get("data") or "").startswith("unban:"):
             uid = str(callback.get("data")).split(":", 1)[1]
             was_banned = unban_user(uid)
@@ -1010,23 +1004,12 @@ def handle_update(update):
             })
             return
 
-        # без регистрации играть нельзя: бот ведёт диалог регистрации
-        if flare_mod and sender_id:
-            if text.startswith("/start") and not flare_mod.bot_registered(sender_id):
-                flare_mod.handle_bot_registration(sender_id, chat_id, "")
-                return
-            if message and text and not text.startswith("/") and not flare_mod.bot_registered(sender_id):
-                if flare_mod.handle_bot_registration(sender_id, chat_id, text):
-                    return
-
         if text.startswith("/start"):
             greeting = (
-                "Привет! Это Flare Faceit — твой FACEIT в Telegram.\n\n"
-                "Лиги, рейтинг, калибровка, матчи 5 на 5 и премиум статус — всё в мини-аппе. "
-                "Открой его кнопкой ниже."
+                "Привет! Мини-апп открывается кнопкой ниже."
             )
         else:
-            greeting = "Flare Faceit открывается кнопкой ниже. Если что-то не работает — напиши в поддержку в мини-аппе."
+            greeting = "Мини-апп открывается кнопкой ниже."
 
         result = tg_call(
             "sendMessage",
@@ -1177,10 +1160,6 @@ def add_ticket_message(ticket_id, text, author, user_id=None, user_name=None, ms
         socketio.emit('new_ticket' if is_new else 'ticket_update', summary, room='admins')
         if notify:
             notify_admin_tg(f"Тикет #{ticket_id[-4:]} от {msg_obj['user_name']}:\n{text}")
-            try:
-                flare_server.admin_log(f"Тикет #{ticket_id[-4:]} от {msg_obj['user_name']}: {text[:300]}")
-            except Exception as exc:  # noqa: BLE001
-                log.warning("лог тикета не записан: %s", exc)
     elif author == 'ИИ':
         socketio.emit('receive_ticket_msg', msg_obj, room='admins')
         socketio.emit('ticket_update', summary, room='admins')
@@ -1572,13 +1551,6 @@ def create_order(data):
     socketio.emit('receive_order', order, room='admins')
     notify_order(order)
     send_order_receipt(order)
-    try:
-        flare_server.admin_log(
-            f"Новый заказ {order.get('txCode') or '—'}: {order.get('item')} "
-            f"от {order.get('userName') or 'Гость'} (ID {order.get('userId') or '—'})."
-        )
-    except Exception as exc:  # noqa: BLE001
-        log.warning("лог заказа не записан: %s", exc)
     return order
 
 
@@ -1633,11 +1605,6 @@ def set_order_status(tx_code, status):
     # Дубль ключа отсекает cleaner_delivered.
     if status == 'Оплачено':
         threading.Thread(target=deliver_cleaner_order, args=(order,), daemon=True).start()
-        try:
-            if flare_server.order_has_premium(order) and order.get('userId'):
-                flare_server.grant_premium(order['userId'], 30)
-        except Exception as exc:  # noqa: BLE001
-            log.warning("премиум не выдан: %s", exc)
     return order
 
 
@@ -2282,11 +2249,6 @@ def webhook():
 
 
 load_orders()
-
-import flare_server  # noqa: E402
-
-flare_server.bind(sys.modules[__name__])
-flare_server.init(app)
 
 
 @socketio.on('disconnect')

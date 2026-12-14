@@ -1,0 +1,243 @@
+/* ============================================================
+   FLARE FACEIT — new visual (v1)
+   Чёрно-оранжевый фон с живым плавающим оранжевым пятном.
+   Мягкий жирный шрифт Nunito. Скруглённые баннеры (iOS-стиль).
+   ============================================================ */
+:root {
+  --bg: #0a0a0f;
+  --bg-2: #12121a;
+  --card: rgba(255, 255, 255, 0.04);
+  --card-border: rgba(255, 255, 255, 0.08);
+  --text: #f5f5fa;
+  --muted: #a0a0b8;
+  --accent: #ff5500;
+  --accent-2: #ff8a3d;
+  --radius: 26px;
+  --radius-sm: 16px;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body {
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'Nunito', system-ui, -apple-system, sans-serif;
+  font-weight: 800;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+
+/* ---- живой плавающий оранжевый blob ---- */
+.bg {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  background: radial-gradient(120% 80% at 50% 0%, #1a1208 0%, #0a0a0f 60%);
+}
+.blob {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(60px);
+  opacity: 0.55;
+  mix-blend-mode: screen;
+  animation: floatBlob 12s ease-in-out infinite;
+}
+.blob-1 {
+  width: 70vmin; height: 70vmin;
+  left: -10vmin; top: 10vmin;
+  background: radial-gradient(circle, #ff5500 0%, #ff8a3d 40%, transparent 70%);
+}
+.blob-2 {
+  width: 55vmin; height: 55vmin;
+  right: -15vmin; top: 40vmin;
+  background: radial-gradient(circle, #ff3d00 0%, #ff5500 45%, transparent 70%);
+  animation-duration: 16s;
+  animation-delay: -4s;
+  opacity: 0.4;
+}
+.blob-3 {
+  width: 40vmin; height: 40vmin;
+  left: 30vmin; bottom: -10vmin;
+  background: radial-gradient(circle, #ff8a3d 0%, #ff5500 50%, transparent 70%);
+  animation-duration: 20s;
+  animation-delay: -8s;
+  opacity: 0.35;
+}
+@keyframes floatBlob {
+  0%   { transform: translate(0, 0) scale(1); }
+  25%  { transform: translate(4vmin, -6vmin) scale(1.05); }
+  50%  { transform: translate(-3vmin, 5vmin) scale(0.97); }
+  75%  { transform: translate(5vmin, 2vmin) scale(1.03); }
+  100% { transform: translate(0, 0) scale(1); }
+}
+
+/* ---- контейнер ---- */
+.app {
+  position: relative;
+  z-index: 1;
+  min-height: 100vh;
+  max-width: 420px;
+  margin: 0 auto;
+  padding: 16px 16px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* ---- верхний длинный баннер ---- */
+.top-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  background: linear-gradient(135deg, rgba(255,85,0,0.18) 0%, rgba(255,255,255,0.04) 100%);
+  border: 1px solid rgba(255,85,0,0.25);
+  border-radius: var(--radius);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 8px 24px rgba(0,0,0,0.35);
+}
+.top-avatar {
+  width: 52px; height: 52px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2px solid var(--accent);
+  flex-shrink: 0;
+}
+.top-info { flex: 1; min-width: 0; }
+.top-name {
+  font-size: 20px;
+  font-weight: 900;
+  line-height: 1.1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.top-sub {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--muted);
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.top-level {
+  width: 40px; height: 40px;
+  flex-shrink: 0;
+}
+
+/* ---- квадратный баннер соцсетей (iOS-скругление) ---- */
+.social-banner {
+  padding: 24px 20px;
+  background: linear-gradient(180deg, rgba(255,255,255,0.06) 0%, rgba(255,255,255,0.02) 100%);
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius);
+  text-align: center;
+  box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+  backdrop-filter: blur(12px);
+}
+.social-title {
+  font-size: 22px;
+  font-weight: 900;
+  color: var(--accent);
+  margin-bottom: 6px;
+}
+.social-sub {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--muted);
+  margin-bottom: 16px;
+}
+.social-row {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+.social-btn {
+  padding: 10px 18px;
+  border-radius: var(--radius-sm);
+  background: linear-gradient(135deg, var(--accent) 0%, var(--accent-2) 100%);
+  color: #fff;
+  text-decoration: none;
+  font-weight: 800;
+  font-size: 14px;
+  box-shadow: 0 6px 16px rgba(255,85,0,0.3);
+  transition: transform 0.12s ease, filter 0.12s ease;
+}
+.social-btn:hover { filter: brightness(1.08); }
+.social-btn:active { transform: scale(0.97); }
+
+/* ---- нижняя панель игрока ---- */
+.bottom-panel {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px;
+  background: linear-gradient(180deg, rgba(255,255,255,0.06) 0%, rgba(255,255,255,0.02) 100%);
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 10px 30px rgba(0,0,0,0.35);
+}
+.bp-avatar-wrap {
+  position: relative;
+  flex-shrink: 0;
+}
+.bp-avatar {
+  width: 64px; height: 64px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2px solid var(--accent);
+  display: block;
+}
+.bp-level {
+  position: absolute;
+  right: -6px;
+  bottom: -6px;
+  width: 30px; height: 30px;
+  filter: drop-shadow(0 2px 4px rgba(0,0,0,0.6));
+}
+.bp-info { flex: 1; min-width: 0; }
+.bp-name {
+  font-size: 20px;
+  font-weight: 900;
+  line-height: 1.1;
+}
+.bp-id {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--muted);
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bp-elo {
+  margin-top: 8px;
+  font-size: 18px;
+  font-weight: 900;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.bp-elo-num {
+  color: var(--accent);
+}
+.bp-elo-level {
+  width: 28px; height: 28px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .blob { animation: none; }
+}
+
+@media (max-width: 360px) {
+  .top-name, .bp-name { font-size: 18px; }
+  .social-title { font-size: 20px; }
+}
+"
