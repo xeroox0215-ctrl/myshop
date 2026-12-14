@@ -371,7 +371,7 @@ textarea {
     flex: 0 0 auto;
     position: relative;
 }
-.avatar img, .avatar video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.avatar img, .avatar video { width: 100%; height: 100%; object-fit: contain; display: block; }
 
 .user-details { min-width: 0; }
 .user-name {
@@ -1340,7 +1340,7 @@ textarea {
     align-items: center;
     justify-content: center;
 }
-.p-av-in img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.p-av-in img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .p-level {
     position: absolute;
     right: -6px;
