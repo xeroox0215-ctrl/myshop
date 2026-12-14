@@ -1839,7 +1839,7 @@ def admin_testbot():
     if tid == "demo":
         return _json(True, telegram_id=TEST_BOT_ID)
     if os.environ.get("TEST_MODE") != "1":
-        return _json(False, error="not_allowed"), 403
+        return _json(False, error="test_mode_off"), 403
     db = get_db()
     existing = db.execute("SELECT telegram_id,short_id,nick,role,is_banned,is_muted FROM users WHERE telegram_id=?", (TEST_BOT_ID,)).fetchone()
     if existing:

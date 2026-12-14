@@ -146,7 +146,8 @@ const ERROR_MESSAGES = {
   not_host: 'Вы не организатор матча.',
   results_not_open: 'Результаты ещё недоступны.',
   demo: 'Демо-режим недоступен.',
-  demo_readonly: 'В демо-режиме действия недоступны.'
+  demo_readonly: 'В демо-режиме действия недоступны.',
+  test_mode_off: 'Тестовый режим выключен на сервере. Для тестового бота нужен TEST_MODE=1 и перезапуск.'
 };
 function errText(code) {
   if (!code) return 'Ошибка. Повторите позже.';
@@ -348,7 +349,16 @@ SCREEN_RENDERERS.home = function () {
       return;
     }
     if (!DEMO) {
-      try { const r = await api('POST','/api/match/join', { mode: state.mode }); if (!(r.status === 200 && r.body.ok)) { toastError(r.body); return; } } catch(e){ toast('Ошибка соединения'); return; }
+      try {
+        const r = await api('POST','/api/match/join', { mode: state.mode });
+        if (!(r.status === 200 && r.body.ok)) {
+          // Уже в матче/очереди — всё равно открываем поиск: он подтянет актуальное состояние матча
+          if (r.body && r.body.error === 'already_in_match') { showScreen('search'); return; }
+          toastError(r.body);
+          if (r.body && r.body.error === 'banned') loadMe();
+          return;
+        }
+      } catch(e){ toast('Ошибка соединения'); return; }
     }
     showScreen('search');
   });
@@ -548,10 +558,12 @@ function shopItem(name, price) {
 }
 // Меню оплаты: покупка пока вручную через менеджера @xeroox9 (без авто-заказа в приложении).
 function openPurchaseSheet(title, price) {
-  const root = $('screen-shop');
   const old = $('purchase-sheet'); if (old) old.remove();
-  const sheet = el('div','glass',''); sheet.id = 'purchase-sheet';
-  sheet.style.cssText = 'padding:16px;display:flex;flex-direction:column;gap:10px;border-color:rgba(255,179,71,.45)';
+  const wrap = el('div',''); wrap.id = 'purchase-sheet';
+  wrap.style.cssText = 'position:fixed;inset:0;z-index:300;display:flex;align-items:flex-end;justify-content:center;padding:12px 12px calc(84px + var(--safe-bottom));background:rgba(0,0,0,.55)';
+  wrap.addEventListener('click', (e) => { if (e.target === wrap) wrap.remove(); });
+  const sheet = el('div','glass','');
+  sheet.style.cssText = 'width:100%;max-width:446px;padding:16px;display:flex;flex-direction:column;gap:10px;border-color:rgba(255,179,71,.45);animation:floaty .5s ease-in-out';
   const h = el('div',''); h.style.cssText = 'font-weight:800;font-size:16px'; h.textContent = 'Оплата: ' + title;
   const p = el('div',''); p.style.cssText = 'font-weight:800;font-size:15px;color:var(--amber);display:flex;align-items:center;gap:5px';
   p.innerHTML = icon('star',16) + '<span></span>'; p.querySelector('span').textContent = price + ' Telegram Stars';
@@ -564,11 +576,11 @@ function openPurchaseSheet(title, price) {
     window.open('https://t.me/xeroox9', '_blank');
   });
   const closeBtn = el('button','btn glass inline','ЗАКРЫТЬ');
-  closeBtn.addEventListener('click', () => sheet.remove());
+  closeBtn.addEventListener('click', () => wrap.remove());
   row.appendChild(writeBtn); row.appendChild(closeBtn);
   sheet.appendChild(h); sheet.appendChild(p); sheet.appendChild(t); sheet.appendChild(row);
-  root.appendChild(sheet);
-  try { sheet.scrollIntoView({behavior:'smooth', block:'center'}); } catch(e){}
+  wrap.appendChild(sheet);
+  document.body.appendChild(wrap);
 }
 
 // ---------- экран: Профиль ----------
@@ -771,13 +783,14 @@ SCREEN_RENDERERS.admin = async function () {
   root.innerHTML = '';
   root.appendChild(el('div', 'screen-title', 'Админ-панель'));
   if (DEMO) { root.appendChild(emptyState(icon('shield',32), 'Демо-режим')); return; }
-  // Тестовый бот (только TEST_MODE): создать игрока и переключаться аккаунтами для проверки бана/мута/проверки читов
-  if (IS_TEST) {
+  // Тестовый бот: создать игрока и переключаться аккаунтами для проверки бана/мута/проверки читов.
+  // Виден админу/developer всегда; создание и вход работают только при TEST_MODE=1 на сервере.
+  if (IS_TEST || state.role === 'admin' || state.role === 'developer') {
     root.appendChild(makeSection('Тестовый бот'));
     const botCard = el('div','glass','');
     botCard.style.cssText = 'padding:14px;display:flex;flex-direction:column;gap:8px';
     const botInfo = el('div',''); botInfo.style.cssText = 'font-size:13px;color:var(--muted)';
-    botInfo.textContent = 'Текущий аккаунт: ' + (state.user.tgId || '—') + ' (' + (state.user.name || '—') + '). Бот: FlareBot, ID 910001.';
+    botInfo.textContent = 'Текущий аккаунт: ' + (state.user.tgId || '—') + ' (' + (state.user.name || '—') + '). Бот: FlareBot, ID 910001.' + (IS_TEST ? '' : ' Для создания и входа нужен TEST_MODE=1 на сервере и открытие приложения с параметром ?test=1&testuser=ВАШ_ID.');
     botCard.appendChild(botInfo);
     const botRow = el('div',''); botRow.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap';
     const createBot = el('button','btn primary inline','СОЗДАТЬ БОТА');
@@ -787,7 +800,7 @@ SCREEN_RENDERERS.admin = async function () {
       createBot.disabled = false;
     });
     const asBot = el('button','btn glass inline','ВОЙТИ КАК БОТ');
-    asBot.addEventListener('click', () => { localStorage.setItem('flare_test_user', '910001'); location.reload(); });
+    asBot.addEventListener('click', () => { if (!IS_TEST) { toast('Включите TEST_MODE=1 на сервере и откройте приложение с ?test=1'); return; } localStorage.setItem('flare_test_user', '910001'); location.reload(); });
     const asMe = el('button','btn glass inline','ВОЙТИ КАК Я');
     if (state.user.tgId) asMe.addEventListener('click', () => { localStorage.setItem('flare_test_user', String(state.user.tgId)); location.reload(); });
     botRow.appendChild(createBot); botRow.appendChild(asBot); botRow.appendChild(asMe);
