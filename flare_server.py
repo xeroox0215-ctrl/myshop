@@ -1462,8 +1462,11 @@ def ticket_reply(tik):
     if not t:
         return _json(False, error="not_found"), 404
     if t["status"] == "closed":
-        # reopen within 24h
-        if t["reopened_until"] and int(time.time()) > t["reopened_until"]:
+        # player cannot write after close; helper/admin/developer may still write
+        if t["user_id"] == tid and not has_role(role, "helper"):
+            return _json(False, error="closed"), 409
+        # reopen window for player (24h) only if helper allows; keep behavior for staff
+        if t["user_id"] == tid and t["reopened_until"] and int(time.time()) > t["reopened_until"]:
             return _json(False, error="closed"), 409
     # permission to write
     if t["user_id"] != tid:
@@ -1539,6 +1542,12 @@ def ticket_close(tik):
     now = int(time.time())
     db.execute("UPDATE tickets SET status='closed', closed_by=?, close_reason=?, updated_at=?, reopened_until=? WHERE id=?",
                (tid, data.get("reason", ""), now, now + 86400, tik))
+    # if closed by helper/admin/developer (not the owner), write a closing message
+    if t["user_id"] != tid:
+        closer = db.execute("SELECT nick FROM users WHERE telegram_id=?", (tid,)).fetchone()
+        closer_nick = closer["nick"] if closer else "Хелпер"
+        db.execute("INSERT INTO ticket_messages(ticket_id,sender_id,role,text,attachment,ts) VALUES(?,?,?,?,?,?)",
+                   (tik, tid, role, closer_nick + ": ваша заявка закрыта", None, now))
     db.commit()
     return _json(True)
 

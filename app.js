@@ -193,7 +193,7 @@ async function loadMe() {
     if (status === 200 && body.ok) {
       const u = body.user;
       state.user = {
-        name: u.nick, id: u.short_id, elo: u.elo, level: u.level,
+        name: u.nick, id: u.short_id, tgId: u.telegram_id, elo: u.elo, level: u.level,
         kd: u.stats ? u.stats.kills / Math.max(u.stats.deaths || 1, 1) : null,
         wins: u.stats ? u.stats.wins : null,
         matches: u.stats ? u.stats.matches : null,
@@ -301,11 +301,12 @@ function emptyState(iconHtml, text) {
 
 // ---------- экран: Рейтинг ----------
 function renderRatingList(root, rawPlayers) {
-  const players = [...rawPlayers].sort((a,b) => b.elo - a.elo).map(p => ({
-    name: p.nick || p.name, elo: p.elo, level: p.level,
+  const players = [...rawPlayers].sort((a,b) => (b.elo||0) - (a.elo||0)).map(p => ({
+    name: p.nick || p.name || '—', elo: p.elo || 0, level: p.level || 1,
     frame: p.equipped_deco || p.frame || '',
     avatar: p.avatar || 'assets/avatar/flare-faceit-avatar.png'
   }));
+  if (!players.length) { root.appendChild(emptyState(icon('trophy',32), 'Рейтинг пуст')); return; }
   // топ-1
   const t1 = players[0];
   const top1 = el('div', 'top1-card', '');
@@ -314,7 +315,7 @@ function renderRatingList(root, rawPlayers) {
     '<div class="shimmer"></div>' +
     '<div style="display:flex;gap:14px;align-items:center">' +
     '<div class="rank">#1</div>' +
-    '<img class="avatar" src="assets/avatar/flare-faceit-avatar.png" alt="">' +
+    '<img class="avatar" src="' + t1.avatar + '" alt="">' +
     '<div style="flex:1;min-width:0">' +
     '<div class="name">' + t1.name + '</div>' +
     '<div style="font-size:12px;color:var(--muted);margin-top:2px">' + t1.frame + '</div>' +
@@ -323,30 +324,34 @@ function renderRatingList(root, rawPlayers) {
     '</div>';
   root.appendChild(top1);
 
-  // топ-2 и топ-3 рядом
-  const row = el('div', 'row', '');
-  [players[1], players[2]].forEach((p, i) => {
-    const c = el('div', 'glass', '');
-    c.style.cssText = 'flex:1;padding:12px;text-align:center';
-    c.innerHTML = '<div style="font-weight:900;font-size:24px;color:var(--amber)">#' + (i+2) + '</div>' +
-      '<img src="assets/avatar/flare-faceit-avatar.png" style="width:48px;height:48px;border-radius:14px;margin:6px auto;display:block;border:2px solid rgba(255,255,255,.2)">' +
-      '<div style="font-weight:700;font-size:14px;margin-top:4px">' + p.name + '</div>' +
-      '<div style="font-weight:800;font-size:16px;color:var(--accent)">' + p.elo + '</div>';
-    row.appendChild(c);
-  });
-  root.appendChild(row);
+  // топ-2 и топ-3 рядом (если есть)
+  if (players.length >= 2) {
+    const row = el('div', 'row', '');
+    players.slice(1,3).forEach((p, i) => {
+      const c = el('div', 'glass', '');
+      c.style.cssText = 'flex:1;padding:12px;text-align:center';
+      c.innerHTML = '<div style="font-weight:900;font-size:24px;color:var(--amber)">#' + (i+2) + '</div>' +
+        '<img src="' + p.avatar + '" style="width:48px;height:48px;border-radius:14px;margin:6px auto;display:block;border:2px solid rgba(255,255,255,.2)">' +
+        '<div style="font-weight:700;font-size:14px;margin-top:4px">' + p.name + '</div>' +
+        '<div style="font-weight:800;font-size:16px;color:var(--accent)">' + p.elo + '</div>';
+      row.appendChild(c);
+    });
+    root.appendChild(row);
+  }
 
   // с 4 места длинные карточки
-  root.appendChild(makeSection('Рейтинг'));
-  players.slice(3).forEach((p, i) => {
-    const pc = el('div', 'player-card', '');
-    pc.style.backgroundImage = 'url(assets/avatar/flare-faceit-avatar.png)';
-    pc.innerHTML =
-      '<div class="avatar-wrap"><img class="avatar" src="assets/avatar/flare-faceit-avatar.png" alt=""><img class="level-icon" src="' + levelIcon(p.level) + '" alt=""></div>' +
-      '<div style="flex:1;min-width:0"><div class="name">' + p.name + '</div><div class="elo">' + p.elo + ' ELO</div></div>' +
-      '<div style="font-weight:900;font-size:18px;color:var(--muted)">#' + (i + 4) + '</div>';
-    root.appendChild(pc);
-  });
+  if (players.length >= 4) {
+    root.appendChild(makeSection('Рейтинг'));
+    players.slice(3).forEach((p, i) => {
+      const pc = el('div', 'player-card', '');
+      pc.style.backgroundImage = 'url(assets/avatar/flare-faceit-avatar.png)';
+      pc.innerHTML =
+        '<div class="avatar-wrap"><img class="avatar" src="' + p.avatar + '" alt=""><img class="level-icon" src="' + levelIcon(p.level) + '" alt=""></div>' +
+        '<div style="flex:1;min-width:0"><div class="name">' + p.name + '</div><div class="elo">' + p.elo + ' ELO</div></div>' +
+        '<div style="font-weight:900;font-size:18px;color:var(--muted)">#' + (i + 4) + '</div>';
+      root.appendChild(pc);
+    });
+  }
 }
 
 SCREEN_RENDERERS.rating = function () {
@@ -510,11 +515,7 @@ SCREEN_RENDERERS.more = function () {
   root.appendChild(el('div', 'screen-title', 'Ещё'));
   const items = [
     { icon: icon('chat',22), title: 'Поддержка 24/7', sub: 'Чат с оператором', action: () => showScreen('support') },
-    { icon: icon('gift',22), title: 'Промокод', sub: 'Активировать код', action: async () => {
-      const code = prompt('Введите промокод:');
-      if (!code) return;
-      try { const {status,body} = await api('POST','/api/promo/apply',{code}); if (status===200 && body.ok) toast('Промокод применён'); else toast(body.error||'Ошибка'); } catch(e){ toast('Ошибка'); }
-    }},
+    { icon: icon('gift',22), title: 'Промокод', sub: 'Активировать код ниже', action: () => {} },
     { icon: icon('clock',22), title: 'История матчей', sub: 'Все ваши матчи', action: () => toast('Скоро') },
     { icon: icon('info',22), title: 'О нас', sub: 'Flare Faceit', action: () => toast('Flare Faceit — FACEIT-подобный матчмейкинг в Telegram') },
     { icon: icon('shield',22), title: 'Правила', sub: 'Правила сервера', action: () => toast('Правила сервера: читы запрещены, уважайте игроков') }
@@ -525,6 +526,24 @@ SCREEN_RENDERERS.more = function () {
     b.addEventListener('click', () => { if (it.action) it.action(); });
     root.appendChild(b);
   });
+  // Промокод — наш стиль ввода
+  root.appendChild(makeSection('Промокод'));
+  const promoCard = el('div', 'glass', '');
+  promoCard.style.cssText = 'padding:12px;display:flex;flex-direction:column;gap:8px';
+  const promoInp = el('input', 'input', ''); promoInp.placeholder = 'Введите промокод';
+  promoCard.appendChild(promoInp);
+  const promoBtn = el('button', 'btn primary', 'АКТИВИРОВАТЬ');
+  promoBtn.addEventListener('click', async () => {
+    const code = promoInp.value.trim();
+    if (!code) return;
+    promoBtn.disabled = true; promoBtn.textContent = 'ПРОВЕРКА...';
+    try { const {status,body} = await api('POST','/api/promo/apply',{code}); if (status===200 && body.ok) { toast('Промокод применён', 'success'); promoInp.value=''; } else toast((body && body.error) || 'Ошибка'); }
+    catch(e){ toast('Ошибка'); }
+    promoBtn.disabled = false; promoBtn.textContent = 'АКТИВИРОВАТЬ';
+  });
+  promoCard.appendChild(promoBtn);
+  root.appendChild(promoCard);
+
   // Хелперы/админка — по роли
   const isStaff = state.role === 'helper' || state.role === 'admin' || state.role === 'developer';
   if (DEMO || isStaff) {
@@ -572,12 +591,24 @@ SCREEN_RENDERERS.helper = async function () {
     root.appendChild(b);
   });
   // Тикеты
-  root.appendChild(makeSection('Заявки поддержки'));
+  root.appendChild(makeSection('Активные заявки'));
   let tickets = [];
   try { const {body} = await api('GET','/api/tickets'); if (body && body.ok) tickets = body.items || []; } catch(e){}
-  if (!tickets.length) root.appendChild(emptyState(icon('chat',32), 'Заявок нет'));
-  tickets.forEach(t => {
-    const statusColor = t.status === 'closed' ? 'var(--muted)' : 'var(--amber)';
+  const openT = tickets.filter(t => t.status !== 'closed');
+  const closedT = tickets.filter(t => t.status === 'closed');
+  if (!openT.length) root.appendChild(emptyState(icon('chat',32), 'Активных нет'));
+  openT.forEach(t => {
+    const statusColor = 'var(--amber)';
+    const b = banner({ icon: icon('chat',22), title: t.subject || ('Тикет #' + t.id), sub: 'Тикет #' + t.id, right: '<span style="color:' + statusColor + ';font-weight:800">' + (t.status||'') + '</span>', noChevron: true });
+    const ch = b.querySelector('.chev'); if (ch) ch.remove();
+    b.style.cursor = 'pointer';
+    b.addEventListener('click', () => { state.currentTicket = t.id; showScreen('ticket'); });
+    root.appendChild(b);
+  });
+  root.appendChild(makeSection('Закрытые заявки'));
+  if (!closedT.length) root.appendChild(emptyState(icon('chat',32), 'Закрытых нет'));
+  closedT.forEach(t => {
+    const statusColor = 'var(--muted)';
     const b = banner({ icon: icon('chat',22), title: t.subject || ('Тикет #' + t.id), sub: 'Тикет #' + t.id, right: '<span style="color:' + statusColor + ';font-weight:800">' + (t.status||'') + '</span>', noChevron: true });
     const ch = b.querySelector('.chev'); if (ch) ch.remove();
     b.style.cursor = 'pointer';
@@ -593,6 +624,7 @@ SCREEN_RENDERERS.admin = async function () {
   root.appendChild(el('div', 'screen-title', 'Админ-панель'));
   if (DEMO) { root.appendChild(emptyState(icon('shield',32), 'Демо-режим')); return; }
   // поиск игрока
+  root.appendChild(makeSection('Поиск игрока'));
   const searchBox = el('input', 'input', '');
   searchBox.placeholder = 'Ник или ID';
   searchBox.style.marginBottom = '8px';
@@ -607,48 +639,119 @@ SCREEN_RENDERERS.admin = async function () {
     try {
       const {status,body} = await api('GET','/api/admin/users?q=' + encodeURIComponent(q));
       if (status !== 200 || !body.ok) { toast(body.error||'Ошибка'); return; }
-      (body.items||[]).forEach(u => {
-        const b = banner({ icon: icon('user',22), title: u.nick, sub: 'ID ' + u.short_id + ' · ELO ' + u.elo, noChevron: true });
-        const ch = b.querySelector('.chev'); if (ch) ch.remove();
-        resBox.appendChild(b);
+      const items = body.items || body.users || [];
+      if (!items.length) { resBox.appendChild(emptyState(icon('user',32), 'Не найдено')); return; }
+      items.forEach(u => {
+        const card = el('div', 'glass', '');
+        card.style.cssText = 'padding:12px;display:flex;flex-direction:column;gap:8px;margin-bottom:8px';
+        card.innerHTML = '<div style="font-weight:800;font-size:15px">' + u.nick + '</div>' +
+          '<div style="font-size:12px;color:var(--muted)">ID ' + u.short_id + ' · ELO ' + u.elo + ' · ' + u.role + '</div>';
+        // actions
+        const actRow = el('div', '', ''); actRow.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap';
+        // role change
+        const roleSel = el('select', 'input', '');
+        roleSel.style.cssText = 'flex:1;min-width:120px';
+        ['player','helper','admin'].forEach(r => { const o = document.createElement('option'); o.value = r; o.textContent = r; if (u.role === r) o.selected = true; roleSel.appendChild(o); });
+        const roleBtn = el('button', 'btn glass', 'РОЛЬ');
+        roleBtn.addEventListener('click', async () => {
+          try { const {status,body} = await api('POST','/api/admin/role',{target_id: u.telegram_id, role: roleSel.value});
+            if (status===200 && body.ok) { toast('Роль изменена', 'success'); SCREEN_RENDERERS.admin(); } else toast(body.error||'Ошибка'); } catch(e){ toast('Ошибка'); }
+        });
+        actRow.appendChild(roleSel); actRow.appendChild(roleBtn);
+        // elo change
+        const eloInp = el('input', 'input', ''); eloInp.placeholder = 'Новый ELO'; eloInp.style.cssText = 'flex:1;min-width:100px';
+        const eloBtn = el('button', 'btn glass', 'ELO');
+        eloBtn.addEventListener('click', async () => {
+          const v = parseInt(eloInp.value,10); if (isNaN(v)) { toast('Введите число'); return; }
+          try { const {status,body} = await api('POST','/api/admin/elo',{target_id: u.telegram_id, elo: v, reason: 'admin'});
+            if (status===200 && body.ok) { toast('ELO изменён', 'success'); SCREEN_RENDERERS.admin(); } else toast(body.error||'Ошибка'); } catch(e){ toast('Ошибка'); }
+        });
+        actRow.appendChild(eloInp); actRow.appendChild(eloBtn);
+        // ban / mute
+        const banBtn = el('button', 'btn danger', 'БАН');
+        banBtn.addEventListener('click', async () => {
+          try { const {status,body} = await api('POST','/api/bans',{target_id: u.telegram_id, reason: 'admin', duration: 'permanent'});
+            if (status===200 && body.ok) { toast('Забанен', 'success'); } else toast(body.error||'Ошибка'); } catch(e){ toast('Ошибка'); }
+        });
+        const muteBtn = el('button', 'btn glass', 'МУТ');
+        muteBtn.addEventListener('click', async () => {
+          try { const {status,body} = await api('POST','/api/mutes',{target_id: u.telegram_id, reason: 'admin', duration: 'permanent'});
+            if (status===200 && body.ok) { toast('Замучен', 'success'); } else toast(body.error||'Ошибка'); } catch(e){ toast('Ошибка'); }
+        });
+        actRow.appendChild(banBtn); actRow.appendChild(muteBtn);
+        card.appendChild(actRow);
+        resBox.appendChild(card);
       });
-      if (!(body.users||[]).length) resBox.appendChild(emptyState(icon('user',32), 'Не найдено'));
     } catch(e){ toast('Ошибка'); }
   });
   root.appendChild(btn);
-  // конфиг
+  // конфиг (редактируемый, только developer)
   root.appendChild(makeSection('Конфиг'));
+  const cfgBox = el('div', '', '');
+  root.appendChild(cfgBox);
+  const cfgInputs = {};
   try {
     const {body} = await api('GET','/api/config');
     if (body && body.ok) {
       Object.keys(body.config||{}).forEach(k => {
         const row = el('div', 'glass', '');
-        row.style.cssText = 'padding:8px 12px;display:flex;justify-content:space-between;font-size:13px';
-        row.innerHTML = '<span>' + k + '</span><span style="color:var(--muted)">' + body.config[k] + '</span>';
-        root.appendChild(row);
+        row.style.cssText = 'padding:8px 12px;display:flex;gap:8px;align-items:center;margin-bottom:6px';
+        const lbl = el('span', '', k); lbl.style.cssText = 'flex:1;font-size:13px';
+        const inp = el('input', 'input', ''); inp.value = body.config[k]; inp.style.flex = '1';
+        cfgInputs[k] = inp;
+        row.appendChild(lbl); row.appendChild(inp);
+        cfgBox.appendChild(row);
       });
     }
   } catch(e){}
+  const saveCfg = el('button', 'btn primary', 'СОХРАНИТЬ КОНФИГ');
+  saveCfg.addEventListener('click', async () => {
+    const payload = {};
+    Object.keys(cfgInputs).forEach(k => { payload[k] = cfgInputs[k].value; });
+    try { const {status,body} = await api('POST','/api/admin/config', payload);
+      if (status===200 && body.ok) toast('Сохранено', 'success'); else toast(body.error||'Ошибка'); } catch(e){ toast('Ошибка'); }
+  });
+  root.appendChild(saveCfg);
+  // создание промокода
+  root.appendChild(makeSection('Новый промокод'));
+  const promoCard = el('div', 'glass', ''); promoCard.style.cssText = 'padding:12px;display:flex;flex-direction:column;gap:8px';
+  const pCode = el('input','input',''); pCode.placeholder = 'Код';
+  const pType = el('input','input',''); pType.placeholder = 'Тип (discount)';
+  const pVal = el('input','input',''); pVal.placeholder = 'Значение';
+  const pCreate = el('button','btn primary','СОЗДАТЬ');
+  pCreate.addEventListener('click', async () => {
+    try { const {status,body} = await api('POST','/api/admin/promo',{code: pCode.value, type: pType.value||'discount', value: pVal.value});
+      if (status===200 && body.ok) { toast('Создан', 'success'); pCode.value=''; } else toast(body.error||'Ошибка'); } catch(e){ toast('Ошибка'); }
+  });
+  promoCard.appendChild(pCode); promoCard.appendChild(pType); promoCard.appendChild(pVal); promoCard.appendChild(pCreate);
+  root.appendChild(promoCard);
 };
 
 // ---------- экран: Поддержка ----------
 SCREEN_RENDERERS.support = async function () {
   const root = $('screen-support');
   root.innerHTML = '';
-  root.appendChild(el('div', 'screen-title', 'Поддержка'));
+  // заголовок с крестиком
+  const head = el('div', '', '');
+  head.style.cssText = 'display:flex;align-items:center;justify-content:space-between;margin-bottom:8px';
+  head.appendChild(el('div', 'screen-title', 'Поддержка'));
+  const closeX = el('button', 'icon-btn', icon('close', 18));
+  closeX.style.cssText = 'cursor:pointer';
+  closeX.addEventListener('click', () => showScreen('home'));
+  head.appendChild(closeX);
+  root.appendChild(head);
   if (DEMO) { root.appendChild(emptyState(icon('chat',32), 'Демо-режим')); return; }
   // список тикетов
   let tickets = [];
   try { const {body} = await api('GET','/api/tickets?mine=1'); if (body && body.ok) tickets = body.items || []; } catch(e){}
-  root.appendChild(makeSection('Мои заявки'));
-  if (!tickets.length) root.appendChild(emptyState(icon('chat',32), 'Заявок нет'));
-  tickets.forEach(t => {
-    const b = banner({ icon: icon('chat',22), title: t.subject || ('Тикет #' + t.id), sub: 'Статус: ' + (t.status||''), noChevron: true });
-    const ch = b.querySelector('.chev'); if (ch) ch.remove();
-    b.style.cursor = 'pointer';
-    b.addEventListener('click', () => { state.currentTicket = t.id; showScreen('ticket'); });
-    root.appendChild(b);
-  });
+  const openTickets = tickets.filter(t => t.status !== 'closed');
+  const closedTickets = tickets.filter(t => t.status === 'closed');
+  root.appendChild(makeSection('Активные'));
+  if (!openTickets.length) root.appendChild(emptyState(icon('chat',32), 'Активных нет'));
+  openTickets.forEach(t => renderTicketBanner(root, t));
+  root.appendChild(makeSection('Закрытые'));
+  if (!closedTickets.length) root.appendChild(emptyState(icon('chat',32), 'Закрытых нет'));
+  closedTickets.forEach(t => renderTicketBanner(root, t));
   // создать заявку
   root.appendChild(makeSection('Новая заявка'));
   const subj = el('input', 'input', ''); subj.placeholder = 'Тема'; subj.style.marginBottom = '8px';
@@ -660,14 +763,24 @@ SCREEN_RENDERERS.support = async function () {
     if (btn.disabled) return;
     btn.disabled = true; btn.textContent = 'ОТПРАВКА...';
     try {
+      const ctrl = new AbortController();
+      const to = setTimeout(() => ctrl.abort(), 15000);
       const {status,body} = await api('POST','/api/tickets',{subject: subj.value, message: msg.value});
-      if (status === 200 && body.ok) { toast('Заявка создана'); subj.value=''; msg.value=''; SCREEN_RENDERERS.support(); }
-      else toast(body.error || 'Ошибка');
-    } catch(e){ toast('Ошибка'); }
+      clearTimeout(to);
+      if (status === 200 && body.ok) { toast('Заявка создана', 'success'); subj.value=''; msg.value=''; await SCREEN_RENDERERS.support(); }
+      else toast((body && body.error) || 'Ошибка');
+    } catch(e){ toast('Ошибка: ' + (e && e.message ? e.message : e)); }
     btn.disabled = false; btn.textContent = 'ОТПРАВИТЬ';
   });
   root.appendChild(btn);
 };
+function renderTicketBanner(root, t) {
+  const b = banner({ icon: icon('chat',22), title: t.subject || ('Тикет #' + t.id), sub: 'Статус: ' + (t.status||''), noChevron: true });
+  const ch = b.querySelector('.chev'); if (ch) ch.remove();
+  b.style.cursor = 'pointer';
+  b.addEventListener('click', () => { state.currentTicket = t.id; showScreen('ticket'); });
+  root.appendChild(b);
+}
 
 // ---------- экран: Тикет (чат) ----------
 SCREEN_RENDERERS.ticket = async function () {
@@ -687,12 +800,14 @@ SCREEN_RENDERERS.ticket = async function () {
     info.textContent = (ticket.title||'') + ' · ' + (ticket.status||'');
     root.appendChild(info);
   }
+  // disable reply for closed tickets for players (handled after inp creation below)
   const list = el('div','glass','');
   list.style.cssText = 'padding:10px;display:flex;flex-direction:column;gap:8px;max-height:50vh;overflow:auto;margin-bottom:8px';
   if (!msgs.length) list.appendChild(emptyState(icon('chat',32), 'Сообщений нет'));
   msgs.forEach(m => {
+    const mine = (String(m.sender_id) === String(state.user.tgId));
     const row = el('div','','');
-    row.style.cssText = 'padding:8px 10px;border-radius:10px;max-width:85%;' + (m.sender_id === state.user.id ? 'align-self:flex-end;background:rgba(255,122,26,.15)' : 'align-self:flex-start;background:rgba(255,255,255,.06)');
+    row.style.cssText = 'padding:8px 10px;border-radius:10px;max-width:85%;' + (mine ? 'align-self:flex-end;background:rgba(255,122,26,.15)' : 'align-self:flex-start;background:rgba(255,255,255,.06)');
     row.innerHTML = '<div style="font-size:11px;color:var(--muted);margin-bottom:2px">' + (m.role||'') + '</div><div style="font-size:14px">' + (m.text||'') + '</div>';
     list.appendChild(row);
   });
@@ -706,18 +821,27 @@ SCREEN_RENDERERS.ticket = async function () {
   sendBtn.addEventListener('click', async () => {
     const text = inp.value.trim();
     if (!text) return;
-    sendBtn.disabled = true;
+    sendBtn.disabled = true; sendBtn.textContent = 'ОТПРАВКА...';
     try {
       const {status,body} = await api('POST','/api/tickets/' + tid + '/reply', {text});
-      if (status === 200 && body.ok) { inp.value = ''; SCREEN_RENDERERS.ticket(); }
-      else toast(body.error || 'Ошибка');
-    } catch(e){ toast('Ошибка'); }
-    sendBtn.disabled = false;
+      if (status === 200 && body.ok) { inp.value = ''; await SCREEN_RENDERERS.ticket(); }
+      else toast((body && body.error) || 'Ошибка');
+    } catch(e){ toast('Ошибка: ' + (e && e.message ? e.message : e)); }
+    sendBtn.disabled = false; sendBtn.textContent = 'ОТПРАВИТЬ';
   });
+  if (ticket && ticket.status === 'closed' && state.role === 'player') {
+    inp.disabled = true; inp.placeholder = 'Заявка закрыта'; sendBtn.disabled = true;
+  }
   row.appendChild(sendBtn);
   const closeBtn = el('button','btn danger','ЗАКРЫТЬ');
   closeBtn.addEventListener('click', async () => {
-    try { await api('POST','/api/tickets/' + tid + '/close', {reason:'done'}); toast('Закрыто'); showScreen('support'); } catch(e){ toast('Ошибка'); }
+    closeBtn.disabled = true; closeBtn.textContent = 'ЗАКРЫТИЕ...';
+    try {
+      const {status,body} = await api('POST','/api/tickets/' + tid + '/close', {reason:'done'});
+      if (status === 200 && body.ok) { toast('Закрыто', 'success'); state.currentTicket = null; showScreen('support'); }
+      else toast((body && body.error) || 'Ошибка');
+    } catch(e){ toast('Ошибка: ' + (e && e.message ? e.message : e)); }
+    closeBtn.disabled = false; closeBtn.textContent = 'ЗАКРЫТЬ';
   });
   row.appendChild(closeBtn);
   root.appendChild(row);
@@ -739,6 +863,11 @@ SCREEN_RENDERERS.notif = async function () {
   items.forEach(n => {
     const b = banner({ icon: icon('bell',22), title: n.title || 'Уведомление', sub: n.body || '', noChevron: true });
     const ch = b.querySelector('.chev'); if (ch) ch.remove();
+    const tid = n.data && (n.data.ticket_id || n.data.ticketId);
+    if (tid) {
+      b.style.cursor = 'pointer';
+      b.addEventListener('click', () => { state.currentTicket = tid; showScreen('ticket'); });
+    }
     root.appendChild(b);
   });
   try { await api('POST','/api/notifications/read'); } catch(e){}
@@ -1004,6 +1133,8 @@ async function init() {
   $('icon-search').innerHTML = icon('search', 18);
   $('icon-bell').innerHTML = icon('bell', 18);
   const bell2 = $('icon-bell'); if (bell2) { bell2.style.cursor='pointer'; bell2.onclick = () => showScreen('notif'); }
+  const searchBtn = $('tb-search-count'); if (searchBtn) { searchBtn.style.cursor='pointer'; searchBtn.onclick = () => showScreen('search'); }
+  const bellBtn = $('tb-bell'); if (bellBtn) { bellBtn.style.cursor='pointer'; bellBtn.onclick = () => showScreen('notif'); }
   showScreen('home');
   if (!DEMO) loadMe();
   // polling for notifications every 30s
