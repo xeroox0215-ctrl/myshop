@@ -1034,6 +1034,11 @@ function mfCardBg(hue, isMe) {
     return `${dark},${stripes}`;
 }
 
+function setMatchClose(hide) {
+    const card = document.querySelector('#match-modal .match-modal-content');
+    if (card) card.classList.toggle('mf-hide-close', !!hide);
+}
+
 function buildConfirmShell(m, isEn) {
     const body = document.getElementById('match-body');
     if (!body) return;
@@ -1219,6 +1224,7 @@ function renderMatchState() {
 
     const phase = matchState.phase;
     const isEn = LANG === 'en';
+    setMatchClose(phase === 'queue' || phase === 'confirm');
 
     if (phase === 'idle') {
         body.innerHTML = `
@@ -1230,13 +1236,28 @@ function renderMatchState() {
     } else if (phase === 'queue') {
         const n = Math.min(10, matchState.queue || 1);
         body.innerHTML = `
-            <h2 class="modal-title">${isEn ? 'Waiting for players' : 'Ждём игроков'}</h2>
-            <div class="queue-count"><b>${n}</b><span>/10</span></div>
-            <div class="queue-bar"><i style="width:${n * 10}%"></i></div>
-            <p class="match-status">${isEn ? 'Players join the same match. Wait a little.' : 'Игроки заходят в тот же матч. Подожди немного.'}</p>
-            <div class="map-strip">${FLARE_MAPS.map(x => `<span class="map-mini" style="background-image:url('${FLARE_MAP_IMG[x]}')"><b>${x}</b></span>`).join('')}</div>
-            <p class="match-timer"><span id="match-countdown">${matchState.wait}s</span></p>
-            <button class="close-btn close-btn-muted" onclick="cancelMatch()">${isEn ? 'Cancel' : 'Отменить'}</button>`;
+            <div class="mf-wrap" id="mfq-root">
+                <div class="mf-pill"><i></i><span>${isEn ? 'Searching' : 'Поиск матча'}</span></div>
+                <h1 class="mf-title">${isEn ? 'Waiting for players' : 'Ждём игроков'}</h1>
+                <div class="mf-ring">
+                    <div class="mf-spin"></div>
+                    <svg viewBox="0 0 200 200" aria-hidden="true"><defs>
+                        <linearGradient id="mf-gQ" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FF4A3D"/><stop offset=".5" stop-color="#FF7A1A"/><stop offset="1" stop-color="#FFB347"/></linearGradient>
+                    </defs>
+                        <circle class="mf-trk" cx="100" cy="100" r="88"/>
+                        <circle class="mf-prg" id="mfq-prg" cx="100" cy="100" r="88" style="stroke:url(#mf-gQ);stroke-dashoffset:${553 * (1 - n / 10)};"/>
+                    </svg>
+                    <div class="mf-mid"><div class="mf-num">${n}</div><div class="mf-sub">${isEn ? 'of 10 players' : 'из 10 игроков'}</div></div>
+                </div>
+                <div class="mf-cnt">${isEn ? 'In queue' : 'В очереди'} <b>${n}<span>/10</span></b></div>
+                <div class="mf-seg">${Array.from({length:10}, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</div>
+                <p class="match-status">${isEn ? 'Players join the same match. Wait a little.' : 'Игроки заходят в тот же матч. Подожди немного.'}</p>
+                <div class="map-strip">${FLARE_MAPS.map(x => `<span class="map-mini" style="background-image:url('${FLARE_MAP_IMG[x]}')"><b>${x}</b></span>`).join('')}</div>
+                <p class="mf-wait">${isEn ? 'Search time' : 'Ищем'} <b id="match-countdown">${matchState.wait}s</b></p>
+                <div class="mf-bar"><button class="mf-btn ok" type="button" onclick="cancelMatch()">${isEn ? 'Cancel' : 'Отменить поиск'}</button></div>
+                <button class="close-btn close-btn-muted" style="margin-top:12px" onclick="closeMatchModal()">${isEn ? 'Collapse' : 'Свернуть'}</button>
+            </div>`;
+        setMatchClose(true);
         startCountdown();
     } else if (phase === 'confirm') {
         // стоп таймера предыдущего состояния не нужен; стартуем если ещё не идёт
@@ -1246,6 +1267,7 @@ function renderMatchState() {
             confirmShellBuilt = true;
             confirmMatchId = m && m.id;
         }
+        setMatchClose(true);
         updateConfirmDynamic(m, isEn);
     } else if (phase === 'pick') {
         const myId = String(currentUser.id);
