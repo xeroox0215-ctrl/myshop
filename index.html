@@ -8,7 +8,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@700;800;900&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="faceit.css?v=1">
+    <link rel="stylesheet" href="faceit.css?v=2">
 </head>
 <body>
     <div class="bg">
@@ -27,20 +27,22 @@
             <img class="top-level" src="assets/faceit/level-7.svg" alt="Уровень 7">
         </header>
 
-        <div class="capsule-banner" id="capsule-banner">
-            <div class="capsule-track" id="capsule-track">
-                <div class="capsule-slide">📣 Новости и ивенты Flare Faceit</div>
-                <div class="capsule-slide">🔥 Промокод WINTER — скидка 10%</div>
+        <section class="social-carousel" id="social-carousel">
+            <div class="social-track" id="social-track">
+                <div class="social-slide">
+                    <div class="social-title">Наши соц сети FlareFaceit</div>
+                    <div class="social-sub">Подписывайся — новости, ивенты, розыгрыши</div>
+                    <a class="social-btn" href="https://t.me/FlareFaceit" target="_blank" rel="noopener">Наш телеграм</a>
+                </div>
+                <div class="social-slide">
+                    <div class="social-title">К открытию нашего фейсита</div>
+                    <div class="social-sub">На все цены промокод Flare даёт скидку −15%</div>
+                    <div class="social-code">FLARE</div>
+                </div>
             </div>
-        </div>
-
-        <section class="social-banner">
-            <div class="social-title">Наши официальные соц сети</div>
-            <div class="social-sub">Подписывайся — новости, ивенты, розыгрыши</div>
-            <div class="social-row">
-                <a class="social-btn" href="https://t.me/FlareFaceit" target="_blank" rel="noopener">Telegram</a>
-                <a class="social-btn" href="#" target="_blank" rel="noopener">VK</a>
-                <a class="social-btn" href="#" target="_blank" rel="noopener">Discord</a>
+            <div class="social-dots">
+                <span class="dot active"></span>
+                <span class="dot"></span>
             </div>
         </section>
 
@@ -53,19 +55,63 @@
                 <div class="bp-name">xeroox</div>
                 <div class="bp-id">Telegram ID: 1494459013</div>
                 <div class="bp-elo">ELO: <span class="bp-elo-num">1420</span> <img class="bp-elo-level" src="assets/faceit/level-7.svg" alt="Уровень 7"></div>
+                <div class="promo-row">
+                    <input id="promo-input" class="promo-input" type="text" placeholder="Промокод" autocomplete="off">
+                    <button class="promo-btn" onclick="applyPromo()">Применить</button>
+                </div>
+                <div id="promo-status" class="promo-status"></div>
             </div>
         </section>
     </div>
+
     <script>
+        // Капсульная карусель соц-баннера (2 слайда, плавная смена)
         (function () {
-            const track = document.getElementById('capsule-track');
+            const track = document.getElementById('social-track');
+            const dots = document.querySelectorAll('.social-dots .dot');
             if (!track) return;
             let i = 0;
-            setInterval(function () {
-                i = (i + 1) % 2;
+            function show(n) {
+                i = n % 2;
                 track.style.transform = 'translateX(' + (-i * 50) + '%)';
-            }, 4000);
+                dots.forEach((d, idx) => d.classList.toggle('active', idx === i));
+            }
+            setInterval(function () { show(i + 1); }, 5000);
         })();
+
+        // Логика промокодов из Xerox Shop
+        let promoCodes = JSON.parse(localStorage.getItem('promoCodes')) || [];
+        if (!Array.isArray(promoCodes)) promoCodes = [];
+        if (!promoCodes.some(p => String(p && p.code).toUpperCase() === 'FLARE')) {
+            promoCodes.push({ code: 'FLARE', uses: 999, discount: 15 });
+            localStorage.setItem('promoCodes', JSON.stringify(promoCodes));
+        }
+        let userPromoCode = localStorage.getItem('userPromo') || '';
+        let userDiscount = parseInt(localStorage.getItem('userDiscount') || '0', 10) || 0;
+
+        function showToast(msg) {
+            const s = document.getElementById('promo-status');
+            if (s) { s.style.display = 'block'; s.innerText = msg; }
+        }
+
+        function applyPromo() {
+            const input = document.getElementById('promo-input').value.toUpperCase().trim();
+            const statusText = document.getElementById('promo-status');
+            if (!input) return;
+            const promoIndex = promoCodes.findIndex(p => p.code === input);
+            if (promoIndex === -1) { showToast('Такого промокода нет'); return; }
+            const promo = promoCodes[promoIndex];
+            if (promo.uses <= 0) { showToast('Промокод закончился'); return; }
+            userDiscount = promo.discount;
+            userPromoCode = promo.code;
+            localStorage.setItem('userDiscount', userDiscount);
+            localStorage.setItem('userPromo', userPromoCode);
+            promoCodes[promoIndex].uses -= 1;
+            localStorage.setItem('promoCodes', JSON.stringify(promoCodes));
+            statusText.style.display = 'block';
+            statusText.innerText = 'Промокод активирован. Скидка ' + promo.discount + '%.';
+            document.getElementById('promo-input').value = '';
+        }
     </script>
 </body>
 </html>
