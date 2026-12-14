@@ -796,7 +796,8 @@ def match_join():
     tid, role, row = auth[0]
     if tid == "demo":
         return _json(True, demo=True)
-    if is_banned(tid):
+    # ТЗ: поиск/матчи блокирует бан. Admin/developer не блокируются.
+    if not has_role(role, "admin") and is_banned(tid):
         return _json(False, error="banned"), 403
     data = request.get_json(silent=True) or {}
     mode = data.get("mode", "Обычная")
@@ -890,6 +891,9 @@ def match_confirm():
     tid, role, row = auth[0]
     if tid == "demo":
         return _json(True)
+    # ТЗ: матчи блокирует бан. Admin/developer не блокируются.
+    if not has_role(role, "admin") and is_banned(tid):
+        return _json(False, error="banned"), 403
     data = request.get_json(silent=True) or {}
     mid = data.get("match_id")
     db = get_db()
@@ -1127,8 +1131,9 @@ def complaint_create():
     tid, role, row = auth[0]
     if tid == "demo":
         return _json(True)
-    if is_banned(tid):
-        return _json(False, error="banned"), 403
+    # ТЗ: жалобы блокируют бан и мут. Admin/developer не блокируются.
+    if not has_role(role, "admin") and (is_banned(tid) or is_muted(tid)):
+        return _json(False, error="banned_or_muted"), 403
     data = request.get_json(silent=True) or {}
     target = data.get("target_id")
     match_id = data.get("match_id")
@@ -1361,8 +1366,7 @@ def ticket_create():
     tid, role, row = auth[0]
     if tid == "demo":
         return _json(True)
-    if is_banned(tid) or is_muted(tid):
-        return _json(False, error="banned_or_muted"), 403
+    # ТЗ: заявки поддержки ВСЕГДА доступны, даже при бане/муте (проверок is_banned/is_muted здесь нет).
     data = request.get_json(silent=True) or {}
     db = get_db()
     open_count = db.execute("SELECT COUNT(*) c FROM tickets WHERE user_id=? AND status IN ('open','in_progress')", (tid,)).fetchone()["c"]
@@ -1458,7 +1462,7 @@ def ticket_messages(tik):
         u = db.execute("SELECT telegram_id,nick,avatar,role FROM users WHERE telegram_id=?", (r["sender_id"],)).fetchone()
         items.append({"id": r["id"], "sender_id": r["sender_id"], "role": r["role"], "text": r["text"], "attachment": r["attachment"], "ts": r["ts"],
                      "sender": {"id": r["sender_id"], "nick": (u["nick"] if u else "?"), "avatar": (u["avatar"] if u else ""), "role": (u["role"] if u else r["role"])} })
-    return _json(True, items=items, ticket={"id": t["id"], "user_id": t["user_id"], "status": t["status"], "assigned_to": t["assigned_to"], "title": t["title"], "category": t["category"]})
+    return _json(True, items=items, ticket={"id": t["id"], "user_id": t["user_id"], "status": t["status"], "assigned_to": t["assigned_to"], "title": t["title"], "category": t["category"], "target": t["target"], "reopened_until": t["reopened_until"], "updated_at": t["updated_at"]})
 
 
 @bp.route("/api/tickets/<int:tik>/reply", methods=["POST"])
@@ -1469,8 +1473,8 @@ def ticket_reply(tik):
     tid, role, row = auth[0]
     if tid == "demo":
         return _json(True)
-    if is_banned(tid) or is_muted(tid):
-        return _json(False, error="banned_or_muted"), 403
+    # ТЗ: ответы в заявках (поддержка) доступны всегда, бан/мут не блокирует.
+    # Admin/developer не блокируются в служебных действиях.
     data = request.get_json(silent=True) or {}
     text = (data.get("text") or "")[:2000]
     if not text and not data.get("attachment"):
@@ -1484,13 +1488,13 @@ def ticket_reply(tik):
     t = db.execute("SELECT * FROM tickets WHERE id=?", (tik,)).fetchone()
     if not t:
         return _json(False, error="not_found"), 404
+    reopening = False
     if t["status"] == "closed":
-        # player cannot write after close; helper/admin/developer may still write
-        if t["user_id"] == tid and not has_role(role, "helper"):
-            return _json(False, error="closed"), 409
-        # reopen window for player (24h) only if helper allows; keep behavior for staff
-        if t["user_id"] == tid and t["reopened_until"] and int(time.time()) > t["reopened_until"]:
-            return _json(False, error="closed"), 409
+        # В течение 24ч после закрытия ответ открывает заявку заново.
+        # Позже — ticket_closed (интерфейс предлагает создать новую).
+        if not t["reopened_until"] or int(time.time()) > t["reopened_until"]:
+            return _json(False, error="ticket_closed"), 409
+        reopening = True
     # permission to write
     if t["user_id"] != tid:
         if not has_role(role, "helper"):
@@ -1504,9 +1508,14 @@ def ticket_reply(tik):
     now = int(time.time())
     db.execute("INSERT INTO ticket_messages(ticket_id,sender_id,role,text,attachment,ts) VALUES(?,?,?,?,?,?)",
                (tik, tid, role, text, data.get("attachment"), now))
-    db.execute("UPDATE tickets SET updated_at=?, status=CASE WHEN status='open' THEN 'in_progress' ELSE status END WHERE id=?", (now, tik))
+    if reopening:
+        db.execute("UPDATE tickets SET updated_at=?, status='in_progress', reopened_until=0 WHERE id=?", (now, tik))
+    else:
+        db.execute("UPDATE tickets SET updated_at=?, status=CASE WHEN status='open' THEN 'in_progress' ELSE status END WHERE id=?", (now, tik))
     db.commit()
     # notify
+    if reopening and t["user_id"] == tid and t["assigned_to"] and t["assigned_to"] != tid:
+        notify(t["assigned_to"], "ticket_reply", "Заявка открыта заново", t["title"] or "", {"ticket_id": tik}, 1)
     if t["user_id"] != tid:
         replier = db.execute("SELECT nick FROM users WHERE telegram_id=?", (tid,)).fetchone()
         replier_nick = replier["nick"] if replier else "Хелпер"
@@ -1616,7 +1625,8 @@ def dm_open():
     blocked = db.execute("SELECT 1 FROM blocks WHERE blocker_id=? AND blocked_id=?", (other, tid)).fetchone()
     if blocked:
         return _json(False, error="blocked"), 403
-    if is_banned(tid) or is_muted(tid):
+    # ТЗ: ЛС блокируется баном и мутом. Admin/developer не блокируются.
+    if not has_role(role, "admin") and (is_banned(tid) or is_muted(tid)):
         return _json(False, error="banned_or_muted"), 403
     a, b = sorted([tid, other])
     row = db.execute("SELECT id FROM dm_threads WHERE user_a=? AND user_b=?", (a, b)).fetchone()
@@ -1655,7 +1665,8 @@ def dm_send(tid_thread):
     tid, role, row = auth[0]
     if tid == "demo":
         return _json(True)
-    if is_banned(tid) or is_muted(tid):
+    # ТЗ: ЛС блокируется баном и мутом. Admin/developer не блокируются.
+    if not has_role(role, "admin") and (is_banned(tid) or is_muted(tid)):
         return _json(False, error="banned_or_muted"), 403
     data = request.get_json(silent=True) or {}
     text = (data.get("text") or "")[:2000]

@@ -108,12 +108,60 @@ function haptic() {
   try { if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred('light'); } catch (e) {}
 }
 
+// Единый словарь кодов ошибок сервера -> русский текст для тостов.
+// Ключи — все error="..." из flare_server.py + алиасы из ТЗ (rate_limited, not_allowed).
+const ERROR_MESSAGES = {
+  banned_or_muted: 'Действие недоступно: у вас активно ограничение. Для обжалования напишите в поддержку.',
+  banned: 'Действие недоступно: у вас активен бан. Для обжалования напишите в поддержку.',
+  muted: 'Действие недоступно: у вас активен мут. Для обжалования напишите в поддержку.',
+  ticket_closed: 'Заявка закрыта. В течение 24 часов можно написать ещё раз, позже создайте новую заявку.',
+  closed: 'Заявка закрыта. В течение 24 часов можно написать ещё раз, позже создайте новую заявку.',
+  rate_limit: 'Слишком много действий. Подождите немного и повторите.',
+  rate_limited: 'Слишком много действий. Подождите немного и повторите.',
+  not_allowed: 'Действие недоступно.',
+  forbidden: 'Нет прав для этого действия.',
+  auth_required: 'Сессия устарела. Переоткройте приложение.',
+  not_found: 'Не найдено.',
+  bad_json: 'Ошибка соединения с сервером.',
+  bad_state: 'Действие сейчас недоступно.',
+  bad_role: 'Некорректная роль.',
+  bad_type: 'Неподдерживаемый тип файла.',
+  empty: 'Введите текст сообщения.',
+  already_in_match: 'Вы уже в матче или очереди.',
+  blocked: 'Этот пользователь заблокирован.',
+  cannot_send: 'Нельзя отправить сообщение этому пользователю.',
+  cannot_leave: 'Нельзя выйти из матча.',
+  duplicate: 'Такая жалоба уже есть.',
+  too_many_open: 'Слишком много открытых заявок. Закройте текущие.',
+  too_large: 'Файл слишком большой (максимум 10 МБ).',
+  no_file: 'Файл не выбран.',
+  player_in_match: 'Игрок сейчас в матче.',
+  invalid_code: 'Неверный код.',
+  expired: 'Срок истёк.',
+  limit_reached: 'Лимит попыток исчерпан.',
+  user_limit: 'Лимит для вашего аккаунта исчерпан.',
+  not_host: 'Вы не организатор матча.',
+  results_not_open: 'Результаты ещё недоступны.',
+  demo: 'Демо-режим недоступен.',
+  demo_readonly: 'В демо-режиме действия недоступны.'
+};
+function errText(code) {
+  if (!code) return 'Ошибка. Повторите позже.';
+  if (typeof code === 'object') code = code.error || code.message || '';
+  const s = String(code).trim();
+  return ERROR_MESSAGES[s] || (s && /^[a-z_]+$/.test(s) ? 'Ошибка. Повторите позже.' : s);
+}
 function showToast(msg, type) {
   const t = $('toast');
-  t.textContent = msg;
+  if (!t) return;
+  t.textContent = errText(msg);
   t.className = 'toast show' + (type ? ' ' + type : '');
   clearTimeout(t._timer);
-  t._timer = setTimeout(() => { t.classList.remove('show'); }, 3000);
+  t._timer = setTimeout(() => { t.classList.remove('show'); }, 3500);
+}
+function toastError(bodyOrCode, fallback) {
+  const code = (bodyOrCode && typeof bodyOrCode === 'object') ? bodyOrCode.error : bodyOrCode;
+  showToast(code ? errText(code) : (fallback || 'Ошибка. Повторите позже.'), 'error');
 }
 // Алиас: по коду ~45 вызовов toast(...). Без него идентификатор резолвился
 // в <div id="toast"> через window named access, и вызов падал с TypeError,
@@ -858,7 +906,11 @@ SCREEN_RENDERERS.ticket = async function () {
   if (ticket) {
     const info = el('div','glass','');
     info.style.cssText = 'padding:10px 14px;margin-bottom:8px;font-size:13px;display:flex;align-items:center;gap:8px';
-    info.innerHTML = '<span style="flex:1;min-width:0">' + (ticket.title||'') + '</span><span style="font-weight:800;color:' + ticketStatusColor(st) + '">' + ticketStatusText(st) + '</span>';
+    const titleSpan = el('span',''); titleSpan.style.cssText = 'flex:1;min-width:0;overflow-wrap:anywhere';
+    titleSpan.textContent = ticket.title || '';
+    const statusSpan = el('span',''); statusSpan.style.cssText = 'font-weight:800;color:' + ticketStatusColor(st);
+    statusSpan.textContent = ticketStatusText(st);
+    info.appendChild(titleSpan); info.appendChild(statusSpan);
     root.appendChild(info);
   }
   const list = el('div','glass','');
@@ -885,10 +937,16 @@ SCREEN_RENDERERS.ticket = async function () {
     nameEl.textContent = label;
     nameEl.addEventListener('click', () => openUserProfile(sender.id));
     const textEl = el('div','');
-    textEl.style.cssText = 'font-size:14px;white-space:pre-wrap;word-break:break-word';
+    textEl.style.cssText = 'font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere';
     textEl.textContent = m.text || '';
     bubble.appendChild(nameEl);
     bubble.appendChild(textEl);
+    if (m.ts) {
+      const timeEl = el('div','');
+      timeEl.style.cssText = 'font-size:10px;color:var(--muted);margin-top:3px;text-align:' + (isMe ? 'right' : 'left');
+      timeEl.textContent = new Date(m.ts * 1000).toLocaleTimeString('ru-RU', {hour: '2-digit', minute: '2-digit'});
+      bubble.appendChild(timeEl);
+    }
     row.appendChild(av);
     row.appendChild(bubble);
     list.appendChild(row);
@@ -896,7 +954,7 @@ SCREEN_RENDERERS.ticket = async function () {
   root.appendChild(list);
   setTimeout(() => { list.scrollTop = list.scrollHeight; }, 50);
 
-  const inp = el('textarea','input',''); inp.id = 'ticket-input'; inp.placeholder = 'Сообщение'; inp.style.minHeight = '60px'; inp.style.marginBottom = '8px';
+  const inp = el('textarea','input',''); inp.id = 'ticket-input'; inp.placeholder = 'Сообщение'; inp.style.cssText = 'min-height:60px;margin-bottom:8px;resize:none';
   root.appendChild(inp);
   const row = el('div',''); row.style.cssText = 'display:flex;gap:8px';
   const sendBtn = el('button','btn primary','ОТПРАВИТЬ');
@@ -908,13 +966,16 @@ SCREEN_RENDERERS.ticket = async function () {
     try {
       const {status,body} = await api('POST','/api/tickets/' + tid + '/reply', {text});
       if (status === 200 && body.ok) { inp.value = ''; await SCREEN_RENDERERS.ticket(); }
-      else toast((body && body.error) || 'Ошибка');
+      else { toastError(body); if (body && body.error === 'ticket_closed') await SCREEN_RENDERERS.ticket(); }
     } catch(e){ toast('Ошибка: ' + (e && e.message ? e.message : e)); }
     finally { sendBtn.disabled = false; sendBtn.textContent = 'ОТПРАВИТЬ'; }
   });
   const closed = st === 'closed';
-  if (closed && state.role === 'player') {
+  const closedPast = closed && (!ticket || !ticket.reopened_until || Math.floor(Date.now()/1000) > ticket.reopened_until);
+  if (closedPast) {
     inp.disabled = true; inp.placeholder = 'Заявка закрыта'; sendBtn.disabled = true;
+  } else if (closed) {
+    inp.placeholder = 'Заявка закрыта · напишите в течение 24 ч — она откроется снова';
   }
   row.appendChild(sendBtn);
   const closeBtn = el('button','btn danger','ЗАКРЫТЬ');
@@ -927,10 +988,20 @@ SCREEN_RENDERERS.ticket = async function () {
     } catch(e){ toast('Ошибка: ' + (e && e.message ? e.message : e)); closeBtn.textContent = 'ЗАКРЫТЬ'; }
     finally { closeBtn.disabled = false; }
   });
-  if (closed) { closeBtn.disabled = true; closeBtn.textContent = 'ЗАКРЫТО'; }
-  row.appendChild(closeBtn);
+  if (!closed) row.appendChild(closeBtn);
   root.appendChild(row);
-  const back = el('button','btn','НАЗАД');
+  if (closed) {
+    const closedStatus = el('div','glass','Заявка закрыта');
+    closedStatus.style.cssText = 'padding:10px 14px;margin-top:8px;text-align:center;font-weight:800;font-size:13px;color:var(--red)';
+    root.appendChild(closedStatus);
+    if (closedPast) {
+      const newBtn = el('button','btn primary','СОЗДАТЬ НОВУЮ ЗАЯВКУ');
+      newBtn.style.marginTop = '8px';
+      newBtn.addEventListener('click', () => { if (state._ticketPoll) { clearInterval(state._ticketPoll); state._ticketPoll = null; } showScreen('support'); });
+      root.appendChild(newBtn);
+    }
+  }
+  const back = el('button','btn glass','НАЗАД');
   back.style.marginTop = '8px';
   back.addEventListener('click', () => { if (state._ticketPoll) { clearInterval(state._ticketPoll); state._ticketPoll = null; } showScreen('support'); });
   root.appendChild(back);
