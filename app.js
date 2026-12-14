@@ -26,6 +26,8 @@ async function api(method, path, body) {
     const tu = getTestUser();
     if (tu) opts.headers['X-Test-User'] = tu;
   }
+  const testSession = localStorage.getItem('flare_test_session');
+  if (testSession) opts.headers['X-Test-Session'] = testSession;
   if (body !== undefined) { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
   // таймаут запроса: без него кнопка «ОТПРАВКА...» может висеть на плохом соединении
   let controller = null, timer = null;
@@ -793,19 +795,39 @@ SCREEN_RENDERERS.admin = async function () {
     const botCard = el('div','glass','');
     botCard.style.cssText = 'padding:14px;display:flex;flex-direction:column;gap:8px';
     const botInfo = el('div',''); botInfo.style.cssText = 'font-size:13px;color:var(--muted)';
-    botInfo.textContent = 'Текущий аккаунт: ' + (state.user.tgId || '—') + ' (' + (state.user.name || '—') + '). Бот: FlareBot, ID 910001.' + (IS_TEST ? '' : ' Для создания и входа нужен TEST_MODE=1 на сервере и открытие приложения с параметром ?test=1&testuser=ВАШ_ID.');
+    const lastBotRaw = localStorage.getItem('flare_last_bot');
+    let lastBot = null; try { lastBot = lastBotRaw ? JSON.parse(lastBotRaw) : null; } catch(e){}
+    const inBot = !!localStorage.getItem('flare_test_session');
+    botInfo.textContent = 'Текущий аккаунт: ' + (state.user.name || '—') + (inBot ? ' (вы за бота)' : '') + '. ' +
+      (lastBot ? ('Последний бот: ' + lastBot.nick + ', ID ' + lastBot.short_id + '.') : 'Бот ещё не создан — нажми «СОЗДАТЬ БОТА», ник и ID сгенерируются случайно.');
     botCard.appendChild(botInfo);
     const botRow = el('div',''); botRow.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap';
     const createBot = el('button','btn primary inline compact','СОЗДАТЬ БОТА');
     createBot.addEventListener('click', async () => {
       createBot.disabled = true;
-      try { const {status,body} = await api('POST','/api/admin/testbot', {}); if (status===200 && body.ok) toast(body.created ? 'Бот создан' : 'Бот уже существует', 'success'); else toastError(body); } catch(e){ toast('Ошибка соединения'); }
+      try {
+        const {status,body} = await api('POST','/api/admin/testbot', {});
+        if (status===200 && body.ok && body.user) {
+          localStorage.setItem('flare_last_bot', JSON.stringify(body.user));
+          toast('Бот создан: ' + body.user.nick, 'success');
+          SCREEN_RENDERERS.admin();
+        } else toastError(body);
+      } catch(e){ toast('Ошибка соединения'); }
       createBot.disabled = false;
     });
     const asBot = el('button','btn glass inline compact','ВОЙТИ КАК БОТ');
-    asBot.addEventListener('click', () => { if (!IS_TEST) { toast('Включите TEST_MODE=1 на сервере и откройте приложение с ?test=1'); return; } localStorage.setItem('flare_test_user', '910001'); location.reload(); });
+    asBot.addEventListener('click', async () => {
+      if (!lastBot) { toast('Сначала создайте бота'); return; }
+      asBot.disabled = true;
+      try {
+        const {status,body} = await api('POST','/api/admin/testbot/session', {telegram_id: lastBot.telegram_id});
+        if (status===200 && body.ok && body.token) { localStorage.setItem('flare_test_session', body.token); location.reload(); }
+        else toastError(body);
+      } catch(e){ toast('Ошибка соединения'); }
+      asBot.disabled = false;
+    });
     const asMe = el('button','btn glass inline compact','ВОЙТИ КАК Я');
-    if (state.user.tgId) asMe.addEventListener('click', () => { localStorage.setItem('flare_test_user', String(state.user.tgId)); location.reload(); });
+    asMe.addEventListener('click', () => { localStorage.removeItem('flare_test_session'); localStorage.removeItem('flare_test_user'); location.reload(); });
     botRow.appendChild(createBot); botRow.appendChild(asBot); botRow.appendChild(asMe);
     botCard.appendChild(botRow);
     root.appendChild(botCard);

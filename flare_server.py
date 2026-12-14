@@ -8,6 +8,7 @@ import hashlib
 import sqlite3
 import threading
 import uuid
+import random
 import logging
 from flask import Blueprint, request, jsonify, send_file, g
 
@@ -395,6 +396,41 @@ def _verify_init_data(init_data):
         return None
 
 
+def _test_session_secret():
+    return (BOT_TOKEN or "flare-test-session-fallback").encode()
+
+
+def _test_session_token(admin_tid, bot_tid, exp):
+    msg = f"{admin_tid}:{bot_tid}:{exp}".encode()
+    sig = hmac.new(_test_session_secret(), msg, hashlib.sha256).hexdigest()
+    return f"{admin_tid}:{bot_tid}:{exp}:{sig}"
+
+
+def _verify_test_session(token):
+    """Токен входа за тестового бота: выдаётся только реальному admin/developer (см. admin_testbot_session),
+    живёт 1 час, подпись — HMAC от токена бота. Возвращает telegram_id бота или None."""
+    if not token:
+        return None
+    try:
+        admin_s, bot_s, exp_s, sig = token.split(":", 3)
+        admin_tid, bot_tid, exp = int(admin_s), int(bot_s), int(exp_s)
+        if exp < int(time.time()):
+            return None
+        expected = hmac.new(_test_session_secret(), f"{admin_tid}:{bot_tid}:{exp}".encode(), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(expected, sig):
+            return None
+        db = get_db()
+        arow = db.execute("SELECT role FROM users WHERE telegram_id=?", (admin_tid,)).fetchone()
+        if not arow or not has_role(arow["role"], "admin"):
+            return None
+        brow = db.execute("SELECT telegram_id FROM users WHERE telegram_id=?", (bot_tid,)).fetchone()
+        if not brow:
+            return None
+        return bot_tid
+    except Exception:
+        return None
+
+
 def get_current_user():
     """Returns (telegram_id, role, user_row) or None if invalid."""
     # demo mode: allow ?demo=1 or header X-Demo
@@ -407,6 +443,11 @@ def get_current_user():
             tg_user = {"id": int(tu), "first_name": f"Test{tu}", "username": f"test{tu}"}
             # bypass verify; handle below by treating as verified
             request._test_user = tg_user
+    # Вход за тестового бота по сессии админа (без TEST_MODE): токен выдаёт только admin/developer.
+    if not getattr(request, "_test_user", None):
+        bot_tid = _verify_test_session(request.headers.get("X-Test-Session") or "")
+        if bot_tid:
+            request._test_user = {"id": bot_tid, "first_name": "FlareBot", "username": "flarebot"}
     init_data = request.headers.get("X-Telegram-Init-Data") or request.args.get("initData") or ""
     # also support body
     if not init_data and request.is_json:
@@ -1830,33 +1871,66 @@ def order_cancel(oid):
 
 
 # ---- admin: users search, role, elo adjust, config, audit ----
-TEST_BOT_ID = 910001
+TEST_BOT_ADJ = ["Тихоня", "Багровый", "Ночной", "Снежный", "Тёмный", "Дикий", "Лунный", "Железный", "Рыжий", "Северный"]
+TEST_BOT_NAMES = ["Волк", "Феникс", "Рейвен", "Снайпер", "Тайфун", "Барс", "Охотник", "Призрак", "Комета", "Ронин", "Сокол", "Гром"]
+
+
+def _random_bot_identity(db):
+    for _ in range(30):
+        bot_tid = random.randint(910000, 989999)
+        if not db.execute("SELECT 1 FROM users WHERE telegram_id=?", (bot_tid,)).fetchone():
+            nick = random.choice(TEST_BOT_ADJ) + " " + random.choice(TEST_BOT_NAMES)
+            if random.random() < 0.4:
+                nick += str(random.randint(10, 99))
+            return bot_tid, nick
+    return None, None
+
 
 @bp.route("/api/admin/testbot", methods=["POST"])
 def admin_testbot():
-    """Создать (идемпотентно) тестового игрока-бота для проверки бана/мута/проверки читов.
-    Только TEST_MODE=1: в проде переключение аккаунтов недоступно."""
+    """Создать свежего тестового игрока-бота: случайный ник и ID каждый раз.
+    Доступен только admin/developer (реальная авторизация Telegram). Проверка бана/мута/проверки читов — от его лица через сессию ниже."""
     auth = _require_role("admin")
     if isinstance(auth[1], tuple):
         return auth[1]
     tid, role, row = auth[0]
     if tid == "demo":
-        return _json(True, telegram_id=TEST_BOT_ID)
-    if os.environ.get("TEST_MODE") != "1":
-        return _json(False, error="test_mode_off"), 403
+        return _json(True, telegram_id=910001)
     db = get_db()
-    existing = db.execute("SELECT telegram_id,short_id,nick,role,is_banned,is_muted FROM users WHERE telegram_id=?", (TEST_BOT_ID,)).fetchone()
-    if existing:
-        return _json(True, created=False, user=dict(existing))
+    bot_tid, nick = _random_bot_identity(db)
+    if not bot_tid:
+        return _json(False, error="limit_reached"), 409
     short_id = _gen_short_id(db)
     now = int(time.time())
     db.execute("INSERT INTO users(telegram_id,short_id,nick,role,elo,level,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)",
-               (TEST_BOT_ID, short_id, "FlareBot", "player", 1000, 1, now, now))
-    db.execute("INSERT OR IGNORE INTO user_stats(user_id) VALUES(?)", (TEST_BOT_ID,))
+               (bot_tid, short_id, nick, "player", 1000, 1, now, now))
+    db.execute("INSERT OR IGNORE INTO user_stats(user_id) VALUES(?)", (bot_tid,))
     db.commit()
-    audit(tid, "testbot_create", TEST_BOT_ID, None, {"short_id": short_id})
-    u = db.execute("SELECT telegram_id,short_id,nick,role,is_banned,is_muted FROM users WHERE telegram_id=?", (TEST_BOT_ID,)).fetchone()
+    audit(tid, "testbot_create", bot_tid, None, {"nick": nick, "short_id": short_id})
+    u = db.execute("SELECT telegram_id,short_id,nick,role,is_banned,is_muted FROM users WHERE telegram_id=?", (bot_tid,)).fetchone()
     return _json(True, created=True, user=dict(u))
+
+
+@bp.route("/api/admin/testbot/session", methods=["POST"])
+def admin_testbot_session():
+    """Выдать админу сессию входа за тестового бота на 1 час (HMAC-токен). Только admin/developer."""
+    auth = _require_role("admin")
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(False, error="forbidden"), 403
+    data = request.get_json(silent=True) or {}
+    bot_tid = data.get("telegram_id")
+    try:
+        bot_tid = int(bot_tid)
+    except (TypeError, ValueError):
+        return _json(False, error="not_found"), 400
+    db = get_db()
+    if not db.execute("SELECT telegram_id FROM users WHERE telegram_id=?", (bot_tid,)).fetchone():
+        return _json(False, error="not_found"), 404
+    exp = int(time.time()) + 3600
+    return _json(True, token=_test_session_token(tid, bot_tid, exp), expires_at=exp, telegram_id=bot_tid)
 
 
 @bp.route("/api/admin/users")
