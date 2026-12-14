@@ -1813,3 +1813,141 @@ textarea {
     font-size: 9.5px;
     line-height: 1.25;
 }
+
+/* ============================================================
+   v5 — уведомления крупными карточками и «Зал славы» как в макете
+   ============================================================ */
+
+#user-notify-list { gap: 8px; }
+.notif-card {
+    position: relative;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    padding: 12px;
+    border-radius: 16px;
+    border: 1px solid var(--v3-line);
+    background: rgba(255, 255, 255, .04);
+    color: var(--v3-text);
+    text-align: left;
+    font: inherit;
+    cursor: pointer;
+    overflow: hidden;
+}
+.notif-card .nf-ico {
+    width: 46px;
+    height: 46px;
+    display: grid;
+    place-items: center;
+    border-radius: 14px;
+    font-size: 21px;
+    background: rgba(255, 140, 60, .12);
+    border: 1px solid rgba(255, 140, 60, .22);
+}
+.nf-main { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.nf-label { font-size: 9.5px; letter-spacing: .12em; text-transform: uppercase; font-weight: 800; color: var(--v3-muted); }
+.nf-title { font-size: 15px; font-weight: 800; line-height: 1.2; color: #FFF6EF; text-transform: uppercase; }
+.nf-sub { font-size: 11px; font-style: normal; color: var(--v3-muted); line-height: 1.35; }
+
+.notif-card.notif-found {
+    border-color: rgba(52, 211, 153, .4);
+    background: radial-gradient(120% 140% at 0 0, rgba(52, 211, 153, .14), transparent 58%), linear-gradient(180deg, #14100F, #0B0809);
+    padding-bottom: 15px;
+}
+.notif-found .nf-label { color: #47E0A4; }
+.notif-found .nf-ico { background: rgba(52, 211, 153, .14); border-color: rgba(52, 211, 153, .28); }
+.nf-open {
+    padding: 10px 12px;
+    border-radius: 11px;
+    background: linear-gradient(180deg, #FFA040, #E25C05);
+    color: #1B0C03;
+    font: 800 10.5px/1 'Onest', sans-serif;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+.nf-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(255, 255, 255, .08); }
+.nf-bar i { display: block; height: 100%; background: linear-gradient(90deg, #34D399, #6EE7B7); }
+
+.notif-card.notif-report { cursor: default; }
+.notif-report .nf-label { color: #FFB04D; }
+.notif-report .nf-ico { color: #FFB04D; }
+
+.notif-card.notif-res.win { border-color: rgba(52, 211, 153, .4); }
+.notif-card.notif-res.lose { border-color: rgba(255, 80, 70, .35); }
+.nr-thumb {
+    width: 54px;
+    height: 54px;
+    border-radius: 12px;
+    background: linear-gradient(135deg, #3A2216, #1A0F09);
+    background-size: cover;
+    background-position: center;
+    border: 1px solid rgba(255, 150, 80, .25);
+}
+.nr-elo { font: 800 19px/1 'Onest', sans-serif; letter-spacing: -.02em; white-space: nowrap; }
+.nr-elo.pos { color: #47E0A4; }
+.nr-elo.neg { color: #FF6A5C; }
+
+/* ---------- Зал славы ---------- */
+#rating-modal .rating-banner,
+#rating-modal .avatar-hint { display: none; }
+#rating-list { gap: 8px; }
+.hof-top { display: flex; flex-direction: column; gap: 8px; }
+.hof-hero, .hof-tile, .hof-row {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    text-align: left;
+    border-radius: 18px;
+    border: 1px solid rgba(255, 140, 60, .32);
+    background:
+        repeating-linear-gradient(118deg, hsl(var(--h) 45% 22% / .5) 0 10px, hsl(var(--h) 45% 15% / .5) 10px 20px),
+        linear-gradient(180deg, #17100D, #0B0708);
+    color: var(--v3-text);
+    font: inherit;
+    cursor: pointer;
+    overflow: hidden;
+    padding: 14px;
+}
+.hof-hero { padding: 16px 14px; border-color: rgba(255, 140, 60, .45); box-shadow: 0 16px 36px -22px rgba(255, 90, 0, .85); }
+.hof-num {
+    font: 800 30px/1 'Onest', sans-serif;
+    color: #FF9A3D;
+    letter-spacing: -.03em;
+    text-shadow: 0 2px 16px rgba(255, 110, 20, .45);
+    flex: 0 0 auto;
+}
+.hof-hero .hof-num { font-size: 40px; }
+.hof-hero .p-avatar { width: 82px; height: 82px; }
+.hof-hero-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 auto; }
+.hof-name { font-size: 17px; font-weight: 800; color: #FFF6EF; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hof-hero .hof-name { font-size: 22px; }
+.hof-sub { font-style: normal; font-size: 11px; color: var(--v3-muted); }
+.hof-big { display: flex; flex-direction: column; align-items: flex-end; flex: 0 0 auto; }
+.hof-big b { font: 800 28px/1 'Onest', sans-serif; color: #FFF6EF; letter-spacing: -.03em; }
+.hof-big i { font-style: normal; font-size: 11px; color: var(--v3-muted); }
+.hof-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+.hof-tile { flex-direction: column; align-items: flex-start; gap: 6px; padding: 12px; }
+.hof-tile .hof-num { font-size: 26px; }
+.hof-tile .p-avatar { width: 52px; height: 52px; }
+.hof-tile .hof-name { font-size: 15px; width: 100%; }
+.hof-elo { display: inline-flex; align-items: baseline; gap: 4px; }
+.hof-elo b { font: 800 17px/1 'Onest', sans-serif; color: #FFA24D; letter-spacing: -.02em; }
+.hof-elo i { font-style: normal; font-size: 10px; color: var(--v3-muted); }
+.hof-row { padding: 10px 12px; border-radius: 15px; }
+.hof-row .p-avatar { width: 46px; height: 46px; }
+.hof-rank { width: 18px; flex: 0 0 auto; font: 700 12px/1 'JetBrains Mono', monospace; color: var(--v3-muted); text-align: center; }
+.hof-row-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 auto; }
+.hof-row-main b { font-size: 14px; font-weight: 700; color: #FFF6EF; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hof-row-main i { font-style: normal; font-size: 10.5px; color: var(--v3-muted); }
+.hof-row .hof-elo { flex: 0 0 auto; }
+
+/* --- v5.5: буква-заглушка аватара не вылезает в компактных списках --- */
+.hof-row .p-avatar .av-glyph,
+.hof-tile .p-avatar .av-glyph { font-size: 15px; line-height: 1; }
+.hof-hero .p-avatar .av-glyph { font-size: 22px; line-height: 1; }
+.match-team .p-avatar .av-glyph { font-size: 12px; line-height: 1; }

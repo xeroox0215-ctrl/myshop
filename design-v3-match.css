@@ -874,3 +874,174 @@ circle.mf-prg {
 /* число в кольце не задевает подпись */
 .mf-num { font-size: 26px; letter-spacing: -.02em; margin-bottom: 2px; }
 .mf-ring.is-all .mf-num, .mf-num { line-height: .95; }
+
+/* ============================================================
+   v5 — матч: две команды рядом, иконки уровней FACEIT, без прокрутки
+   ============================================================ */
+
+/* --- уровень FACEIT: настоящая иконка вместо цифры в кубике --- */
+.mf-lv,
+.p-avatar .p-level {
+    width: 24px !important;
+    height: 24px !important;
+    min-width: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: 50% !important;
+    background: none !important;
+    line-height: 0 !important;
+    overflow: visible !important;
+}
+.mf-lv { right: -7px; bottom: -7px; }
+.p-avatar .p-level { right: -6px; bottom: -6px; }
+.mf-lv .faceit-level,
+.p-avatar .p-level .faceit-level {
+    width: 100% !important;
+    height: 100% !important;
+    border-radius: 50%;
+    filter: drop-shadow(0 2px 5px rgba(0, 0, 0, .8));
+}
+
+/* --- экран подтверждения: всё в один экран --- */
+.mf-wrap { padding-top: 2px; }
+.mf-wrap .mf-ring { width: 124px; height: 124px; margin: 2px auto 0; }
+.mf-wrap .mf-title { font-size: 21px; margin: 2px 0; }
+.mf-wrap .mf-cnt { margin: 6px 0 4px; font-size: 12px; }
+.mf-teams {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px;
+    align-items: start;
+    margin-top: 10px;
+}
+.mf-col { min-width: 0; }
+.mf-th { font-size: 10px !important; letter-spacing: .08em; margin: 0 0 6px; }
+.mf-th.en { color: #FF7A6C; }
+.mf-col .mf-list { gap: 6px; }
+.mf-col .mf-p { height: auto; min-height: 52px; padding: 6px 7px; gap: 7px; border-radius: 12px; }
+.mf-col .mf-av { width: 34px; height: 34px; padding: 2px; }
+.mf-col .mf-nk { font-size: 11.5px; }
+.mf-col .mf-nk em { font-size: 7.5px; padding: 0 3px; margin-left: 3px; }
+.mf-col .mf-el { font-size: 10px; }
+.mf-col .mf-el b { font-size: 11px; }
+.mf-col .mf-id { font-size: 9px; color: var(--v3-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mf-col .mf-st { width: 14px; height: 14px; font-size: 10px; flex: 0 0 auto; }
+
+/* --- карты: три в ряд, чтобы не прокручивать --- */
+.match-modal-content .map-gallery,
+.match-modal-content .pick-maps { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; gap: 6px !important; }
+.match-modal-content .map-card .map-photo { height: 56px; }
+.match-modal-content .map-card .map-name { padding: 5px 7px 6px; font-size: 11px; }
+.match-modal-content .map-mini { padding: 7px; font-size: 10px; }
+
+/* --- списки команд на карте, стороне, в комнате и в итогах --- */
+.match-teams { display: grid !important; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) !important; gap: 8px !important; align-items: start; }
+.match-team { min-width: 0; }
+.match-team .match-player { min-height: 44px !important; padding: 5px 7px !important; gap: 7px !important; border-radius: 11px !important; margin-bottom: 5px; }
+.match-team .p-avatar { width: 30px !important; height: 30px !important; }
+.match-team .p-avatar .p-level { width: 18px !important; height: 18px !important; }
+.match-team .p-name { font-size: 11px !important; }
+.match-team .p-elo { font-size: 10px !important; }
+.match-team .p-side-col { gap: 3px; }
+.match-team .p-report { width: 17px !important; height: 17px !important; font-size: 9px !important; }
+.match-team .p-ok, .match-team .p-wait { font-size: 10px; }
+.match-team-title { font-size: 10px !important; margin-bottom: 5px !important; }
+
+/* --- всплывашка «Матч найден» --- */
+.match-popup.mp-found {
+    top: 12px;
+    left: 12px;
+    right: 12px;
+    transform: none;
+    max-width: none;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 12px;
+    padding: 14px;
+    padding-bottom: 17px;
+    border-radius: 18px;
+    border: 1px solid rgba(52, 211, 153, .45);
+    background: radial-gradient(120% 140% at 0 0, rgba(52, 211, 153, .16), transparent 60%), linear-gradient(180deg, #14100F, #0B0809);
+    box-shadow: 0 18px 44px -18px rgba(0, 0, 0, .9);
+    overflow: hidden;
+    animation: mpFoundIn .3s ease;
+}
+.match-popup.mp-found.hide { animation: mpFoundOut .35s ease forwards; }
+.match-popup.mp-found .mp-ico {
+    width: 46px; height: 46px;
+    display: grid; place-items: center;
+    border-radius: 14px;
+    background: rgba(52, 211, 153, .14);
+    border: 1px solid rgba(52, 211, 153, .28);
+    font-size: 21px;
+}
+.match-popup.mp-found .mp-text { gap: 3px; min-width: 0; }
+.match-popup.mp-found .mp-label { font-size: 9.5px; letter-spacing: .12em; text-transform: uppercase; color: #47E0A4; font-weight: 800; }
+.match-popup.mp-found .mp-text strong { font-size: 16px; line-height: 1.15; color: #FFF6EF; font-weight: 800; text-transform: uppercase; }
+.match-popup.mp-found .mp-text i { font-size: 10.5px; }
+.match-popup.mp-found .mp-open {
+    align-self: center;
+    padding: 11px 13px;
+    border: 0;
+    border-radius: 11px;
+    background: linear-gradient(180deg, #FFA040, #E25C05);
+    color: #1B0C03;
+    font: 800 10.5px/1 'Onest', sans-serif;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+.match-popup.mp-found .mp-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(255, 255, 255, .08); }
+.match-popup.mp-found .mp-bar i { display: block; height: 100%; background: linear-gradient(90deg, #34D399, #6EE7B7); animation: mpBar 30s linear forwards; }
+@keyframes mpBar { from { width: 100%; } to { width: 0; } }
+@keyframes mpFoundIn { from { opacity: 0; transform: translateY(-16px); } to { opacity: 1; transform: none; } }
+@keyframes mpFoundOut { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(-16px); } }
+
+/* --- v5.1: правки после проверки в браузере --- */
+.mf-col .mf-p { overflow: visible; }
+.mf-lv { width: 22px !important; height: 22px !important; right: -6px; bottom: -6px; }
+.p-avatar .p-level { width: 22px !important; height: 22px !important; right: -5px; bottom: -5px; }
+.mf-col .mf-av { width: 36px; height: 36px; }
+.mf-col .mf-inf { min-width: 0; }
+.mf-col .mf-el, .mf-col .mf-id { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* уровень в списках команд — значок перед эло, а не поверх аватара */
+.match-team .p-avatar .p-level { display: none !important; }
+.match-team .p-elo { display: inline-flex; align-items: center; gap: 3px; }
+.p-elo .faceit-level.mini { width: 14px !important; height: 14px !important; flex: 0 0 auto; }
+.match-team .p-avatar .av-glyph { font-size: 12px; }
+.hof-row .p-avatar .av-glyph, .hof-tile .p-avatar .av-glyph { font-size: 15px; }
+.hof-hero .p-avatar .av-glyph { font-size: 22px; }
+.hof-row .p-elo .faceit-level, .hof-tile .p-elo .faceit-level { width: 14px !important; height: 14px !important; }
+
+/* --- v5.2: экран подтверждения целиком в один экран телефона --- */
+.mf-wrap { gap: 9px !important; }
+.mf-wrap .mf-ring { width: 106px; height: 106px; margin: 0 auto; }
+.mf-wrap .mf-title { font-size: 20px; }
+.mf-wrap .mf-seg { margin-bottom: 6px !important; }
+.mf-wrap .mf-cnt { margin: 2px 0 0 !important; }
+.mf-col .mf-p { min-height: 46px; padding: 5px 7px; }
+.mf-col .mf-av { width: 34px; height: 34px; }
+.mf-wrap .mf-bar { padding: 4px 0 2px; }
+.mf-wrap .mf-btn { min-height: 46px; }
+#mf-root > .close-btn { margin-top: 6px !important; margin-bottom: 8px !important; min-height: 42px; }
+
+/* --- v5.3: короткие экраны (360×780 и ниже) --- */
+@media (max-height: 800px) {
+    .mf-wrap { gap: 6px !important; }
+    .mf-wrap .mf-ring { width: 88px; height: 88px; }
+    .mf-wrap .mf-num { font-size: 22px; }
+    .mf-wrap .mf-sub { display: none; }
+    .mf-wrap .mf-title { font-size: 18px; }
+    .mf-col .mf-p { min-height: 42px; padding: 4px 7px; }
+    .mf-col .mf-av { width: 30px; height: 30px; }
+    .mf-wrap .mf-btn { min-height: 42px; }
+    #mf-root > .close-btn { min-height: 38px; margin-top: 4px !important; }
+    .mf-wrap .mf-seg { margin-bottom: 2px !important; }
+}
+
+/* --- v5.4: значок уровня только на аватаре, крупнее и читаемо --- */
+.match-team .p-avatar .p-level { display: block !important; width: 22px !important; height: 22px !important; right: -6px; bottom: -6px; }
+.match-team .p-avatar { overflow: visible; }
+.mf-lv { width: 26px !important; height: 26px !important; right: -7px; bottom: -7px; }
+.mf-col .mf-av .mf-lv .faceit-level { filter: drop-shadow(0 2px 6px rgba(0, 0, 0, .85)); }

@@ -535,7 +535,7 @@ function syncNotifs(list) {
         const t = String(last.text || '');
         // матч начался и подобные — всплывающим окном, не в уведомлениях
         if (/матч начался|матч найден|хелпер/i.test(t)) {
-            showPopup(t, last.map || '');
+            showPopup(t, last.map || '', last.match_id || '');
         } else {
             showToast(t);
         }
@@ -552,27 +552,76 @@ function renderNotifyDot(count) {
     document.querySelector('.notify-btn')?.classList.toggle('has-unread', n > 0);
 }
 
+/* открыть матч из уведомления или всплывашки */
+function notifOpen(id) {
+    closeModal('notify-modal');
+    if (id) openMatchInfo(id);
+    else openMatchFlow();
+}
+
+/* ---------- карточки уведомлений ---------- */
+function notifCardHtml(n) {
+    const raw = String(n.text || '');
+    const ts = Number(n.ts) || 0;
+    const when = new Date(ts * 1000).toLocaleString();
+    const isReport = n.kind === 'report' || /жалоб/i.test(raw);
+    const isFound = n.kind === 'match_found' || /матч найден/i.test(raw);
+    const win = /победа/i.test(raw) && !/поражение/i.test(raw);
+    const lose = /поражение/i.test(raw);
+    const eloMatch = raw.match(/[+\-−]\s*\d+/);
+    const eloText = eloMatch ? eloMatch[0].replace(/\s+/g, '') : '';
+    const mapName = escapeHtml(n.map || '');
+    const mapImg = n.map && FLARE_MAP_IMG[n.map] ? FLARE_MAP_IMG[n.map] : '';
+
+    if (isFound) {
+        const left = Math.max(0, 30 - Math.round(Date.now() / 1000 - ts));
+        return `<button class="notif-card notif-found" type="button" onclick="notifOpen('${n.match_id || ''}')">
+            <span class="nf-ico" aria-hidden="true">🎮</span>
+            <span class="nf-main">
+                <span class="nf-label">Матч найден</span>
+                <b class="nf-title">Подтверди участие</b>
+                <i class="nf-sub">Осталось ${left} с · нажми, чтобы открыть</i>
+            </span>
+            <span class="nf-open">Открыть</span>
+            <span class="nf-bar" aria-hidden="true"><i style="width:${Math.round(left / 30 * 100)}%"></i></span>
+        </button>`;
+    }
+
+    if (isReport) {
+        return `<div class="notif-card notif-report">
+            <span class="nf-ico shield" aria-hidden="true">🛡</span>
+            <span class="nf-main">
+                <span class="nf-label">Жалоба рассмотрена</span>
+                <b class="nf-title">Решение хелпера</b>
+                <i class="nf-sub">${escapeHtml(matchNotifyBrief(n))}</i>
+            </span>
+        </div>`;
+    }
+
+    if (n.match_id && (win || lose)) {
+        return `<button class="notif-card notif-res ${win ? 'win' : 'lose'}" type="button" onclick="notifOpen('${n.match_id}')">
+            <span class="nr-thumb"${mapImg ? ` style="background-image:url('${mapImg}')"` : ''} aria-hidden="true"></span>
+            <span class="nf-main">
+                <span class="nf-label">Матч завершён${mapName ? ' · ' + mapName : ''}</span>
+                <b class="nf-title">${win ? 'Победа' : 'Поражение'}</b>
+                <i class="nf-sub">${escapeHtml(matchNotifyBrief(n))}</i>
+            </span>
+            <span class="nr-elo ${win ? 'pos' : 'neg'}">${escapeHtml(eloText)}</span>
+        </button>`;
+    }
+
+    return `<div class="notify-item${n.match_id ? ' notify-match' : ''}${win ? ' notify-win' : (lose ? ' notify-lose' : '')}" ${n.match_id ? `onclick="notifOpen('${n.match_id}')"` : ''}>
+        <p class="notify-item-last">${escapeHtml(matchNotifyBrief(n))}</p>
+        <p class="notify-item-meta">${when}${n.match_id ? ' · открыть матч ›' : ''}</p>
+        ${mapImg ? `<span class="notify-item-map" style="background-image:url('${mapImg}')"></span>` : ''}
+    </div>`;
+}
+
 function renderUserNotifs(list) {
     const box = document.getElementById('user-notify-list');
     if (!box) return;
     const items = (list || []).slice().reverse();
-    box.innerHTML = items.length
-        ? items.map(n => {
-            const t = String(n.text || '');
-            const win = /победа/i.test(t) && !/поражение/i.test(t);
-            const lose = /поражение/i.test(t);
-            const isReport = /жалоб/i.test(t) || n.kind === 'report';
-            const clickable = !!n.match_id && !isReport;
-            const eloMatch = t.match(/[+-]\d+\s*эло/);
-            const eloText = eloMatch ? eloMatch[0] : '';
-            return `<div class="notify-item${clickable ? ' notify-match' : ''}${win ? ' notify-win' : (lose ? ' notify-lose' : '')}${isReport ? ' notify-report' : ''}" ${clickable ? `onclick="openMatchInfo('${n.match_id}')"` : ''}>
-            <p class="notify-item-last">${escapeHtml(matchNotifyBrief(n))}</p>
-            ${eloText ? `<p class="notify-item-elo ${win ? 'pos' : (lose ? 'neg' : '')}">${escapeHtml(eloText)}</p>` : ''}
-            <p class="notify-item-meta">${new Date((n.ts || 0) * 1000).toLocaleString()}${clickable ? ' · открыть матч ›' : (isReport ? ' · ответ на жалобу' : '')}</p>
-            ${n.map && FLARE_MAP_IMG[n.map] ? `<span class="notify-item-map" style="background-image:url('${FLARE_MAP_IMG[n.map]}')"></span>` : ''}
-        </div>`;
-        }).join('')
-        : '<p class="empty-hint">Уведомлений пока нет.</p>';
+    box.innerHTML = items.length ? items.map(notifCardHtml).join('') : '<p class="empty-hint">Уведомлений пока нет.</p>';
 }
 
 /* ---------------------------------------------------- настройки профиля */
@@ -1006,7 +1055,7 @@ function playerRowHtml(p, me) {
         ${playerAvatarHtml(p)}
         <span class="p-main">
             <span class="p-name">${escapeHtml(p.name || 'Игрок')}</span>
-            <span class="p-elo">${p.elo} эло · lvl ${p.level || 1}</span>
+            <span class="p-elo"><b>${p.elo}</b> эло</span>
         </span>
         <span class="p-side-col">
             ${p.confirmed ? '<span class="p-ok">✓</span>' : '<span class="p-wait">…</span>'}
@@ -1062,11 +1111,12 @@ function buildConfirmShell(m, isEn) {
             ${isMe ? `<div class="mf-p-bg" style="${bannerStyle}"></div>` : ''}
             <div class="mf-av" style="background:${ring};">
                 <div class="mf-ai">${avInner}</div>
-                <span class="mf-lv">${level}</span>
+                <span class="mf-lv">${levelImg(level, 'lv-icon')}</span>
             </div>
             <div class="mf-inf">
                 <div class="mf-nk">${name}${isMe ? '<em>ТЫ</em>' : ''}</div>
-                <div class="mf-el">${isMe ? 'ID ' + escapeHtml(currentUser.id) + ' · ' : ''}<b>${elo}</b> эло</div>
+                <div class="mf-el"><b>${elo}</b> эло</div>
+                ${isMe ? `<div class="mf-id">ID ${escapeHtml(currentUser.id)}</div>` : ''}
             </div>
             <div class="mf-st w" data-status="wait"></div>
         </div>`;
@@ -1079,10 +1129,16 @@ function buildConfirmShell(m, isEn) {
     const slot = (list, i) => list[i] ? renderCard(list[i], i, list[i].id === myId) : `<div class="mf-p"><span class="mf-nk">—</span></div>`;
 
     const teamsHtml = `
-        <h2 class="mf-th">Твоя команда</h2>
-        <div class="mf-list" id="mf-team-mine">${Array.from({length:5}, (_,i) => slot(teamMine, i)).join('')}</div>
-        <h2 class="mf-th en">Соперники</h2>
-        <div class="mf-list" id="mf-team-opp">${Array.from({length:5}, (_,i) => slot(teamOpp, i)).join('')}</div>`;
+        <div class="mf-teams">
+            <div class="mf-col">
+                <h2 class="mf-th">Твоя команда</h2>
+                <div class="mf-list" id="mf-team-mine">${Array.from({length:5}, (_,i) => slot(teamMine, i)).join('')}</div>
+            </div>
+            <div class="mf-col">
+                <h2 class="mf-th en">Соперники</h2>
+                <div class="mf-list" id="mf-team-opp">${Array.from({length:5}, (_,i) => slot(teamOpp, i)).join('')}</div>
+            </div>
+        </div>`;
 
     body.innerHTML = `
         <div class="mf-wrap" id="mf-root">
@@ -1606,6 +1662,7 @@ function applyRatingBannerBg() {
 let ratingFilter = 'all';
 let ratingRegion = 'all';
 let ratingCache = [];
+const HOF_HUES = [24, 205, 350, 150, 265, 32, 215, 335, 165, 280];
 function setRatingFilter(val, btn) {
     ratingFilter = val;
     document.querySelectorAll('.rating-switch[data-rfilter]').forEach(b => b.classList.toggle('active', b.dataset.rfilter === val));
@@ -1631,36 +1688,46 @@ function renderRatingList() {
         if (empty) empty.style.display = window.isTop100 ? 'none' : 'flex';
         return;
     }
-    const top3 = players.slice(0, 3);
+    const top = players.slice(0, 3);
     const rest = players.slice(3);
-    // podium: left=2nd, center=1st (tallest, crown), right=3rd
-    const slots = [
-        { p: top3[1], cls: 'podium-2', rank: 2 },
-        { p: top3[0], cls: 'podium-1', rank: 1 },
-        { p: top3[2], cls: 'podium-3', rank: 3 },
-    ];
-    let html = '<div class="rating-podium">';
-    for (const s of slots) {
-        const p = s.p;
-        if (!p) continue;
-        html += `<div class="podium-slot ${s.cls}" onclick="openPlayerCard('${p.id}')">
-            ${playerAvatarHtml(p)}
-            <div class="podium-name">${escapeHtml(p.name || p.nick || 'Игрок')}</div>
-            <div class="podium-elo">${p.elo} эло</div>
-            <div class="podium-rank">#${s.rank}</div>
-        </div>`;
+    const nick = p => escapeHtml(p.name || p.nick || 'Игрок');
+    const hue = i => HOF_HUES[i % HOF_HUES.length];
+    let html = '<div class="hof-top">';
+    if (top[0]) {
+        html += `<button class="hof-hero" type="button" style="--h:${hue(0)}" onclick="openPlayerCard('${top[0].id}')">
+            <span class="hof-num">#1</span>
+            ${playerAvatarHtml(top[0])}
+            <span class="hof-hero-main">
+                <b class="hof-name">${nick(top[0])}</b>
+                <i class="hof-sub">${top[0].wins || 0}W · ${top[0].losses || 0}L</i>
+            </span>
+            <span class="hof-big"><b>${top[0].elo}</b><i>эло</i></span>
+        </button>`;
+    }
+    if (top[1] || top[2]) {
+        html += '<div class="hof-pair">';
+        [1, 2].forEach(i => {
+            const p = top[i];
+            if (!p) return;
+            html += `<button class="hof-tile" type="button" style="--h:${hue(i)}" onclick="openPlayerCard('${p.id}')">
+                <span class="hof-num">#${i + 1}</span>
+                ${playerAvatarHtml(p)}
+                <b class="hof-name">${nick(p)}</b>
+                <span class="hof-elo"><b>${p.elo}</b><i>эло</i></span>
+            </button>`;
+        });
+        html += '</div>';
     }
     html += '</div>';
     html += rest.map((p, i) => `
-        <div class="rating-row" onclick="openPlayerCard('${p.id}')">
-            <span class="rating-rank">${i + 4}</span>
+        <button class="hof-row" type="button" style="--h:${hue(i + 3)}" onclick="openPlayerCard('${p.id}')">
+            <span class="hof-rank">${i + 4}</span>
             ${playerAvatarHtml(p)}
-            <span class="rating-main"><b>${escapeHtml(p.name || p.nick || 'Игрок')}</b><br><i>${p.wins || 0}W · ${p.losses || 0}L</i></span>
-            <span class="rating-elo">${p.elo} эло</span>
-            <span class="rating-level">${p.level || 1}</span>
-        </div>`).join('');
+            <span class="hof-row-main"><b>${nick(p)}</b><i>${p.wins || 0}W · ${p.losses || 0}L</i></span>
+            <span class="hof-elo"><b>${p.elo}</b><i>эло</i></span>
+        </button>`).join('');
     box.innerHTML = html;
-    if (empty) empty.style.display = window.isTop100 ? 'none' : 'flex';
+    if (empty) empty.style.display = 'none';
 }
 async function openRating() {
     haptic('light');
@@ -2373,10 +2440,31 @@ function playHelperSound() {
     } catch (e) { /* звук не критичен */ }
 }
 
-function showPopup(text, mapName) {
+function showPopup(text, mapName, matchId) {
     const old = document.querySelector('.match-popup');
     if (old) old.remove();
     const box = document.createElement('div');
+    if (/матч найден/i.test(String(text || ''))) {
+        box.className = 'match-popup mp-found';
+        box.innerHTML = `<span class="mp-ico" aria-hidden="true">🎮</span>
+            <span class="mp-text">
+                <b class="mp-label">Матч найден</b>
+                <strong>Подтверди участие</strong>
+                <i>Осталось <span id="mp-left">30</span> с · нажми, чтобы открыть</i>
+            </span>
+            <button class="mp-open" type="button">Открыть</button>
+            <span class="mp-bar" aria-hidden="true"><i></i></span>`;
+        box.onclick = () => { box.remove(); notifOpen(matchId || ''); };
+        document.body.appendChild(box);
+        let left = 30;
+        const tick = setInterval(() => {
+            left -= 1;
+            const el = document.getElementById('mp-left');
+            if (el) el.textContent = String(Math.max(0, left));
+            if (left <= 0) { clearInterval(tick); box.remove(); }
+        }, 1000);
+        return;
+    }
     box.className = 'match-popup';
     box.innerHTML = `<span class="mp-ico">🎮</span><span class="mp-text"><b>${escapeHtml(text)}</b>${mapName ? `<i>${escapeHtml(mapName)}</i>` : ''}</span>`;
     document.body.appendChild(box);
