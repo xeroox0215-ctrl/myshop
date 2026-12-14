@@ -147,7 +147,8 @@ const ERROR_MESSAGES = {
   results_not_open: 'Результаты ещё недоступны.',
   demo: 'Демо-режим недоступен.',
   demo_readonly: 'В демо-режиме действия недоступны.',
-  test_mode_off: 'Тестовый режим выключен на сервере. Для тестового бота нужен TEST_MODE=1 и перезапуск.'
+  test_mode_off: 'Тестовый режим выключен на сервере. Для тестового бота нужен TEST_MODE=1 и перезапуск.',
+  reason_required: 'Обязательно укажите причину.'
 };
 function errText(code) {
   if (!code) return 'Ошибка. Повторите позже.';
@@ -158,7 +159,9 @@ function errText(code) {
 function showToast(msg, type) {
   const t = $('toast');
   if (!t) return;
-  t.textContent = errText(msg);
+  const iconName = type === 'success' ? 'check' : (type === 'error' ? 'close' : '');
+  t.innerHTML = (iconName && window.icon ? '<span class="ticon">' + icon(iconName, 17) + '</span>' : '') + '<span></span>';
+  t.querySelector('span:last-child').textContent = errText(msg);
   t.className = 'toast show' + (type ? ' ' + type : '');
   clearTimeout(t._timer);
   t._timer = setTimeout(() => { t.classList.remove('show'); }, 3500);
@@ -784,8 +787,8 @@ SCREEN_RENDERERS.admin = async function () {
   root.appendChild(el('div', 'screen-title', 'Админ-панель'));
   if (DEMO) { root.appendChild(emptyState(icon('shield',32), 'Демо-режим')); return; }
   // Тестовый бот: создать игрока и переключаться аккаунтами для проверки бана/мута/проверки читов.
-  // Виден админу/developer всегда; создание и вход работают только при TEST_MODE=1 на сервере.
-  if (IS_TEST || state.role === 'admin' || state.role === 'developer') {
+  // Раздел виден в админке всегда; действия работают только при TEST_MODE=1 на сервере (сервер проверяет).
+  {
     root.appendChild(makeSection('Тестовый бот'));
     const botCard = el('div','glass','');
     botCard.style.cssText = 'padding:14px;display:flex;flex-direction:column;gap:8px';
@@ -793,15 +796,15 @@ SCREEN_RENDERERS.admin = async function () {
     botInfo.textContent = 'Текущий аккаунт: ' + (state.user.tgId || '—') + ' (' + (state.user.name || '—') + '). Бот: FlareBot, ID 910001.' + (IS_TEST ? '' : ' Для создания и входа нужен TEST_MODE=1 на сервере и открытие приложения с параметром ?test=1&testuser=ВАШ_ID.');
     botCard.appendChild(botInfo);
     const botRow = el('div',''); botRow.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap';
-    const createBot = el('button','btn primary inline','СОЗДАТЬ БОТА');
+    const createBot = el('button','btn primary inline compact','СОЗДАТЬ БОТА');
     createBot.addEventListener('click', async () => {
       createBot.disabled = true;
       try { const {status,body} = await api('POST','/api/admin/testbot', {}); if (status===200 && body.ok) toast(body.created ? 'Бот создан' : 'Бот уже существует', 'success'); else toastError(body); } catch(e){ toast('Ошибка соединения'); }
       createBot.disabled = false;
     });
-    const asBot = el('button','btn glass inline','ВОЙТИ КАК БОТ');
+    const asBot = el('button','btn glass inline compact','ВОЙТИ КАК БОТ');
     asBot.addEventListener('click', () => { if (!IS_TEST) { toast('Включите TEST_MODE=1 на сервере и откройте приложение с ?test=1'); return; } localStorage.setItem('flare_test_user', '910001'); location.reload(); });
-    const asMe = el('button','btn glass inline','ВОЙТИ КАК Я');
+    const asMe = el('button','btn glass inline compact','ВОЙТИ КАК Я');
     if (state.user.tgId) asMe.addEventListener('click', () => { localStorage.setItem('flare_test_user', String(state.user.tgId)); location.reload(); });
     botRow.appendChild(createBot); botRow.appendChild(asBot); botRow.appendChild(asMe);
     botCard.appendChild(botRow);
@@ -829,54 +832,59 @@ SCREEN_RENDERERS.admin = async function () {
       const items = body.items || body.users || [];
       if (!items.length) { resBox.appendChild(emptyState(icon('user',32), 'Не найдено')); return; }
       items.forEach(u => {
-        const card = el('div', 'glass', '');
-        card.style.cssText = 'padding:12px;display:flex;flex-direction:column;gap:8px;margin-bottom:8px';
-        card.innerHTML = '<div style="font-weight:800;font-size:15px">' + u.nick + '</div>' +
-          '<div style="font-size:12px;color:var(--muted)">ID ' + u.short_id + ' · ELO ' + u.elo + ' · ' + u.role + '</div>';
-        // actions
-        const actRow = el('div', '', ''); actRow.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap';
-        // role change
-        const roleSel = el('select', 'input', '');
-        roleSel.style.cssText = 'flex:1;min-width:120px';
-        ['player','helper','admin'].forEach(r => { const o = document.createElement('option'); o.value = r; o.textContent = r; if (u.role === r) o.selected = true; roleSel.appendChild(o); });
-        const roleBtn = el('button', 'btn glass inline', 'РОЛЬ');
-        roleBtn.addEventListener('click', async () => {
-          try { const {status,body} = await api('POST','/api/admin/role',{target_id: u.telegram_id, role: roleSel.value});
-            if (status===200 && body.ok) { toast('Роль изменена', 'success'); SCREEN_RENDERERS.admin(); } else toast(body.error||'Ошибка'); } catch(e){ toast('Ошибка'); }
-        });
-        actRow.appendChild(roleSel); actRow.appendChild(roleBtn);
-        // elo change
-        const eloInp = el('input', 'input', ''); eloInp.placeholder = 'Сколько ELO выдать'; eloInp.style.cssText = 'flex:1;min-width:100px';
-        const eloBtn = el('button', 'btn glass inline', 'ВЫДАТЬ');
-        eloBtn.addEventListener('click', async () => {
-          const v = parseInt(eloInp.value,10); if (isNaN(v)) { toast('Введите число'); return; }
-          try { const {status,body} = await api('POST','/api/admin/elo',{target_id: u.telegram_id, amount: v, reason: 'admin'});
-            if (status===200 && body.ok) { toast('ELO выдан', 'success'); SCREEN_RENDERERS.admin(); } else toast(body.error||'Ошибка'); } catch(e){ toast('Ошибка'); }
-        });
-        actRow.appendChild(eloInp); actRow.appendChild(eloBtn);
-        // ban / mute: причина и срок задаёт админ, сервер — источник правды по срокам
-        const punishRow = el('div', '', ''); punishRow.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap';
-        const reasonInp = el('input', 'input', ''); reasonInp.placeholder = 'Причина бана/мута'; reasonInp.style.cssText = 'flex:1;min-width:140px';
-        const durSel = el('select', 'input', ''); durSel.style.cssText = 'flex:0 1 130px;min-width:110px';
+        const card = el('div', 'glass admin-card', '');
+        const nickEl = el('div',''); nickEl.style.cssText = 'font-weight:800;font-size:15px;overflow-wrap:anywhere'; nickEl.textContent = u.nick || '—';
+        const metaEl = el('div',''); metaEl.style.cssText = 'font-size:12px;color:var(--muted)'; metaEl.textContent = 'ID ' + u.short_id + ' · ELO ' + u.elo + ' · ' + u.role;
+        card.appendChild(nickEl); card.appendChild(metaEl);
+        // ban/mute: причина обязательна, срок выбирает админ; сервер — источник правды по срокам
+        const punishRow = el('div', 'admin-row', '');
+        const reasonInp = el('input', 'input compact', ''); reasonInp.placeholder = 'Причина (обязательно)'; reasonInp.style.cssText = 'flex:1;min-width:140px';
+        const durSel = el('select', 'input compact', ''); durSel.style.cssText = 'flex:0 0 108px';
         [['hour','1 час'],['day','1 день'],['7d','7 дней'],['30d','30 дней'],['permanent','Навсегда']].forEach(([v,t]) => { const o = document.createElement('option'); o.value = v; o.textContent = t; if (v === 'day') o.selected = true; durSel.appendChild(o); });
         punishRow.appendChild(reasonInp); punishRow.appendChild(durSel);
         card.appendChild(punishRow);
-        const banBtn = el('button', 'btn danger inline', 'БАН');
+        const banBtn = el('button', 'btn danger compact', 'БАН'); banBtn.style.flex = '1';
         banBtn.addEventListener('click', async () => {
+          if (!reasonInp.value.trim()) { toast('Обязательно напишите причину'); reasonInp.focus(); return; }
           banBtn.disabled = true;
           try { const {status,body} = await api('POST','/api/bans',{target_id: u.telegram_id, reason: reasonInp.value.trim(), duration: durSel.value});
-            if (status===200 && body.ok) { toast('Забанен', 'success'); await SCREEN_RENDERERS.admin(); } else toast(body.error||'Ошибка'); } catch(e){ toast('Ошибка'); }
+            if (status===200 && body.ok) { toast('Забанен', 'success'); await SCREEN_RENDERERS.admin(); } else toastError(body); } catch(e){ toast('Ошибка соединения'); }
           banBtn.disabled = false;
         });
-        const muteBtn = el('button', 'btn glass inline', 'МУТ');
+        const muteBtn = el('button', 'btn glass compact', 'МУТ'); muteBtn.style.flex = '1';
         muteBtn.addEventListener('click', async () => {
+          if (!reasonInp.value.trim()) { toast('Обязательно напишите причину'); reasonInp.focus(); return; }
           muteBtn.disabled = true;
           try { const {status,body} = await api('POST','/api/mutes',{target_id: u.telegram_id, reason: reasonInp.value.trim(), duration: durSel.value});
-            if (status===200 && body.ok) { toast('Замучен', 'success'); } else toast(body.error||'Ошибка'); } catch(e){ toast('Ошибка'); }
+            if (status===200 && body.ok) { toast('Замучен', 'success'); } else toastError(body); } catch(e){ toast('Ошибка соединения'); }
           muteBtn.disabled = false;
         });
-        actRow.appendChild(banBtn); actRow.appendChild(muteBtn);
-        card.appendChild(actRow);
+        const banRow = el('div', 'admin-row', '');
+        banRow.appendChild(banBtn); banRow.appendChild(muteBtn);
+        card.appendChild(banRow);
+        // role change
+        const roleRow = el('div', 'admin-row', '');
+        const roleSel = el('select', 'input compact', '');
+        roleSel.style.cssText = 'flex:1;min-width:0';
+        ['player','helper','admin'].forEach(r => { const o = document.createElement('option'); o.value = r; o.textContent = r; if (u.role === r) o.selected = true; roleSel.appendChild(o); });
+        const roleBtn = el('button', 'btn glass inline compact', 'РОЛЬ');
+        roleBtn.addEventListener('click', async () => {
+          try { const {status,body} = await api('POST','/api/admin/role',{target_id: u.telegram_id, role: roleSel.value});
+            if (status===200 && body.ok) { toast('Роль изменена', 'success'); SCREEN_RENDERERS.admin(); } else toastError(body); } catch(e){ toast('Ошибка соединения'); }
+        });
+        roleRow.appendChild(roleSel); roleRow.appendChild(roleBtn);
+        card.appendChild(roleRow);
+        // elo change
+        const eloRow = el('div', 'admin-row', '');
+        const eloInp = el('input', 'input compact', ''); eloInp.placeholder = 'Сколько ELO выдать'; eloInp.style.cssText = 'flex:1;min-width:0';
+        const eloBtn = el('button', 'btn glass inline compact', 'ВЫДАТЬ');
+        eloBtn.addEventListener('click', async () => {
+          const v = parseInt(eloInp.value,10); if (isNaN(v)) { toast('Введите число'); return; }
+          try { const {status,body} = await api('POST','/api/admin/elo',{target_id: u.telegram_id, amount: v, reason: 'admin'});
+            if (status===200 && body.ok) { toast('ELO выдан', 'success'); SCREEN_RENDERERS.admin(); } else toastError(body); } catch(e){ toast('Ошибка соединения'); }
+        });
+        eloRow.appendChild(eloInp); eloRow.appendChild(eloBtn);
+        card.appendChild(eloRow);
         resBox.appendChild(card);
       });
     } catch(e){ toast('Ошибка'); }

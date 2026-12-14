@@ -1219,7 +1219,9 @@ def ban_create():
         return _json(True)
     data = request.get_json(silent=True) or {}
     target = data.get("target_id")
-    reason = data.get("reason", "")
+    reason = (data.get("reason", "") or "").strip()
+    if not reason:
+        return _json(False, error="reason_required"), 400
     duration = data.get("duration", "day")
     # helper cannot ban admin/developer
     trow = get_db().execute("SELECT role FROM users WHERE telegram_id=?", (target,)).fetchone()
@@ -1289,7 +1291,9 @@ def mute_create():
         return _json(True)
     data = request.get_json(silent=True) or {}
     target = data.get("target_id")
-    reason = data.get("reason", "")
+    reason = (data.get("reason", "") or "").strip()
+    if not reason:
+        return _json(False, error="reason_required"), 400
     duration = data.get("duration", "day")
     expires = 0 if duration == "permanent" else int(time.time()) + DURATION_MAP.get(duration, 86400)
     db = get_db()
