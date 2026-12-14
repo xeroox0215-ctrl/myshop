@@ -263,6 +263,7 @@ function renderFlareUi() {
     if (badge) badge.innerHTML = levelImg(profile.level, 'big');
 
     renderProfileStats();
+    renderV3Stats();
     renderAvatarPicker();
     renderFrames();
     renderDecor();
@@ -2287,7 +2288,56 @@ function copyWinterCode(e) {
     haptic('light');
 }
 
+/* design v3: оболочка Telegram и плитки статистики в профиле */
+function initV3Shell() {
+    try {
+        const tg = window.Telegram && window.Telegram.WebApp;
+        if (!tg) return;
+        if (typeof tg.expand === 'function') tg.expand();
+        if (typeof tg.setHeaderColor === 'function') tg.setHeaderColor('#060507');
+        if (typeof tg.setBackgroundColor === 'function') tg.setBackgroundColor('#060507');
+        if (typeof tg.disableVerticalSwipes === 'function') tg.disableVerticalSwipes();
+    } catch (e) {}
+}
+
+function renderV3Stats() {
+    const tiles = document.getElementById('v3-stats');
+    if (!tiles) return;
+    const wins = Number(profile.wins) || 0;
+    const losses = Number(profile.losses) || 0;
+    const games = Number(profile.games) || (wins + losses);
+    const kd = profile.kd !== undefined && profile.kd !== null ? Number(profile.kd) : null;
+    const wr = games > 0 ? Math.round((wins / games) * 100) : null;
+    const set = (key, val) => {
+        const el = tiles.querySelector('[data-stat="' + key + '"]');
+        if (el) el.textContent = val;
+    };
+    set('kd', kd !== null && !isNaN(kd) ? kd.toFixed(2) : '—');
+    set('wr', wr !== null ? wr + '%' : '—');
+    set('games', games > 0 ? String(games) : '—');
+
+    const list = document.getElementById('v3-maps-list');
+    if (!list) return;
+    const maps = Array.isArray(profile.maps) ? profile.maps : [];
+    if (!maps.length) {
+        list.innerHTML = '<p class="empty-hint">Данных по картам пока нет.</p>';
+        return;
+    }
+    list.innerHTML = maps.slice(0, 8).map(m => {
+        const name = escapeHtml(String(m.map || m.name || 'Карта'));
+        const gamesM = Number(m.games) || 0;
+        const winsM = Number(m.wins) || 0;
+        const pct = gamesM > 0 ? Math.round((winsM / gamesM) * 100) : 0;
+        return '<div class="v3-map-row">' +
+            '<span class="v3-map-name">' + name + '</span>' +
+            '<span class="v3-map-val">' + (gamesM > 0 ? pct + '% · ' + gamesM + ' игр' : '—') + '</span>' +
+            '<span class="v3-map-bar"><i style="width:' + pct + '%"></i></span>' +
+            '</div>';
+    }).join('');
+}
+
 document.addEventListener('DOMContentLoaded', () => {
+    initV3Shell();
     initFlare();
     if (new URLSearchParams(location.search).get('tab') === 'match') openMatchFlow();
 });
