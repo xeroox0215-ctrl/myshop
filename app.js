@@ -132,8 +132,6 @@ function fillNavIcons() {
   $('ni-profile').innerHTML = icon('user');
   $('ni-more').innerHTML = icon('dots');
   $('icon-bell').innerHTML = icon('bell', 18);
-  const bell = $('icon-bell');
-  if (bell) { bell.style.cursor = 'pointer'; bell.onclick = () => showScreen('notif'); }
 }
 
 // ---------- роутер ----------
@@ -653,12 +651,14 @@ SCREEN_RENDERERS.admin = async function () {
   const searchBox = el('input', 'input', '');
   searchBox.placeholder = 'Ник или ID';
   searchBox.style.marginBottom = '8px';
+  if (state.adminLastQuery) searchBox.value = state.adminLastQuery;
   root.appendChild(searchBox);
   const resBox = el('div', '', '');
   const btn = el('button', 'btn primary', 'НАЙТИ');
   root.appendChild(btn);
   root.appendChild(resBox);
   btn.addEventListener('click', async () => {
+    state.adminLastQuery = searchBox.value.trim();
     const q = searchBox.value.trim();
     if (!q) return;
     resBox.innerHTML = '';
@@ -729,6 +729,7 @@ SCREEN_RENDERERS.admin = async function () {
       else toast((body && body.error) || 'Ошибка');
     } catch(e){ toast('Ошибка: ' + (e && e.message ? e.message : e)); }
   });
+  if (state.adminLastQuery) setTimeout(() => { try { btn.click(); } catch(e){} }, 0);
   promoCard.appendChild(pCode); promoCard.appendChild(pUses); promoCard.appendChild(pPct); promoCard.appendChild(pCreate);
   root.appendChild(promoCard);
 };
@@ -920,29 +921,35 @@ SCREEN_RENDERERS.notif = async function () {
   if (DEMO) { root.appendChild(emptyState(icon('bell',32), 'Демо-режим')); return; }
   let items = [];
   try { const {body} = await api('GET','/api/notifications'); if (body && body.ok) items = body.items || body.notifications || []; } catch(e){}
-  // dedupe by id
   const seenIds = new Set();
   items = items.filter(n => { if (!n || n.id == null) return true; if (seenIds.has(n.id)) return false; seenIds.add(n.id); return true; });
   if (!items.length) root.appendChild(emptyState(icon('bell',32), 'Уведомлений нет'));
   items.forEach(n => {
     const when = n.ts ? new Date(n.ts * 1000).toLocaleString('ru-RU') : '';
-    const b = banner({ icon: icon('bell',22), title: n.title || 'Уведомление', sub: (n.body || '') + (when ? ' · ' + when : ''), noChevron: true });
-    const ch = b.querySelector('.chev'); if (ch) ch.remove();
+    const card = el('div', 'glass', '');
+    card.style.cssText = 'padding:12px;display:flex;flex-direction:column;gap:6px;margin-bottom:8px';
     const tid = n.data && (n.data.ticket_id || n.data.ticketId);
     if (tid) {
-      b.style.cursor = 'pointer';
-      const openBtn = el('button','btn glass','ОТКРЫТЬ ЗАЯВКУ');
-      openBtn.style.marginTop = '6px';
-      openBtn.addEventListener('click', () => { state.currentTicket = tid; showScreen('ticket'); });
-      b.appendChild(openBtn);
-      b.addEventListener('click', () => { state.currentTicket = tid; showScreen('ticket'); });
+      card.style.cursor = 'pointer';
+      card.addEventListener('click', () => { state.currentTicket = tid; showScreen('ticket'); });
     }
-    root.appendChild(b);
+    card.innerHTML = '<div style="font-weight:800;font-size:14px">' + (n.title || 'Уведомление') + '</div>' +
+      '<div style="font-size:13px;color:var(--muted)">' + (n.body || '') + (when ? ' · ' + when : '') + '</div>';
+    if (state.role === 'developer') {
+      const del = el('button','btn glass','УДАЛИТЬ');
+      del.style.cssText = 'align-self:flex-start;margin-top:4px';
+      del.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        try { const {status,body} = await api('DELETE','/api/notifications/' + n.id); if (status===200 && body.ok) { toast('Удалено','success'); SCREEN_RENDERERS.notif(); } else toast((body && body.error) || 'Ошибка'); } catch(e){ toast('Ошибка'); }
+      });
+      card.appendChild(del);
+    }
+    root.appendChild(card);
   });
-  try { await api('POST','/api/notifications/read'); } catch(e){}
+  try { await api('POST','/api/notifications/read'); state.notifCount = 0; updateTopbar(); } catch(e){}
   const back = el('button','btn','НАЗАД');
   back.style.marginTop = '8px';
-  back.addEventListener('click', () => showScreen(state.currentScreen === 'notif' ? 'home' : 'home'));
+  back.addEventListener('click', () => showScreen('home'));
   root.appendChild(back);
 };
 
@@ -1200,7 +1207,6 @@ async function init() {
     n.addEventListener('click', () => showScreen(n.dataset.nav));
   });
   $('icon-bell').innerHTML = icon('bell', 18);
-  const bell2 = $('icon-bell'); if (bell2) { bell2.style.cursor='pointer'; bell2.onclick = () => showScreen('notif'); }
   const bellBtn = $('tb-bell'); if (bellBtn) { bellBtn.style.cursor='pointer'; bellBtn.onclick = () => showScreen('notif'); }
   showScreen('home');
   if (!DEMO) loadMe();

@@ -205,8 +205,8 @@ body { font-weight: 500; }
   border: 2.5px solid var(--accent);
 }
 .player-card .level-icon {
-  position: absolute; right: -8px; bottom: -9px;
-  width: 28px; height: 28px; pointer-events: none;
+  position: absolute; right: 2px; bottom: 2px;
+  width: 18px; height: 18px; pointer-events: none;
 }
 .player-card .deco {
   position: absolute; inset: -24%; width: 148%; height: 148%;

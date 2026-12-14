@@ -739,6 +739,20 @@ def notifications_read():
     return _json(True)
 
 
+@bp.route("/api/notifications/<int:nid>", methods=["DELETE"])
+def notification_delete(nid):
+    auth = _require_role("developer")
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True)
+    db = get_db()
+    db.execute("DELETE FROM notifications WHERE id=?", (nid,))
+    db.commit()
+    return _json(True)
+
+
 # ---- search/match (Step 2) ----
 def _match_to_dict(m, db):
     t1 = json.loads(m["team1_ids"] or "[]")
@@ -1440,7 +1454,7 @@ def ticket_messages(tik):
         u = db.execute("SELECT telegram_id,nick,avatar,role FROM users WHERE telegram_id=?", (r["sender_id"],)).fetchone()
         items.append({"id": r["id"], "sender_id": r["sender_id"], "role": r["role"], "text": r["text"], "attachment": r["attachment"], "ts": r["ts"],
                      "sender": {"id": r["sender_id"], "nick": (u["nick"] if u else "?"), "avatar": (u["avatar"] if u else ""), "role": (u["role"] if u else r["role"])} })
-    return _json(True, items=items, ticket={"id": t["id"], "status": t["status"], "assigned_to": t["assigned_to"], "title": t["title"], "category": t["category"]})
+    return _json(True, items=items, ticket={"id": t["id"], "user_id": t["user_id"], "status": t["status"], "assigned_to": t["assigned_to"], "title": t["title"], "category": t["category"]})
 
 
 @bp.route("/api/tickets/<int:tik>/reply", methods=["POST"])
@@ -1895,8 +1909,9 @@ def admin_promo_create():
         return _json(True)
     data = request.get_json(silent=True) or {}
     db = get_db()
+    code = (data.get("code") or "").strip().upper()
     db.execute("INSERT INTO promo_codes(code,type,value,limit_total,limit_per_user,expires_at,enabled,created_by,ts) VALUES(?,?,?,?,?,?,?,?,?)",
-               (data.get("code"), data.get("type", "discount"), data.get("value"), data.get("limit_total", 0), data.get("limit_per_user", 0), data.get("expires_at", 0), 1, tid, int(time.time())))
+               (code, data.get("type", "discount"), data.get("value"), data.get("limit_total", 0), data.get("limit_per_user", 0), data.get("expires_at", 0), 1, tid, int(time.time())))
     db.commit()
     return _json(True)
 
