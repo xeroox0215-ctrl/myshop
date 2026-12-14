@@ -200,6 +200,7 @@ function initTelegram() {
 function fillNavIcons() {
   $('ni-home').innerHTML = icon('play');
   $('ni-rating').innerHTML = icon('trophy');
+  $('ni-dm').innerHTML = icon('chat');
   $('ni-shop').innerHTML = icon('bag');
   $('ni-profile').innerHTML = icon('user');
   $('ni-more').innerHTML = icon('dots');
@@ -211,6 +212,7 @@ const FULLSCREEN = new Set(['search','matchfound','mapvote','side','match','resu
 function showScreen(name) {
   state.prevScreen = state.currentScreen;
   if (name !== 'ticket' && state._ticketPoll) { clearInterval(state._ticketPoll); state._ticketPoll = null; }
+  if (name !== 'dmchat' && state._dmPoll) { clearInterval(state._dmPoll); state._dmPoll = null; }
   if (name !== 'profile') state.profileViewId = null;
   document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
   const scr = $('screen-' + name);
@@ -326,6 +328,21 @@ SCREEN_RENDERERS.home = function () {
   lvlTile.querySelector('.tile-icon').innerHTML = '<img src="' + levelIcon(state.user.level) + '" style="width:22px;height:22px">';
   tiles.appendChild(lvlTile);
   root.appendChild(tiles);
+
+  // Баннер мута на главном (приём компоновки референса, стиль и тексты — наши)
+  if (!DEMO && state.activeMute && state.role !== 'admin' && state.role !== 'developer') {
+    const mb = el('div', 'mute-banner', '');
+    const mbIcon = el('div',''); mbIcon.style.cssText = 'flex:0 0 auto;display:flex;color:#FF8A7A'; mbIcon.innerHTML = icon('mute',26);
+    const mbBody = el('div',''); mbBody.style.flex = '1'; mbBody.style.minWidth = '0';
+    const mbT = el('div','mute-banner-title mb-title', 'Вы замучены');
+    const mbS = el('div','mb-sub', '');
+    const untilTxt = state.activeMute.expires_at ? ('до ' + new Date(state.activeMute.expires_at * 1000).toLocaleString('ru-RU')) : 'навсегда';
+    mbS.textContent = (state.activeMute.reason || 'Причина не указана') + ' · ' + untilTxt + '. Нажмите для подробностей.';
+    mbBody.appendChild(mbT); mbBody.appendChild(mbS);
+    mb.appendChild(mbIcon); mb.appendChild(mbBody);
+    mb.addEventListener('click', () => { state.supportDraft = { subject: 'Обжалование мута', message: 'Прошу рассмотреть мут. Причина: ' + (state.activeMute.reason || '') }; showScreen('support'); });
+    root.appendChild(mb);
+  }
 
   // главная кнопка ИГРАТЬ: при активном бане — серая с замком, клик показывает детали бана
   const isLocked = !DEMO && state.activeBan && state.role !== 'admin' && state.role !== 'developer';
@@ -681,6 +698,12 @@ SCREEN_RENDERERS.profile = async function () {
   } else {
     const back = el('button','btn','НАЗАД');
     back.style.marginTop = '8px';
+    const writeBtn = el('button','btn primary','НАПИСАТЬ');
+    writeBtn.style.marginTop = '8px';
+    writeBtn.addEventListener('click', async () => {
+      try { const r = await api('POST','/api/dm/open', {user_id: u.tgId}); if (r.status === 200 && r.body.ok) { state.currentDm = r.body.thread_id; state.currentDmOther = {telegram_id: u.tgId, nick: u.name, avatar: u.avatar, level: u.level}; state.profileViewId = null; showScreen('dmchat'); } else toastError(r.body); } catch(e){ toast('Ошибка соединения'); }
+    });
+    root.appendChild(writeBtn);
     back.addEventListener('click', () => { state.profileViewId = null; showScreen(state.prevScreen || 'ticket'); });
     root.appendChild(back);
   }
@@ -1176,6 +1199,183 @@ SCREEN_RENDERERS.ticket = async function () {
       await SCREEN_RENDERERS.ticket();
     } catch (e) {}
   }, 2500);
+};
+
+// ---------- экраны: Личные сообщения ----------
+SCREEN_RENDERERS.dm = async function () {
+  const root = $('screen-dm');
+  root.innerHTML = '';
+  root.appendChild(el('div', 'screen-title', 'Сообщения'));
+  if (DEMO) { root.appendChild(emptyState(icon('chat',32), 'Демо-режим')); return; }
+  // поиск игрока для нового чата
+  const searchInp = el('input', 'input', ''); searchInp.placeholder = 'Найти игрока, чтобы написать\u2026'; searchInp.style.marginBottom = '8px';
+  root.appendChild(searchInp);
+  const searchRes = el('div', '', '');
+  root.appendChild(searchRes);
+  let searchTimer = null;
+  searchInp.addEventListener('input', () => {
+    clearTimeout(searchTimer);
+    const q = searchInp.value.trim();
+    searchRes.innerHTML = '';
+    if (q.length < 2) return;
+    searchTimer = setTimeout(async () => {
+      try {
+        const {body} = await api('GET', '/api/users/search?q=' + encodeURIComponent(q));
+        const items = (body && body.ok) ? (body.items || []) : [];
+        if (!items.length) { searchRes.appendChild(emptyState(icon('user',32), 'Не найдено')); return; }
+        items.forEach(u => {
+          const row = el('div', 'glass dm-row', '');
+          row.appendChild(dmAvatarEl(u.avatar, u.level));
+          const b = el('div', 'dm-body', '');
+          const nm = el('div', 'dm-name', ''); nm.textContent = u.nick || '—';
+          const sb = el('div', '', ''); sb.style.cssText = 'font-size:12px;color:var(--muted)'; sb.textContent = 'ID ' + (u.short_id || '—');
+          b.appendChild(nm); b.appendChild(sb); row.appendChild(b);
+          row.addEventListener('click', async () => {
+            const r = await api('POST', '/api/dm/open', {user_id: u.telegram_id});
+            if (r.status === 200 && r.body.ok) { state.currentDm = r.body.thread_id; state.currentDmOther = u; showScreen('dmchat'); }
+            else toastError(r.body);
+          });
+          searchRes.appendChild(row);
+        });
+      } catch(e){ toast('Ошибка соединения'); }
+    }, 300);
+  });
+  // список чатов
+  const listBox = el('div', '', '');
+  root.appendChild(listBox);
+  let threads = [];
+  try { const {body} = await api('GET', '/api/dm/threads'); if (body && body.ok) threads = body.items || []; } catch(e){}
+  if (!threads.length) listBox.appendChild(emptyState(icon('chat',32), 'Чатов пока нет. Найдите игрока выше.'));
+  threads.forEach(th => {
+    const row = el('div', 'glass dm-row', '');
+    row.appendChild(dmAvatarEl(th.other_avatar, th.other_level));
+    const b = el('div', 'dm-body', '');
+    const nm = el('div', 'dm-name', ''); nm.textContent = th.other_nick || '—';
+    const lt = el('div', 'dm-last', ''); lt.textContent = th.last_text || 'Нет сообщений';
+    b.appendChild(nm); b.appendChild(lt); row.appendChild(b);
+    if (th.last_ts) {
+      const tm = el('div', '', ''); tm.style.cssText = 'flex:0 0 auto;font-size:11px;color:var(--muted)';
+      tm.textContent = new Date(th.last_ts * 1000).toLocaleTimeString('ru-RU', {hour: '2-digit', minute: '2-digit'});
+      row.appendChild(tm);
+    }
+    if (th.unread > 0) { const bd = el('div', 'dm-badge', String(th.unread)); row.appendChild(bd); }
+    row.addEventListener('click', () => {
+      state.currentDm = th.id;
+      state.currentDmOther = {telegram_id: th.other_id, nick: th.other_nick, avatar: th.other_avatar, level: th.other_level};
+      showScreen('dmchat');
+    });
+    listBox.appendChild(row);
+  });
+};
+function dmAvatarEl(avatar, level) {
+  const wrap = el('div', ''); wrap.style.cssText = 'position:relative;width:48px;height:48px;flex:0 0 48px';
+  const img = el('img', ''); img.src = avatar || 'assets/avatar/flare-faceit-avatar.png';
+  img.style.cssText = 'width:48px;height:48px;border-radius:29%;object-fit:cover;border:2px solid rgba(255,255,255,.2)';
+  wrap.appendChild(img);
+  if (level) {
+    const li = el('img', ''); li.src = levelIcon(level);
+    li.style.cssText = 'position:absolute;right:1px;bottom:1px;width:17px;height:17px;pointer-events:none';
+    wrap.appendChild(li);
+  }
+  return wrap;
+}
+SCREEN_RENDERERS.dmchat = async function () {
+  const root = $('screen-dmchat');
+  root.innerHTML = '';
+  const tidThread = state.currentDm;
+  const other = state.currentDmOther || {};
+  root.appendChild(el('div', 'screen-title', 'Чат'));
+  if (DEMO || !tidThread) { root.appendChild(emptyState(icon('chat',32), 'Нет данных')); return; }
+  const head = el('div', 'glass', '');
+  head.style.cssText = 'padding:10px 12px;display:flex;align-items:center;gap:10px';
+  head.appendChild(dmAvatarEl(other.avatar, other.level));
+  const hb = el('div', ''); hb.style.cssText = 'flex:1;min-width:0';
+  const hn = el('div', ''); hn.style.cssText = 'font-weight:800;font-size:15px;overflow-wrap:anywhere'; hn.textContent = other.nick || '—';
+  hb.appendChild(hn); head.appendChild(hb);
+  const blockBtn = el('button', 'btn glass inline compact', 'ЗАБЛОКИРОВАТЬ');
+  blockBtn.addEventListener('click', async () => {
+    try { const r = await api('POST', '/api/blocks', {target_id: other.telegram_id}); if (r.status === 200 && r.body.ok) { toast('Пользователь заблокирован', 'success'); showScreen('dm'); } else toastError(r.body); } catch(e){ toast('Ошибка соединения'); }
+  });
+  head.appendChild(blockBtn);
+  root.appendChild(head);
+
+  let msgs = [];
+  try { const {body} = await api('GET', '/api/dm/' + tidThread + '/messages'); if (body && body.ok) msgs = body.items || []; } catch(e){}
+  const list = el('div', 'glass', '');
+  list.id = 'dm-msg-list';
+  list.style.cssText = 'padding:10px;display:flex;flex-direction:column;gap:8px;max-height:62vh;min-height:36vh;overflow:auto';
+  if (!msgs.length) list.appendChild(emptyState(icon('chat',32), 'Сообщений нет'));
+  const isStaff = state.role === 'helper' || state.role === 'admin' || state.role === 'developer';
+  msgs.forEach(m => {
+    const isMe = String(m.sender_id) === String(state.user.tgId);
+    const row = el('div', '');
+    row.style.cssText = 'display:flex;flex-direction:column;gap:2px;max-width:92%;' + (isMe ? 'align-self:flex-end;align-items:flex-end' : 'align-self:flex-start;align-items:flex-start');
+    const bubble = el('div', '');
+    bubble.style.cssText = 'padding:8px 10px;border-radius:12px;background:' + (isMe ? 'rgba(255,122,26,.15)' : 'rgba(255,255,255,.06)') + ';font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere';
+    bubble.textContent = m.hidden ? 'Сообщение скрыто' : (m.text || '');
+    if (m.hidden) bubble.style.cssText += ';font-style:italic;color:var(--muted)';
+    row.appendChild(bubble);
+    if (m.ts) {
+      const tm = el('div', ''); tm.style.cssText = 'font-size:10px;color:var(--muted)';
+      tm.textContent = new Date(m.ts * 1000).toLocaleTimeString('ru-RU', {hour: '2-digit', minute: '2-digit'});
+      row.appendChild(tm);
+    }
+    if (!m.hidden && !isMe) {
+      const rep = el('button', 'btn glass inline compact', 'ЖАЛОБА');
+      rep.style.fontSize = '11px'; rep.style.padding = '5px 10px';
+      rep.addEventListener('click', async () => {
+        rep.disabled = true;
+        try { const r = await api('POST', '/api/dm/' + tidThread + '/messages/' + m.id + '/report', {}); if (r.status === 200 && r.body.ok) toast('Жалоба отправлена', 'success'); else toastError(r.body); } catch(e){ toast('Ошибка соединения'); }
+        rep.disabled = false;
+      });
+      row.appendChild(rep);
+    }
+    if (isStaff && !m.hidden) {
+      const hide = el('button', 'btn danger inline compact', 'СКРЫТЬ');
+      hide.style.fontSize = '11px'; hide.style.padding = '5px 10px';
+      hide.addEventListener('click', async () => {
+        hide.disabled = true;
+        try { const r = await api('POST', '/api/dm/' + tidThread + '/messages/' + m.id + '/hide', {}); if (r.status === 200 && r.body.ok) { toast('Сообщение скрыто', 'success'); await SCREEN_RENDERERS.dmchat(); } else toastError(r.body); } catch(e){ toast('Ошибка соединения'); }
+        hide.disabled = false;
+      });
+      row.appendChild(hide);
+    }
+    list.appendChild(row);
+  });
+  root.appendChild(list);
+  setTimeout(() => { list.scrollTop = list.scrollHeight; }, 50);
+
+  const inp = el('textarea', 'input', ''); inp.id = 'dm-input'; inp.placeholder = 'Сообщение';
+  inp.style.cssText = 'min-height:52px;margin-top:8px;resize:none';
+  root.appendChild(inp);
+  const sendBtn = el('button', 'btn primary', 'ОТПРАВИТЬ');
+  sendBtn.style.marginTop = '8px';
+  sendBtn.addEventListener('click', async () => {
+    const text = inp.value.trim(); if (!text || sendBtn.disabled) return;
+    sendBtn.disabled = true;
+    try { const r = await api('POST', '/api/dm/' + tidThread + '/send', {text}); if (r.status === 200 && r.body.ok) { inp.value = ''; await SCREEN_RENDERERS.dmchat(); } else toastError(r.body); } catch(e){ toast('Ошибка соединения'); }
+    sendBtn.disabled = false;
+  });
+  root.appendChild(sendBtn);
+  const back = el('button', 'btn glass', 'НАЗАД');
+  back.style.marginTop = '8px';
+  back.addEventListener('click', () => { if (state._dmPoll) { clearInterval(state._dmPoll); state._dmPoll = null; } showScreen('dm'); });
+  root.appendChild(back);
+
+  state._dmSig = msgs.length + ':' + (msgs.length ? msgs[msgs.length - 1].id : 0);
+  if (state._dmPoll) clearInterval(state._dmPoll);
+  state._dmPoll = setInterval(async () => {
+    if (state.currentScreen !== 'dmchat' || state.currentDm !== tidThread) { clearInterval(state._dmPoll); state._dmPoll = null; return; }
+    try {
+      const {body} = await api('GET', '/api/dm/' + tidThread + '/messages');
+      if (!body || !body.ok) return;
+      const nm = body.items || [];
+      const sig = nm.length + ':' + (nm.length ? nm[nm.length - 1].id : 0);
+      if (sig === state._dmSig) return;
+      state._dmSig = sig;
+      await SCREEN_RENDERERS.dmchat();
+    } catch(e){}
+  }, 3000);
 };
 
 // ---------- экран: Уведомления ----------

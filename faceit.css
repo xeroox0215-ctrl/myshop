@@ -85,8 +85,15 @@ body { font-weight: 500; }
 
 /* ---------- заголовок экрана ---------- */
 .screen-title {
-  font-size: 22px; font-weight: 800; text-transform: uppercase;
-  letter-spacing: .02em; margin: 4px 2px 2px;
+  /* Крупный курсивный дисплейный заголовок (приём компоновки, шрифт и палитра — наши) */
+  font-size: 30px; font-weight: 800; font-style: italic; text-transform: uppercase;
+  letter-spacing: -.01em; line-height: 1.05; margin: 6px 2px 10px;
+  padding-bottom: 8px; position: relative; overflow-wrap: anywhere;
+}
+.screen-title::after {
+  content: ''; position: absolute; left: 1px; bottom: 0;
+  width: 52px; height: 4px; border-radius: 2px;
+  background: linear-gradient(90deg, var(--accent), transparent);
 }
 .section-title {
   display: flex; align-items: center; gap: 8px;
@@ -184,8 +191,23 @@ body { font-weight: 500; }
   cursor: pointer; color: var(--text); transition: all 120ms var(--ease);
 }
 .chip.active {
-  border-color: var(--accent); background: rgba(255,122,26,.14); color: var(--accent);
+  border-color: transparent; background: linear-gradient(135deg, #FF8A2A, #F2640A);
+  color: #1A0B00; box-shadow: 0 4px 16px rgba(255,106,0,.35);
 }
+.mute-banner {
+  display: flex; align-items: center; gap: 12px; cursor: pointer;
+  padding: 14px 16px; border-radius: var(--radius-banner);
+  background: linear-gradient(120deg, rgba(255,74,61,.18), rgba(255,122,26,.08));
+  border: 1px solid rgba(255,74,61,.45); color: var(--text);
+  animation: floaty 4.5s ease-in-out infinite;
+}
+.mute-banner .mb-title { font-weight: 800; font-size: 15px; font-style: italic; text-transform: uppercase; color: #FF8A7A; overflow-wrap: anywhere; }
+.mute-banner .mb-sub { font-size: 12px; color: var(--muted); margin-top: 2px; overflow-wrap: anywhere; }
+.dm-row { display: flex; align-items: center; gap: 12px; padding: 12px; cursor: pointer; }
+.dm-row .dm-body { flex: 1; min-width: 0; }
+.dm-row .dm-name { font-weight: 800; font-size: 15px; overflow-wrap: anywhere; }
+.dm-row .dm-last { font-size: 13px; color: var(--muted); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dm-badge { flex: 0 0 auto; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; background: var(--red); color: #fff; font-size: 11px; font-weight: 800; display: flex; align-items: center; justify-content: center; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 
 /* ---------- карточка игрока ---------- */
@@ -324,7 +346,12 @@ body { font-weight: 500; }
 .nav-item .nav-circle svg { width: 20px; height: 20px; }
 .nav-item .nav-text { font-size: 10px; font-weight: 700; }
 .nav-item.active { color: var(--accent); }
-.nav-item.active .nav-circle { background: rgba(255,122,26,.14); }
+.nav-item.active .nav-circle {
+  background: rgba(255,122,26,.20);
+  border: 1.5px solid var(--accent);
+  box-shadow: 0 0 16px rgba(255,122,26,.45), inset 0 0 10px rgba(255,122,26,.25);
+}
+.nav-item .nav-circle { border: 1.5px solid transparent; }
 
 /* ---------- уведомление матч найден ---------- */
 .match-found-bar {

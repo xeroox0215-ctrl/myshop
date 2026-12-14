@@ -85,6 +85,11 @@ def init_db():
             conn.commit()
         except Exception:
             pass
+    try:
+        conn.execute("ALTER TABLE dm_messages ADD COLUMN hidden INTEGER DEFAULT 0")
+        conn.commit()
+    except Exception:
+        pass
     # config defaults
     for k, v in CONFIG_DEFAULTS.items():
         conn.execute("INSERT OR IGNORE INTO config(key,value) VALUES(?,?)", (k, v))
@@ -274,7 +279,8 @@ CREATE TABLE IF NOT EXISTS dm_messages (
   text TEXT,
   attachment TEXT,
   ts INTEGER,
-  read INTEGER DEFAULT 0
+  read INTEGER DEFAULT 0,
+  hidden INTEGER DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS blocks (
   blocker_id INTEGER,
@@ -1662,10 +1668,10 @@ def dm_threads():
     items = []
     for r in rows:
         other = r["user_b"] if r["user_a"] == tid else r["user_a"]
-        u = db.execute("SELECT nick FROM users WHERE telegram_id=?", (other,)).fetchone()
-        last = db.execute("SELECT text,ts FROM dm_messages WHERE thread_id=? ORDER BY ts DESC LIMIT 1", (r["id"],)).fetchone()
-        unread = db.execute("SELECT COUNT(*) c FROM dm_messages WHERE thread_id=? AND sender_id!=? AND read=0", (r["id"], tid)).fetchone()["c"]
-        items.append({"id": r["id"], "other_id": other, "other_nick": u["nick"] if u else "?", "last_text": last["text"] if last else "", "last_ts": last["ts"] if last else 0, "unread": unread})
+        u = db.execute("SELECT nick,avatar,level,short_id FROM users WHERE telegram_id=?", (other,)).fetchone()
+        last = db.execute("SELECT text,ts FROM dm_messages WHERE thread_id=? AND hidden=0 ORDER BY ts DESC LIMIT 1", (r["id"],)).fetchone()
+        unread = db.execute("SELECT COUNT(*) c FROM dm_messages WHERE thread_id=? AND sender_id!=? AND read=0 AND hidden=0", (r["id"], tid)).fetchone()["c"]
+        items.append({"id": r["id"], "other_id": other, "other_nick": u["nick"] if u else "?", "other_avatar": (u["avatar"] if u else "") or "", "other_level": u["level"] if u else 1, "other_short_id": u["short_id"] if u else None, "last_text": last["text"] if last else "", "last_ts": last["ts"] if last else 0, "unread": unread})
     return _json(True, items=items)
 
 
@@ -1706,13 +1712,17 @@ def dm_messages(tid_thread):
         return _json(True, items=[])
     db = get_db()
     t = db.execute("SELECT * FROM dm_threads WHERE id=?", (tid_thread,)).fetchone()
-    if not t or (t["user_a"] != tid and t["user_b"] != tid):
+    is_participant = bool(t) and (t["user_a"] == tid or t["user_b"] == tid)
+    if not t or (not is_participant and not has_role(role, "helper")):
         return _json(False, error="forbidden"), 403
-    # mark read
-    db.execute("UPDATE dm_messages SET read=1 WHERE thread_id=? AND sender_id!=?", (tid_thread, tid))
+    # mark read (только для участника)
+    if is_participant:
+        db.execute("UPDATE dm_messages SET read=1 WHERE thread_id=? AND sender_id!=?", (tid_thread, tid))
     db.commit()
-    rows = db.execute("SELECT * FROM dm_messages WHERE thread_id=? ORDER BY ts ASC LIMIT 200", (tid_thread,)).fetchall()
-    items = [{"id": r["id"], "sender_id": r["sender_id"], "text": r["text"], "attachment": r["attachment"], "ts": r["ts"], "read": r["read"]} for r in rows]
+    is_staff = has_role(role, "helper")
+    q = "SELECT * FROM dm_messages WHERE thread_id=?" + ("" if is_staff else " AND hidden=0") + " ORDER BY ts ASC LIMIT 200"
+    rows = db.execute(q, (tid_thread,)).fetchall()
+    items = [{"id": r["id"], "sender_id": r["sender_id"], "text": r["text"], "attachment": r["attachment"], "ts": r["ts"], "read": r["read"], "hidden": int(r["hidden"] or 0)} for r in rows]
     return _json(True, items=items)
 
 
@@ -1746,6 +1756,75 @@ def dm_send(tid_thread):
     db.execute("INSERT INTO dm_messages(thread_id,sender_id,text,attachment,ts) VALUES(?,?,?,?,?)", (tid_thread, tid, text, data.get("attachment"), int(time.time())))
     db.commit()
     return _json(True)
+
+
+@bp.route("/api/dm/<int:tid_thread>/messages/<int:mid>/report", methods=["POST"])
+def dm_report(tid_thread, mid):
+    """Жалоба участника на сообщение в ЛС -> запись в complaints (match_id=0)."""
+    auth = _require_auth()
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True)
+    if not has_role(role, "admin") and (is_banned(tid) or is_muted(tid)):
+        return _json(False, error="banned_or_muted"), 403
+    db = get_db()
+    t = db.execute("SELECT * FROM dm_threads WHERE id=?", (tid_thread,)).fetchone()
+    if not t or (t["user_a"] != tid and t["user_b"] != tid):
+        return _json(False, error="forbidden"), 403
+    m = db.execute("SELECT * FROM dm_messages WHERE id=? AND thread_id=?", (mid, tid_thread)).fetchone()
+    if not m:
+        return _json(False, error="not_found"), 404
+    if m["sender_id"] == tid:
+        return _json(False, error="forbidden"), 403
+    existing = db.execute("SELECT 1 FROM complaints WHERE reporter_id=? AND target_id=? AND match_id=0 AND status='active'", (tid, m["sender_id"])).fetchone()
+    if existing:
+        return _json(False, error="duplicate"), 409
+    data = request.get_json(silent=True) or {}
+    db.execute("INSERT INTO complaints(reporter_id,target_id,match_id,reason,comment,screenshot,status,ts) VALUES(?,?,?,?,?,?,?,?)",
+               (tid, m["sender_id"], 0, "Сообщение в ЛС", data.get("comment", ""), None, "active", int(time.time())))
+    db.commit()
+    return _json(True)
+
+
+@bp.route("/api/dm/<int:tid_thread>/messages/<int:mid>/hide", methods=["POST"])
+def dm_hide(tid_thread, mid):
+    """Хелпер скрывает сообщение в ЛС; действие пишется в audit_log."""
+    auth = _require_role("helper")
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True)
+    db = get_db()
+    m = db.execute("SELECT * FROM dm_messages WHERE id=? AND thread_id=?", (mid, tid_thread)).fetchone()
+    if not m:
+        return _json(False, error="not_found"), 404
+    db.execute("UPDATE dm_messages SET hidden=1 WHERE id=?", (mid,))
+    db.commit()
+    audit(tid, "dm_hide", m["sender_id"], None, {"message_id": mid, "thread_id": tid_thread})
+    return _json(True)
+
+
+@bp.route("/api/users/search")
+def users_search():
+    """Поиск игрока для нового ЛС: ник / short_id / telegram_id. До 10 результатов, себя исключаем."""
+    auth = _require_auth()
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True, items=[])
+    q = (request.args.get("q") or "").strip()
+    if len(q) < 2:
+        return _json(True, items=[])
+    db = get_db()
+    rows = db.execute(
+        "SELECT telegram_id,short_id,nick,avatar,level,role FROM users WHERE telegram_id!=? AND (nick LIKE ? OR CAST(short_id AS TEXT)=? OR CAST(telegram_id AS TEXT)=?) ORDER BY elo DESC LIMIT 10",
+        (tid, f"%{q}%", q, q)).fetchall()
+    items = [{"telegram_id": r["telegram_id"], "short_id": r["short_id"], "nick": r["nick"], "avatar": r["avatar"] or "", "level": r["level"], "role": r["role"]} for r in rows]
+    return _json(True, items=items)
 
 
 @bp.route("/api/blocks", methods=["POST"])
