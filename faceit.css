@@ -170,6 +170,46 @@ html, body {
 .social-btn:hover { filter: brightness(1.08); }
 .social-btn:active { transform: scale(0.97); }
 
+/* ---- капсульный анимированный баннер (из Xerox Shop, адаптировано) ---- */
+.capsule-banner {
+  position: relative;
+  width: 100%;
+  height: 44px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 85, 0, 0.25);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 6px 18px rgba(0,0,0,0.3);
+}
+.capsule-track {
+  display: flex;
+  width: 200%;
+  height: 100%;
+  transition: transform 0.6s cubic-bezier(0.4, 0, 0.2, 1);
+  will-change: transform;
+}
+.capsule-slide {
+  width: 50%;
+  height: 100%;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  color: #fff;
+  font-weight: 800;
+  font-size: 13px;
+  letter-spacing: 0.2px;
+  cursor: pointer;
+  background: linear-gradient(110deg, rgba(255,85,0,0.55), rgba(255,138,61,0.25), rgba(255,85,0,0.55));
+  background-size: 200% 100%;
+  animation: capsuleShine 4s linear infinite;
+}
+@keyframes capsuleShine {
+  0% { background-position: 0% 50%; }
+  100% { background-position: 200% 50%; }
+}
+
 /* ---- нижняя панель игрока ---- */
 .bottom-panel {
   margin-top: auto;

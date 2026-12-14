@@ -27,6 +27,13 @@
             <img class="top-level" src="assets/faceit/level-7.svg" alt="Уровень 7">
         </header>
 
+        <div class="capsule-banner" id="capsule-banner">
+            <div class="capsule-track" id="capsule-track">
+                <div class="capsule-slide">📣 Новости и ивенты Flare Faceit</div>
+                <div class="capsule-slide">🔥 Промокод WINTER — скидка 10%</div>
+            </div>
+        </div>
+
         <section class="social-banner">
             <div class="social-title">Наши официальные соц сети</div>
             <div class="social-sub">Подписывайся — новости, ивенты, розыгрыши</div>
@@ -49,6 +56,17 @@
             </div>
         </section>
     </div>
+    <script>
+        (function () {
+            const track = document.getElementById('capsule-track');
+            if (!track) return;
+            let i = 0;
+            setInterval(function () {
+                i = (i + 1) % 2;
+                track.style.transform = 'translateX(' + (-i * 50) + '%)';
+            }, 4000);
+        })();
+    </script>
 </body>
 </html>
 "
