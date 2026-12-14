@@ -92,9 +92,14 @@ async function api(path, options = {}) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), options.timeout || 25000);
     try {
+        const headers = {};
+        if (options.body) headers['Content-Type'] = 'application/json';
+        // Подпись Telegram: сервер берёт user_id только из неё.
+        const initData = tg?.initData || '';
+        if (initData) headers['X-Telegram-Init-Data'] = initData;
         const res = await fetch(API_BASE + path, {
             method: options.method || 'GET',
-            headers: options.body ? { 'Content-Type': 'application/json' } : undefined,
+            headers,
             body: options.body ? JSON.stringify(options.body) : undefined,
             signal: controller.signal
         });

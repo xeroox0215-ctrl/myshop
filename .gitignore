@@ -25,3 +25,5 @@ presence.json
 
 # Secrets
 .env
+
+.venv/
