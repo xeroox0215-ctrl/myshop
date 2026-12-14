@@ -77,6 +77,13 @@ def init_db():
     conn = sqlite3.connect(DB_PATH, timeout=30)
     conn.executescript(SCHEMA_SQL)
     conn.commit()
+    # migrations (add columns if missing)
+    for col, typ in (("map_vote_at", "INTEGER"), ("side_vote_at", "INTEGER"), ("host_deadline_at", "INTEGER"), ("found_at", "INTEGER")):
+        try:
+            conn.execute(f"ALTER TABLE matches ADD COLUMN {col} {typ}")
+            conn.commit()
+        except Exception:
+            pass
     # config defaults
     for k, v in CONFIG_DEFAULTS.items():
         conn.execute("INSERT OR IGNORE INTO config(key,value) VALUES(?,?)", (k, v))
@@ -468,11 +475,18 @@ def has_role(role, minimum):
 
 
 def cfg(key, default=None):
-    db = get_db()
+    try:
+        db = get_db()
+        close = False
+    except RuntimeError:
+        db = sqlite3.connect(DB_PATH, timeout=30)
+        db.row_factory = sqlite3.Row
+        close = True
     row = db.execute("SELECT value FROM config WHERE key=?", (key,)).fetchone()
-    if row:
-        return row["value"]
-    return default if default is not None else CONFIG_DEFAULTS.get(key)
+    val = row["value"] if row else (default if default is not None else CONFIG_DEFAULTS.get(key))
+    if close:
+        db.close()
+    return val
 
 
 def cfg_int(key, default=0):
@@ -492,12 +506,16 @@ def audit(actor_id, action, target_id=None, old=None, new=None):
 
 
 def notify(user_id, ntype, title, body="", data=None, clickable=1):
-    db = get_db()
+    try:
+        db = get_db(); close=False
+    except RuntimeError:
+        db = sqlite3.connect(DB_PATH, timeout=30); db.row_factory=sqlite3.Row; close=True
     db.execute(
         "INSERT INTO notifications(user_id,type,title,body,data_json,clickable,read,ts) VALUES(?,?,?,?,?,?,0,?)",
         (user_id, ntype, title, body, json.dumps(data) if data else None, clickable, int(time.time())),
     )
     db.commit()
+    if close: db.close()
 
 
 def is_banned(uid):
@@ -793,7 +811,7 @@ def match_join():
     db.execute("UPDATE matches SET team1_ids=?, team2_ids=? WHERE id=?", (json.dumps(t1), json.dumps(t2), m["id"]))
     # if 10 players -> found
     if len(t1) + len(t2) >= cfg_int("queue_size", 10):
-        db.execute("UPDATE matches SET status='found' WHERE id=?", (m["id"],))
+        db.execute("UPDATE matches SET status='found', found_at=? WHERE id=?", (int(time.time()), m["id"]))
     db.commit()
     m = db.execute("SELECT * FROM matches WHERE id=?", (m["id"],)).fetchone()
     return _json(True, match=_match_to_dict(m, db))
@@ -868,6 +886,8 @@ def match_confirm():
     new_status = "confirming"
     if len(confirmed) >= len(allp) and len(allp) > 0:
         new_status = "mapvote"
+        now = int(time.time())
+        db.execute("UPDATE matches SET map_vote_at=? WHERE id=? AND map_vote_at IS NULL", (now, mid))
         # assign host: most matches played, tie random
         if m["host_id"] is None:
             import random
@@ -918,7 +938,8 @@ def match_vote_map():
             import random
             pool = json.loads(m["map_votes"] or "{}").get("_pool", []) or []
             chosen = random.choice(pool) if pool else "Mirage"
-        db.execute("UPDATE matches SET map=?, status='side' WHERE id=?", (chosen, mid))
+        now = int(time.time())
+        db.execute("UPDATE matches SET map=?, status='side', side_vote_at=? WHERE id=?", (chosen, now, mid))
         db.commit()
     return _json(True)
 
@@ -953,7 +974,9 @@ def match_vote_side():
         else:
             import random
             chosen = random.choice(["КТ", "Т"])
-        db.execute("UPDATE matches SET side=?, status='host' WHERE id=?", (chosen, mid))
+        now = int(time.time())
+        deadline = now + cfg_int("host_code_timeout", 180)
+        db.execute("UPDATE matches SET side=?, status='host', host_deadline_at=? WHERE id=?", (chosen, deadline, mid))
         db.commit()
     return _json(True)
 
@@ -1920,3 +1943,200 @@ def _detect_image_type(data):
 # register upload serving in main.py via static? We'll add route in main.py.
 bp.add_url_rule  # placeholder
 """ end """
+
+
+# ---- background scheduler (timers persist via DB) ----
+def _bg_conn():
+    c = sqlite3.connect(DB_PATH, timeout=30)
+    c.row_factory = sqlite3.Row
+    return c
+
+
+def _process_matches():
+    try:
+        conn = _bg_conn()
+        now = int(time.time())
+        rows = conn.execute("SELECT * FROM matches WHERE status NOT IN ('finished','cancelled')").fetchall()
+        for m in rows:
+            mid = m["id"]
+            status = m["status"]
+            confirm_to = cfg_int("confirm_timeout", 30)
+            map_to = cfg_int("map_vote_timeout", 30)
+            side_to = cfg_int("side_vote_timeout", 30)
+            host_to = cfg_int("host_code_timeout", 180)
+            results_delay = cfg_int("results_open_delay", 600)
+            transfer_delay = cfg_int("helper_transfer_delay", 900)
+            if status in ("found", "confirming"):
+                found_at = m["found_at"] or m["created_at"] or now
+                if now - found_at >= confirm_to:
+                    confirmed = json.loads(m["confirmed_ids"] or "[]")
+                    t1 = json.loads(m["team1_ids"] or "[]")
+                    t2 = json.loads(m["team2_ids"] or "[]")
+                    allp = t1 + t2
+                    nonconf = [u for u in allp if u not in confirmed]
+                    conn.execute("UPDATE matches SET status='cancelled', cancel_reason='no_confirm' WHERE id=?", (mid,))
+                    conn.commit()
+                    # notify
+                    for u in allp:
+                        try:
+                            notify(u, "match_cancelled", "Матч отменён", "Не все подтвердили", {"match_id": mid}, 1)
+                        except Exception:
+                            pass
+            elif status == "mapvote":
+                started = m["map_vote_at"] or now
+                if now - started >= map_to:
+                    votes = json.loads(m["map_votes"] or "{}")
+                    t1 = json.loads(m["team1_ids"] or "[]")
+                    from collections import Counter
+                    c = Counter(votes.get(str(u)) for u in t1 if votes.get(str(u)))
+                    if c:
+                        top = max(c.values()); leaders = [mp for mp, n in c.items() if n == top]
+                        import random
+                        chosen = random.choice(leaders) if len(leaders) > 1 else leaders[0]
+                    else:
+                        import random
+                        chosen = "Mirage"
+                    conn.execute("UPDATE matches SET map=?, status='side', side_vote_at=? WHERE id=?", (chosen, now, mid))
+                    conn.commit()
+            elif status == "side":
+                started = m["side_vote_at"] or now
+                if now - started >= side_to:
+                    votes = json.loads(m["side_votes"] or "{}")
+                    t2 = json.loads(m["team2_ids"] or "[]")
+                    from collections import Counter
+                    c = Counter(votes.get(str(u)) for u in t2 if votes.get(str(u)))
+                    if c:
+                        top = max(c.values()); leaders = [s for s, n in c.items() if n == top]
+                        import random
+                        chosen = random.choice(leaders) if len(leaders) > 1 else leaders[0]
+                    else:
+                        import random
+                        chosen = random.choice(["КТ", "Т"])
+                    deadline = now + host_to
+                    conn.execute("UPDATE matches SET side=?, status='host', host_deadline_at=? WHERE id=?", (chosen, deadline, mid))
+                    conn.commit()
+            elif status == "host":
+                deadline = m["host_deadline_at"] or now
+                if now > deadline:
+                    # reassign host to next by matches
+                    allp = json.loads(m["team1_ids"] or "[]") + json.loads(m["team2_ids"] or "[]")
+                    cur_host = m["host_id"]
+                    idx = allp.index(cur_host) if cur_host in allp else -1
+                    nxt = allp[(idx + 1) % len(allp)] if allp else cur_host
+                    conn.execute("UPDATE matches SET host_id=?, host_deadline_at=? WHERE id=?", (nxt, now + host_to, mid))
+                    conn.commit()
+                    for u in allp:
+                        try:
+                            notify(u, "host_changed", "Смена хоста", "Новый хост назначен", {"match_id": mid}, 0)
+                        except Exception:
+                            pass
+            elif status == "running":
+                ro = m["results_open_at"] or 0
+                # auto-approve if all submitted and consistent
+                if ro and now >= ro:
+                    subs = conn.execute("SELECT * FROM match_players WHERE match_id=?", (mid,)).fetchall()
+                    t1 = json.loads(m["team1_ids"] or "[]")
+                    t2 = json.loads(m["team2_ids"] or "[]")
+                    if len(subs) >= len(t1) + len(t2) and len(subs) > 0:
+                        # check consistency
+                        t1wins = sum(1 for s in subs if s["user_id"] in t1 and s["submitted_result"] == 1)
+                        t2wins = sum(1 for s in subs if s["user_id"] in t2 and s["submitted_result"] == 1)
+                        winner = None
+                        if t1wins == len(t1) and t2wins == 0:
+                            winner = 1
+                        elif t2wins == len(t2) and t1wins == 0:
+                            winner = 2
+                        if winner:
+                            # apply elo by calling _apply_match_elo (needs db module-level)
+                            try:
+                                _apply_match_elo_db(conn, m, winner, None, "auto")
+                            except Exception as e:
+                                log.warning("auto elo err: %s", e)
+                            conn.execute("UPDATE matches SET status='finished', winner_team=? WHERE id=?", (winner, mid))
+                            conn.commit()
+                            for u in t1 + t2:
+                                try:
+                                    notify(u, "match_result", "Итог матча", f"+/- ELO", {"match_id": mid}, 1)
+                                except Exception:
+                                    pass
+                            continue
+                # transfer to helpers after delay
+                if ro and now >= ro + transfer_delay:
+                    conn.execute("UPDATE matches SET status='helper', helper_transfer_at=? WHERE id=?", (now, mid))
+                    conn.commit()
+                    for u in json.loads(m["team1_ids"] or "[]") + json.loads(m["team2_ids"] or "[]"):
+                        try:
+                            notify(u, "match_transferred", "Матч передан хелперам", "", {"match_id": mid}, 1)
+                        except Exception:
+                            pass
+        conn.close()
+    except Exception as e:
+        log.warning("bg process_matches err: %s", e)
+
+
+def _apply_match_elo_db(conn, m, winner_team, changed_by, reason):
+    # duplicate of _apply_match_elo but using conn directly
+    import json as _j
+    t1 = _j.loads(m["team1_ids"] or "[]")
+    t2 = _j.loads(m["team2_ids"] or "[]")
+    def avg(ids):
+        if not ids: return 1000
+        vals = [conn.execute("SELECT elo FROM users WHERE telegram_id=?", (u,)).fetchone()["elo"] for u in ids]
+        return sum(vals)/len(vals)
+    a1 = avg(t1); a2 = avg(t2)
+    ea1 = 1 / (1 + 10 ** ((a2 - a1) / 400))
+    ea2 = 1 - ea1
+    k = int(cfg("elo_k", "30") or 30)
+    for uid in t1:
+        before = conn.execute("SELECT elo FROM users WHERE telegram_id=?", (uid,)).fetchone()["elo"]
+        score = 1 if winner_team == 1 else 0
+        delta = round(k * (score - ea1))
+        after = before + delta
+        conn.execute("UPDATE users SET elo=?, level=? WHERE telegram_id=?", (after, elo_to_level(after), uid))
+        conn.execute("INSERT INTO elo_log(match_id,user_id,before_elo,after_elo,delta,reason,changed_by,ts) VALUES(?,?,?,?,?,?,?,?)", (m["id"], uid, before, after, delta, reason, changed_by, int(time.time())))
+        conn.execute("INSERT OR IGNORE INTO user_stats(user_id) VALUES(?)", (uid,))
+        conn.execute("UPDATE user_stats SET matches=matches+1, wins=wins+? WHERE user_id=?", (1 if winner_team==1 else 0, uid))
+    for uid in t2:
+        before = conn.execute("SELECT elo FROM users WHERE telegram_id=?", (uid,)).fetchone()["elo"]
+        score = 1 if winner_team == 2 else 0
+        delta = round(k * (score - ea2))
+        after = before + delta
+        conn.execute("UPDATE users SET elo=?, level=? WHERE telegram_id=?", (after, elo_to_level(after), uid))
+        conn.execute("INSERT INTO elo_log(match_id,user_id,before_elo,after_elo,delta,reason,changed_by,ts) VALUES(?,?,?,?,?,?,?,?)", (m["id"], uid, before, after, delta, reason, changed_by, int(time.time())))
+        conn.execute("INSERT OR IGNORE INTO user_stats(user_id) VALUES(?)", (uid,))
+        conn.execute("UPDATE user_stats SET matches=matches+1, wins=wins+? WHERE user_id=?", (1 if winner_team==2 else 0, uid))
+    conn.execute("UPDATE matches SET elo_applied=1 WHERE id=?", (m["id"],))
+    conn.commit()
+
+
+def _expire_loop():
+    try:
+        conn = _bg_conn()
+        now = int(time.time())
+        # expire bans
+        conn.execute("UPDATE bans SET status='expired' WHERE status='active' AND expires_at>0 AND expires_at<=?", (now,))
+        conn.execute("DELETE FROM mutes WHERE expires_at>0 AND expires_at<=?", (now,))
+        # sync user flags
+        for r in conn.execute("SELECT telegram_id FROM users").fetchall():
+            uid = r["telegram_id"]
+            ab = conn.execute("SELECT 1 FROM bans WHERE user_id=? AND status='active'", (uid,)).fetchone()
+            am = conn.execute("SELECT 1 FROM mutes WHERE user_id=? AND (expires_at=0 OR expires_at>?)", (uid, now)).fetchone()
+            conn.execute("UPDATE users SET is_banned=?, is_muted=? WHERE telegram_id=?", (1 if ab else 0, 1 if am else 0, uid))
+        conn.commit()
+        conn.close()
+    except Exception as e:
+        log.warning("expire loop err: %s", e)
+
+
+def _bg_loop():
+    while True:
+        try:
+            _process_matches()
+            _expire_loop()
+        except Exception as e:
+            log.warning("bg loop err: %s", e)
+        time.sleep(5)
+
+
+threading.Thread(target=_bg_loop, daemon=True, name="flare-bg").start()
+
