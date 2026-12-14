@@ -1364,7 +1364,8 @@ def ticket_create():
     for h in helpers:
         if data.get("target") == "developer" and not has_role(db.execute("SELECT role FROM users WHERE telegram_id=?", (h["telegram_id"],)).fetchone()["role"], "developer"):
             continue
-        notify(h["telegram_id"], "new_ticket", "Новая заявка", data.get("title", ""), {"ticket_id": tid_ticket}, 1)
+        subj = data.get("title") or data.get("subject") or ""
+        notify(h["telegram_id"], "new_ticket", "Новая заявка", subj, {"ticket_id": tid_ticket}, 1)
     return _json(True, ticket_id=tid_ticket)
 
 
@@ -1489,7 +1490,9 @@ def ticket_reply(tik):
     db.commit()
     # notify
     if t["user_id"] != tid:
-        notify(t["user_id"], "ticket_reply", "Ответ в заявке", text[:80], {"ticket_id": tik}, 1)
+        replier = db.execute("SELECT nick FROM users WHERE telegram_id=?", (tid,)).fetchone()
+        replier_nick = replier["nick"] if replier else "Хелпер"
+        notify(t["user_id"], "ticket_reply", "Ответ в заявке", replier_nick + ": " + text[:80], {"ticket_id": tik}, 1)
     return _json(True)
 
 
@@ -1550,8 +1553,11 @@ def ticket_close(tik):
     if t["user_id"] != tid:
         closer = db.execute("SELECT nick FROM users WHERE telegram_id=?", (tid,)).fetchone()
         closer_nick = closer["nick"] if closer else "Хелпер"
+        reason = data.get("reason", "")
+        msg = closer_nick + ": ваша заявка закрыта" + (" (" + reason + ")" if reason else "")
         db.execute("INSERT INTO ticket_messages(ticket_id,sender_id,role,text,attachment,ts) VALUES(?,?,?,?,?,?)",
-                   (tik, tid, role, closer_nick + ": ваша заявка закрыта", None, now))
+                   (tik, tid, role, msg, None, now))
+        notify(t["user_id"], "ticket_closed", "Заявка закрыта", msg, {"ticket_id": tik}, 1)
     db.commit()
     return _json(True)
 
