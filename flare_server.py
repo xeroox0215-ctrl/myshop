@@ -1354,7 +1354,7 @@ def ticket_create():
         return _json(False, error="rate_limit"), 429
     now = int(time.time())
     cur = db.execute("INSERT INTO tickets(user_id,target,category,title,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
-                     (tid, data.get("target", "helper"), data.get("category", "Другое"), data.get("title", ""), "open", now, now))
+                     (tid, data.get("target", "helper"), data.get("category", "Другое"), (data.get("title") or data.get("subject") or ""), "open", now, now))
     tid_ticket = cur.lastrowid
     db.execute("INSERT INTO ticket_messages(ticket_id,sender_id,role,text,attachment,ts) VALUES(?,?,?,?,?,?)",
                (tid_ticket, tid, "player", data.get("message", ""), data.get("screenshot"), now))
@@ -1434,7 +1434,11 @@ def ticket_messages(tik):
                (tik, tid, int(time.time())))
     db.commit()
     rows = db.execute("SELECT * FROM ticket_messages WHERE ticket_id=? AND hidden=0 ORDER BY ts ASC", (tik,)).fetchall()
-    items = [{"id": r["id"], "sender_id": r["sender_id"], "role": r["role"], "text": r["text"], "attachment": r["attachment"], "ts": r["ts"]} for r in rows]
+    items = []
+    for r in rows:
+        u = db.execute("SELECT telegram_id,nick,avatar,role FROM users WHERE telegram_id=?", (r["sender_id"],)).fetchone()
+        items.append({"id": r["id"], "sender_id": r["sender_id"], "role": r["role"], "text": r["text"], "attachment": r["attachment"], "ts": r["ts"],
+                     "sender": {"id": r["sender_id"], "nick": (u["nick"] if u else "?"), "avatar": (u["avatar"] if u else ""), "role": (u["role"] if u else r["role"])} })
     return _json(True, items=items, ticket={"id": t["id"], "status": t["status"], "assigned_to": t["assigned_to"], "title": t["title"], "category": t["category"]})
 
 
@@ -1826,10 +1830,16 @@ def admin_elo():
         return _json(True)
     data = request.get_json(silent=True) or {}
     target = data.get("target_id")
-    new_elo = int(data.get("elo"))
     reason = data.get("reason", "")
     db = get_db()
     before = db.execute("SELECT elo FROM users WHERE telegram_id=?", (target,)).fetchone()["elo"]
+    if "amount" in data and data.get("amount") not in (None, ""):
+        try:
+            new_elo = before + int(data.get("amount"))
+        except (ValueError, TypeError):
+            new_elo = int(data.get("elo"))
+    else:
+        new_elo = int(data.get("elo"))
     db.execute("UPDATE users SET elo=?, level=? WHERE telegram_id=?", (new_elo, elo_to_level(new_elo), target))
     db.execute("INSERT INTO elo_log(match_id,user_id,before_elo,after_elo,delta,reason,changed_by,ts) VALUES(?,?,?,?,?,?,?,?)",
                (None, target, before, new_elo, new_elo - before, reason, tid, int(time.time())))
