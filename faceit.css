@@ -271,9 +271,9 @@ body { font-weight: 500; }
   /* iOS-стиль: прозрачное матовое стекло, обычный шрифт, сверху по центру под шапкой */
   position: fixed; top: calc(env(safe-area-inset-top, 0px) + 84px); left: 50%;
   transform: translateX(-50%) translateY(-10px) scale(.97); opacity: 0; pointer-events: none;
-  width: auto; max-width: min(calc(100% - 24px), 446px);
-  display: flex; align-items: center; gap: 8px;
-  padding: 10px 16px; border-radius: 999px; z-index: 200;
+  width: min(calc(100% - 24px), 446px);
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  padding: 11px 18px; border-radius: 20px; z-index: 200;
   background: rgba(32,32,36,.52); border: 1px solid rgba(255,255,255,.22);
   backdrop-filter: blur(22px) saturate(160%); -webkit-backdrop-filter: blur(22px) saturate(160%);
   box-shadow: 0 8px 28px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.18);
