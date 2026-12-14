@@ -506,63 +506,157 @@ SCREEN_RENDERERS.more = function () {
   root.innerHTML = '';
   root.appendChild(el('div', 'screen-title', 'Ещё'));
   const items = [
-    { icon: icon('chat',22), title: 'Поддержка 24/7', sub: 'Чат с оператором' },
-    { icon: icon('gift',22), title: 'Промокод', sub: 'Активировать код' },
-    { icon: icon('palette',22), title: 'Тема оформления', sub: 'Чёрно-оранжевая' },
-    { icon: icon('video',22), title: 'Демки', sub: 'Записи матчей' },
-    { icon: icon('clock',22), title: 'История матчей', sub: 'Все ваши матчи' },
-    { icon: icon('info',22), title: 'О нас', sub: 'Flare Faceit' },
-    { icon: icon('shield',22), title: 'Правила', sub: 'Правила сервера' }
+    { icon: icon('chat',22), title: 'Поддержка 24/7', sub: 'Чат с оператором', action: () => showScreen('support') },
+    { icon: icon('gift',22), title: 'Промокод', sub: 'Активировать код', action: async () => {
+      const code = prompt('Введите промокод:');
+      if (!code) return;
+      try { const {status,body} = await api('POST','/api/promo/apply',{code}); if (status===200 && body.ok) toast('Промокод применён'); else toast(body.error||'Ошибка'); } catch(e){ toast('Ошибка'); }
+    }},
+    { icon: icon('clock',22), title: 'История матчей', sub: 'Все ваши матчи', action: () => toast('Скоро') },
+    { icon: icon('info',22), title: 'О нас', sub: 'Flare Faceit', action: () => toast('Flare Faceit — FACEIT-подобный матчмейкинг в Telegram') },
+    { icon: icon('shield',22), title: 'Правила', sub: 'Правила сервера', action: () => toast('Правила сервера: читы запрещены, уважайте игроков') }
   ];
-  items.forEach(it => { root.appendChild(banner({ icon: it.icon, title: it.title, sub: it.sub })); });
-  // Хелперы (только для хелперов) — показываем в демо
-  if (DEMO) {
+  items.forEach(it => {
+    const b = banner({ icon: it.icon, title: it.title, sub: it.sub });
+    b.style.cursor = 'pointer';
+    b.addEventListener('click', () => { if (it.action) it.action(); });
+    root.appendChild(b);
+  });
+  // Хелперы/админка — по роли
+  const isStaff = state.role === 'helper' || state.role === 'admin' || state.role === 'developer';
+  if (DEMO || isStaff) {
     root.appendChild(makeSection('Для команды'));
-    const h = banner({ icon: icon('tools',22), title: 'Хелперы', sub: 'Панель хелпера' });
-    h.addEventListener('click', () => showScreen('helper'));
-    root.appendChild(h);
-    const a = banner({ icon: icon('shield-check',22), title: 'Админ-панель', sub: 'Управление', primary: false });
-    a.querySelector('.tile').style.color = 'var(--green)';
-    root.appendChild(a);
+    if (DEMO || state.role === 'helper' || state.role === 'admin' || state.role === 'developer') {
+      const h = banner({ icon: icon('tools',22), title: 'Хелперы', sub: 'Панель хелпера' });
+      h.addEventListener('click', () => showScreen('helper'));
+      root.appendChild(h);
+    }
+    if (DEMO || state.role === 'admin' || state.role === 'developer') {
+      const a = banner({ icon: icon('shield-check',22), title: 'Админ-панель', sub: 'Управление', primary: false });
+      if (a.querySelector('.tile')) a.querySelector('.tile').style.color = 'var(--green)';
+      a.addEventListener('click', () => showScreen('admin'));
+      root.appendChild(a);
+    }
   }
 };
 
 // ---------- экран: Хелпер ----------
-SCREEN_RENDERERS.helper = function () {
+SCREEN_RENDERERS.helper = async function () {
   const root = $('screen-helper');
   root.innerHTML = '';
   root.appendChild(el('div', 'screen-title', 'Панель хелпера'));
-  const chips = el('div', 'chips', '');
-  ['Жалобы','Баны','Архив','Поддержка'].forEach((c, i) => {
-    const ch = el('button', 'chip' + (i === 0 ? ' active' : ''), c);
-    chips.appendChild(ch);
-  });
-  root.appendChild(chips);
-
+  if (DEMO) {
+    root.appendChild(emptyState(icon('tools',32), 'Демо-режим'));
+    return;
+  }
+  // Жалобы
   root.appendChild(makeSection('Жалобы'));
-  if (DEMO) {
-    DEMO_COMPLAINTS.forEach(c => {
-      const statusColor = c.status === 'Закрыта' ? 'var(--muted)' : c.status === 'Активна' ? 'var(--red)' : 'var(--amber)';
-      const b = banner({ icon: icon('flag',22), title: c.player, sub: c.reason, right: '<span style="color:' + statusColor + ';font-weight:800">' + c.status + '</span>', noChevron: true });
-      // remove chevron
-      const ch = b.querySelector('.chev'); if (ch) ch.remove();
-      root.appendChild(b);
-    });
-  } else {
-    root.appendChild(emptyState(icon('flag',32), 'Жалоб нет'));
-  }
-
+  let complaints = [];
+  try { const {body} = await api('GET','/api/complaints'); if (body && body.ok) complaints = body.items || []; } catch(e){}
+  if (!complaints.length) root.appendChild(emptyState(icon('flag',32), 'Жалоб нет'));
+  complaints.forEach(c => {
+    const statusColor = c.status === 'resolved' ? 'var(--muted)' : c.status === 'open' ? 'var(--red)' : 'var(--amber)';
+    const b = banner({ icon: icon('flag',22), title: 'Жалоба #' + c.id, sub: c.reason || '', right: '<span style="color:' + statusColor + ';font-weight:800">' + (c.status||'') + '</span>', noChevron: true });
+    const ch = b.querySelector('.chev'); if (ch) ch.remove();
+    if (c.status === 'open') {
+      const btn = el('button', 'btn primary', 'ВЗЯТЬ');
+      btn.style.marginTop = '8px';
+      btn.addEventListener('click', async () => {
+        try { await api('POST','/api/complaints/' + c.id + '/take'); toast('Взято'); SCREEN_RENDERERS.helper(); } catch(e){ toast('Ошибка'); }
+      });
+      b.appendChild(btn);
+    }
+    root.appendChild(b);
+  });
+  // Тикеты
   root.appendChild(makeSection('Заявки поддержки'));
-  if (DEMO) {
-    DEMO_TICKETS.forEach(t => {
-      const statusColor = t.status === 'Закрыта' ? 'var(--muted)' : 'var(--amber)';
-      const b = banner({ icon: icon('chat',22), title: t.title, sub: 'Тикет #' + t.id, right: '<span style="color:' + statusColor + ';font-weight:800">' + t.status + '</span>', noChevron: true });
-      const ch = b.querySelector('.chev'); if (ch) ch.remove();
-      root.appendChild(b);
-    });
-  } else {
-    root.appendChild(emptyState(icon('chat',32), 'Заявок нет'));
-  }
+  let tickets = [];
+  try { const {body} = await api('GET','/api/tickets'); if (body && body.ok) tickets = body.items || []; } catch(e){}
+  if (!tickets.length) root.appendChild(emptyState(icon('chat',32), 'Заявок нет'));
+  tickets.forEach(t => {
+    const statusColor = t.status === 'closed' ? 'var(--muted)' : 'var(--amber)';
+    const b = banner({ icon: icon('chat',22), title: t.subject || ('Тикет #' + t.id), sub: 'Тикет #' + t.id, right: '<span style="color:' + statusColor + ';font-weight:800">' + (t.status||'') + '</span>', noChevron: true });
+    const ch = b.querySelector('.chev'); if (ch) ch.remove();
+    root.appendChild(b);
+  });
+};
+
+// ---------- экран: Админ ----------
+SCREEN_RENDERERS.admin = async function () {
+  const root = $('screen-admin');
+  root.innerHTML = '';
+  root.appendChild(el('div', 'screen-title', 'Админ-панель'));
+  if (DEMO) { root.appendChild(emptyState(icon('shield',32), 'Демо-режим')); return; }
+  // поиск игрока
+  const searchBox = el('input', 'input', '');
+  searchBox.placeholder = 'Ник или ID';
+  searchBox.style.marginBottom = '8px';
+  root.appendChild(searchBox);
+  const resBox = el('div', '', '');
+  root.appendChild(resBox);
+  const btn = el('button', 'btn primary', 'НАЙТИ');
+  btn.addEventListener('click', async () => {
+    const q = searchBox.value.trim();
+    if (!q) return;
+    resBox.innerHTML = '';
+    try {
+      const {status,body} = await api('GET','/api/admin/users?q=' + encodeURIComponent(q));
+      if (status !== 200 || !body.ok) { toast(body.error||'Ошибка'); return; }
+      (body.items||[]).forEach(u => {
+        const b = banner({ icon: icon('user',22), title: u.nick, sub: 'ID ' + u.short_id + ' · ELO ' + u.elo, noChevron: true });
+        const ch = b.querySelector('.chev'); if (ch) ch.remove();
+        resBox.appendChild(b);
+      });
+      if (!(body.users||[]).length) resBox.appendChild(emptyState(icon('user',32), 'Не найдено'));
+    } catch(e){ toast('Ошибка'); }
+  });
+  root.appendChild(btn);
+  // конфиг
+  root.appendChild(makeSection('Конфиг'));
+  try {
+    const {body} = await api('GET','/api/config');
+    if (body && body.ok) {
+      Object.keys(body.config||{}).forEach(k => {
+        const row = el('div', 'glass', '');
+        row.style.cssText = 'padding:8px 12px;display:flex;justify-content:space-between;font-size:13px';
+        row.innerHTML = '<span>' + k + '</span><span style="color:var(--muted)">' + body.config[k] + '</span>';
+        root.appendChild(row);
+      });
+    }
+  } catch(e){}
+};
+
+// ---------- экран: Поддержка ----------
+SCREEN_RENDERERS.support = async function () {
+  const root = $('screen-support');
+  root.innerHTML = '';
+  root.appendChild(el('div', 'screen-title', 'Поддержка'));
+  if (DEMO) { root.appendChild(emptyState(icon('chat',32), 'Демо-режим')); return; }
+  // список тикетов
+  let tickets = [];
+  try { const {body} = await api('GET','/api/tickets?mine=1'); if (body && body.ok) tickets = body.items || []; } catch(e){}
+  root.appendChild(makeSection('Мои заявки'));
+  if (!tickets.length) root.appendChild(emptyState(icon('chat',32), 'Заявок нет'));
+  tickets.forEach(t => {
+    const b = banner({ icon: icon('chat',22), title: t.subject || ('Тикет #' + t.id), sub: 'Статус: ' + (t.status||''), noChevron: true });
+    const ch = b.querySelector('.chev'); if (ch) ch.remove();
+    root.appendChild(b);
+  });
+  // создать заявку
+  root.appendChild(makeSection('Новая заявка'));
+  const subj = el('input', 'input', ''); subj.placeholder = 'Тема'; subj.style.marginBottom = '8px';
+  root.appendChild(subj);
+  const msg = el('textarea', 'input', ''); msg.placeholder = 'Сообщение'; msg.style.marginBottom = '8px'; msg.style.minHeight = '80px';
+  root.appendChild(msg);
+  const btn = el('button', 'btn primary', 'ОТПРАВИТЬ');
+  btn.addEventListener('click', async () => {
+    try {
+      const {status,body} = await api('POST','/api/tickets',{subject: subj.value, message: msg.value});
+      if (status === 200 && body.ok) { toast('Заявка создана'); SCREEN_RENDERERS.support(); }
+      else toast(body.error || 'Ошибка');
+    } catch(e){ toast('Ошибка'); }
+  });
+  root.appendChild(btn);
 };
 
 // ---------- экраны матча ----------
