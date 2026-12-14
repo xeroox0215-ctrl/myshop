@@ -732,3 +732,145 @@
     .theme-info b { font-size: 11px; }
     .nav-text { font-size: 9px; }
 }
+
+/* ============================================================
+   v4 — матч: тёплые карточки, оранжевые цифры, объём
+   ============================================================ */
+
+.match-modal-content {
+    background:
+        radial-gradient(120% 42% at 50% -4%, rgba(255, 106, 20, .34), transparent 64%),
+        linear-gradient(180deg, #170B07 0%, #0C0608 46%, #080506 100%) !important;
+}
+
+/* аватар в карточке: цветное кольцо снаружи, тёмный квадрат внутри */
+.mf-av {
+    padding: 3px;
+    background-clip: padding-box;
+    box-sizing: border-box;
+}
+.mf-av .mf-ai {
+    width: 100%;
+    height: 100%;
+    border-radius: 24%;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: radial-gradient(circle at 50% 30%, #2C1309, #0C0709 76%);
+}
+.mf-av .mf-ai .av-photo,
+.mf-av .mf-ai img,
+.mf-av .mf-ai video {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    border-radius: 24%;
+}
+.mf-av .av-glyph { color: #A9907F; font-size: 18px; }
+
+/* кольцо прогресса: круг рисуется SVG */
+.mf-ring { width: 146px; height: 146px; }
+.mf-ring svg circle { fill: none; }
+circle.mf-trk { stroke: rgba(255, 150, 80, .18); stroke-width: 6; }
+circle.mf-prg {
+    stroke: #FF8C2E;
+    stroke-width: 6;
+    stroke-linecap: round;
+    filter: drop-shadow(0 0 8px rgba(255, 120, 30, .75));
+}
+.mf-mid {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1px;
+    text-align: center;
+    padding: 0 10px;
+}
+.mf-num { font-size: 28px; line-height: 1; letter-spacing: -.01em; }
+.mf-sub { font-size: 10px; max-width: 96px; line-height: 1.25; margin: 0; }
+
+/* кнопка в потоке, чтобы не наезжала на «Выйти из матча» */
+.mf-bar { position: static !important; bottom: auto !important; padding: 8px 0 6px; background: transparent !important; border-bottom: 0 !important; }
+.mf-btn { position: static !important; bottom: auto !important; }
+#mf-root { padding-bottom: 8px !important; }
+
+/* кольцо поиска */
+.mf-ring::before {
+    content: "";
+    position: absolute;
+    inset: 14px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(255, 122, 26, .16), transparent 70%);
+    filter: blur(6px);
+}
+.mf-num { color: #FFF6EF; text-shadow: 0 2px 18px rgba(255, 110, 20, .55); }
+.mf-num small { color: var(--v3-muted); }
+.mf-spin { stroke: #FF8C2E; stroke-width: 2.5; filter: drop-shadow(0 0 6px rgba(255, 120, 30, .8)); }
+.mf-trk { stroke: rgba(255, 150, 80, .16); }
+.mf-prg { background: rgba(255, 150, 80, .16); }
+.mf-prg i { background: linear-gradient(90deg, #FF7A18, #FFB347); box-shadow: 0 0 12px rgba(255, 120, 30, .7); }
+.mf-seg i { background: rgba(255, 150, 80, .18); }
+.mf-seg i.is-on { background: linear-gradient(180deg, #FFA040, #FF7A18); }
+
+/* карточки игроков */
+.mf-list { gap: 8px; }
+.mf-p {
+    border-radius: 16px;
+    gap: 12px;
+    padding: 9px 12px;
+}
+.mf-p.mf-me {
+    background: linear-gradient(100deg, rgba(255, 110, 25, .28), rgba(255, 138, 60, .12) 55%, rgba(255, 255, 255, .03)) !important;
+}
+.mf-av {
+    width: 48px;
+    height: 48px;
+    border: 0;
+    background: rgba(255, 140, 60, .12);
+}
+.mf-av img, .mf-av video { border-radius: 26%; }
+.mf-lv { filter: drop-shadow(0 2px 5px rgba(0, 0, 0, .7)); }
+.mf-nk { color: #FFF6EF; }
+.mf-el b { color: #FFA24D; text-shadow: 0 2px 12px rgba(255, 110, 20, .4); }
+.mf-st-ok { color: #47E0A4; }
+.mf-ai .mini-btn, .mf-ai .copy-mini { border-radius: 9px; }
+
+/* карты и сторона */
+.map-card, .map-mini, .side-photo { border-radius: 14px; }
+.map-card.picked-map, .map-mini.picked-map, .side-photo.is-picked {
+    box-shadow: 0 0 0 1px rgba(255, 140, 60, .5) inset, 0 12px 26px -14px rgba(255, 90, 0, .7) !important;
+}
+.side-vote-btn { border-top-color: rgba(255, 150, 80, .18); }
+.side-vote-btn.active { color: #FFB067; background: rgba(255, 122, 26, .18); }
+
+/* комната */
+.room-code { color: #FFE8D6; border-color: rgba(255, 140, 60, .4) !important; }
+.room-code b, .room-code strong { color: #FFA24D; }
+
+/* итог */
+.result-score { color: #FFF6EF; }
+.hresult-num { color: #FFF6EF; }
+.hresult-num.win { color: #4AE3A8; text-shadow: 0 2px 16px rgba(52, 211, 153, .45); }
+.hresult-num.lose { color: #FF6A5C; text-shadow: 0 2px 16px rgba(255, 74, 61, .4); }
+.match-timer { color: #FFA24D; text-shadow: 0 2px 18px rgba(255, 110, 20, .5); }
+
+/* уведомления */
+.nm-timebar { background: rgba(255, 255, 255, .16); }
+.nm-timebar i { background: linear-gradient(90deg, #34D399, #6EE7B7); box-shadow: 0 0 10px rgba(52, 211, 153, .8); }
+
+/* «Выйти из матча» в потоке: не висит поверх карточек */
+#match-modal .close-btn,
+#match-modal .close-btn-muted {
+    position: static !important;
+    bottom: auto !important;
+    margin: 10px 0 6px !important;
+    flex: 0 0 auto;
+}
+#match-modal .mf-wrap > .close-btn:last-child { margin-bottom: 18px !important; }
+
+/* число в кольце не задевает подпись */
+.mf-num { font-size: 26px; letter-spacing: -.02em; margin-bottom: 2px; }
+.mf-ring.is-all .mf-num, .mf-num { line-height: .95; }

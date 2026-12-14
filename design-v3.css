@@ -1459,3 +1459,357 @@ textarea {
 .notify-win { border-color: rgba(52, 211, 153, .35); }
 .notify-lose { border-color: rgba(255, 74, 61, .35); }
 .notify-report { border-color: var(--v3-line); }
+
+/* ============================================================
+   v4 — тёплый проход: больше оранжа, света и объёма.
+   Перекрывает всё выше. Логику не трогает.
+   ============================================================ */
+
+:root {
+    --v3-text: #FFF4EC;
+    --v3-muted: #B4A59B;
+    --v3-accent: #FF7A18;
+    --v3-accent-hi: #FFA24D;
+    --v3-amber: #FFB347;
+    --v3-surface: rgba(255, 138, 60, .06);
+    --v3-surface-2: rgba(255, 138, 60, .11);
+    --v3-line: rgba(255, 150, 80, .18);
+    --v3-line-strong: rgba(255, 140, 60, .5);
+    --v3-radius: 16px;
+    --v3-card: linear-gradient(158deg, rgba(255, 122, 26, .28) 0%, rgba(255, 128, 52, .12) 42%, rgba(255, 255, 255, .04) 100%);
+    --v3-card-shadow: 0 1px 0 rgba(255, 200, 150, .12) inset, 0 12px 28px -16px rgba(255, 90, 0, .7);
+}
+
+/* ---------- фон: тёплое свечение ---------- */
+
+.v3-bg {
+    background:
+        radial-gradient(130% 62% at 50% -8%, #7A2E0C 0%, #4E220C 22%, #2E130A 44%, #190C08 66%, #0B0607 100%);
+}
+.v3-bg::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background:
+        radial-gradient(72% 42% at 6% 32%, rgba(255, 106, 0, .42), transparent 72%),
+        radial-gradient(64% 38% at 100% 60%, rgba(255, 74, 24, .34), transparent 74%),
+        radial-gradient(84% 42% at 38% 98%, rgba(255, 150, 60, .3), transparent 74%);
+}
+.v3-bg::before {
+    content: "";
+    position: absolute;
+    width: 320px;
+    height: 320px;
+    border-radius: 50%;
+    background: #FF5A12;
+    opacity: .22;
+    filter: blur(110px);
+    top: 46%;
+    left: -140px;
+}
+.v3-bg i { filter: blur(110px); }
+.v3-bg i:nth-child(1) { width: 460px; height: 460px; opacity: .5; top: -160px; left: -130px; }
+.v3-bg i:nth-child(2) { width: 400px; height: 400px; opacity: .34; right: -180px; }
+.v3-bg i:nth-child(3) { width: 380px; height: 380px; opacity: .3; bottom: -150px; }
+
+/* ---------- тёплые поверхности ---------- */
+
+.glass-panel,
+.play-panel,
+.profile-bar,
+.rating-row,
+.notify-item,
+.notify-match-card,
+.history-card,
+.report-row,
+.report-panel,
+.helper-log-line,
+.helper-msg,
+.frame-card,
+.shop-decor-card,
+.decor-preview-item,
+.map-mini,
+.map-card,
+.side-photo,
+.room-brief,
+.room-code,
+.result-panel,
+.match-player,
+.mf-p,
+.mf-pill,
+.stat-pill,
+.stat-map-row,
+.report-view-grid > div,
+.report-view-reason,
+.demo-row,
+.admin-block,
+.admin-match-card,
+.shot-pick,
+.avatar-hero,
+.calib-block,
+.profile-sub-section .avatar-hero,
+.chan-card,
+.promo-card,
+.rating-empty,
+.daily-card,
+.league-card2 {
+    background: var(--v3-card) !important;
+    border-color: var(--v3-line) !important;
+    box-shadow: var(--v3-card-shadow) !important;
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+}
+
+/* акцентная рамка у выбранного и у своей карточки */
+.mf-p.mf-me,
+.match-player.is-me,
+.map-card.picked-map,
+.map-mini.picked-map,
+.map-card.is-picked,
+.side-photo.is-picked,
+.frame-card.selected,
+.avatar-hero:active,
+.decor-preview-item:active,
+.report-panel.is-archive {
+    border-color: var(--v3-line-strong) !important;
+    box-shadow: 0 0 0 1px rgba(255, 140, 60, .28) inset,
+                0 12px 28px -14px rgba(255, 90, 0, .65) !important;
+}
+.side-vote-btn.active {
+    color: var(--v3-accent-hi);
+    background: rgba(255, 122, 26, .16);
+}
+
+/* карточка «матч найден» остаётся зелёной, но объёмнее */
+.notify-item.notify-match,
+.notify-match-card {
+    background: linear-gradient(158deg, rgba(52, 211, 153, .14), rgba(255, 255, 255, .03)) !important;
+    border-color: rgba(52, 211, 153, .5) !important;
+    box-shadow: 0 0 0 1px rgba(52, 211, 153, .18) inset, 0 12px 26px -16px rgba(52, 211, 153, .6) !important;
+}
+
+/* ---------- свет по краю шапки и меню ---------- */
+
+.profile-bar::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: radial-gradient(90% 130% at 12% 0%, rgba(255, 130, 40, .2), transparent 62%);
+}
+.profile-bar > * { position: relative; z-index: 1; }
+
+/* ---------- кнопки ---------- */
+
+.btn-play,
+.play-btn,
+.send-btn.btn-play,
+.mf-btn,
+.cart-bar-go,
+.modal-btn-primary,
+.btn-primary {
+    background: linear-gradient(180deg, #FFA040 0%, #FF7A18 48%, #E25C05 100%) !important;
+    color: #200D00 !important;
+    border: 1px solid rgba(255, 178, 100, .6) !important;
+    box-shadow: 0 1px 0 rgba(255, 220, 180, .45) inset,
+                0 -2px 0 rgba(120, 40, 0, .35) inset,
+                0 12px 26px -12px rgba(255, 110, 0, .8) !important;
+    text-shadow: 0 1px 0 rgba(255, 200, 150, .25);
+}
+.play-btn::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    background: radial-gradient(120% 80% at 50% -20%, rgba(255, 255, 255, .3), transparent 60%);
+}
+.play-btn { position: relative; }
+
+/* ---------- заголовки и подписи секций ---------- */
+
+.tab-title, .modal-title, .rating-title, .mf-title, .shop-title {
+    color: #FFF7F1 !important;
+    text-shadow: 0 2px 14px rgba(255, 90, 0, .25);
+}
+.tab-subtitle, .rating-subtitle, .shop-subtitle, .modal-subtitle {
+    color: var(--v3-muted) !important;
+}
+
+/* ---------- шапка профиля ---------- */
+
+.avatar {
+    overflow: visible !important;
+    border: 1.5px solid rgba(255, 150, 80, .55) !important;
+    background: rgba(255, 140, 60, .1) !important;
+    border-radius: 12px;
+}
+.avatar > img,
+.avatar > video,
+.avatar > .av-glyph {
+    border-radius: 10px;
+    overflow: hidden;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+.avatar .frame-ring { border-radius: 13px; }
+.profile-page-avatar {
+    border: 0 !important;
+    background: transparent !important;
+    overflow: visible !important;
+}
+.profile-page-avatar > img,
+.profile-page-avatar > video { border-radius: 22px; }
+.profile-page-avatar .frame-ring { border-radius: 25px; }
+.p-av-in {
+    border-color: rgba(255, 180, 130, .22);
+    background: rgba(255, 140, 60, .08);
+}
+.p-level { filter: drop-shadow(0 2px 6px rgba(0, 0, 0, .6)); }
+
+/* ---------- чипы режима: влезают в 360 и 390 ---------- */
+
+.league-row {
+    gap: 7px !important;
+    margin-bottom: 12px;
+    padding-bottom: 0 !important;
+}
+.league-row .league-chip,
+.league-chip {
+    padding: 9px 11px !important;
+    font-size: 10px !important;
+    letter-spacing: .04em !important;
+    white-space: nowrap;
+    border-radius: 10px !important;
+}
+.league-chip.active {
+    color: #FFC08A !important;
+    border-color: rgba(255, 140, 60, .6) !important;
+    background: linear-gradient(180deg, rgba(255, 122, 26, .3), rgba(255, 122, 26, .14)) !important;
+    box-shadow: 0 0 0 1px rgba(255, 150, 70, .25) inset, 0 8px 20px -14px rgba(255, 100, 0, .8) !important;
+}
+@media (max-width: 366px) {
+    .league-row .league-chip, .league-chip { padding: 8px 9px !important; font-size: 9.5px !important; }
+}
+
+/* ---------- иконки уровня FACEIT ---------- */
+
+.faceit-level { width: 32px; height: 32px; }
+.faceit-level.big { width: 44px; height: 44px; }
+
+/* ---------- цифры ---------- */
+
+.play-stat-value,
+.profile-page-elo b,
+.rating-elo,
+.podium-elo,
+.mf-el b,
+.match-player .p-elo,
+.notify-item-elo.pos,
+.notify-item-elo.neg {
+    color: var(--v3-accent-hi) !important;
+}
+.notify-item-elo.pos, .p-res.ok { color: var(--v3-green) !important; }
+.notify-item-elo.neg { color: var(--v3-red) !important; }
+.play-stat-value,
+#play-elo { text-shadow: 0 2px 16px rgba(255, 110, 20, .45); }
+.play-stat-label {
+    color: #D3BFB1 !important;
+}
+.play-stat {
+    background: linear-gradient(180deg, rgba(255, 122, 26, .14), rgba(255, 122, 26, .05)) !important;
+    border: 1px solid rgba(255, 150, 80, .16);
+    border-radius: 14px;
+    padding: 10px 12px;
+}
+
+/* ---------- меню ---------- */
+
+.bottom-nav {
+    background: linear-gradient(180deg, rgba(32, 18, 12, .94), rgba(14, 9, 8, .96)) !important;
+    border: 1px solid rgba(255, 145, 65, .22) !important;
+    box-shadow: 0 -1px 0 rgba(255, 190, 140, .08) inset,
+                0 16px 40px -18px rgba(0, 0, 0, .9),
+                0 0 34px -14px rgba(255, 100, 0, .45) !important;
+}
+.nav-item { color: #A79689; }
+.nav-item.active { color: #FFB067 !important; }
+.nav-item.active .nav-circle {
+    background: transparent !important;
+    box-shadow: none;
+}
+.nav-item.active {
+    background: linear-gradient(180deg, rgba(255, 122, 26, .26), rgba(255, 122, 26, .12)) !important;
+    box-shadow: 0 0 0 1px rgba(255, 150, 70, .34) inset, 0 8px 20px -12px rgba(255, 100, 0, .8);
+    border-radius: 13px;
+}
+.nav-item.active .nav-text { color: #FFB067 !important; }
+.nav-circle { color: inherit; }
+
+/* ---------- длинные карточки игроков ---------- */
+
+.mf-p { height: 66px; min-height: 66px; }
+.mf-nk { font-size: 15.5px; }
+.mf-p::after {
+    background: linear-gradient(90deg, rgba(20, 8, 3, .96) 0, rgba(24, 10, 4, .84) 46%, rgba(255, 110, 30, .08) 100%);
+}
+.mf-th { color: #C6B5A8; }
+.mf-th::before { box-shadow: 0 0 10px rgba(255, 110, 20, .8); }
+
+/* ---------- модалки и тосты ---------- */
+
+.modal-content {
+    background: linear-gradient(180deg, rgba(36, 20, 14, .97), rgba(14, 10, 9, .98)) !important;
+    border-color: rgba(255, 145, 65, .22) !important;
+    box-shadow: 0 24px 60px -24px rgba(0, 0, 0, .9), 0 0 40px -18px rgba(255, 100, 0, .5) !important;
+}
+.toast, .flare-toast, #toast {
+    background: linear-gradient(180deg, rgba(40, 22, 14, .97), rgba(18, 11, 9, .98)) !important;
+    border-color: rgba(255, 145, 65, .28) !important;
+    box-shadow: 0 12px 30px -14px rgba(0, 0, 0, .9), 0 0 26px -12px rgba(255, 100, 0, .5) !important;
+}
+
+/* ---------- скелетоны ---------- */
+
+.v3-skel {
+    background: linear-gradient(90deg, rgba(255, 140, 60, .06), rgba(255, 160, 90, .14), rgba(255, 140, 60, .06));
+    background-size: 200% 100%;
+}
+
+@media (max-width: 390px) {
+    .mf-p { height: 64px; min-height: 64px; }
+    .mf-nk { font-size: 14.5px; }
+    .play-stat-value { font-size: 19px; }
+}
+
+/* ---------- «Ещё»: темы без обрезки ---------- */
+
+.theme-card {
+    padding: 10px 9px;
+    gap: 7px;
+    border-radius: 13px;
+    background: linear-gradient(158deg, rgba(255, 122, 26, .18), rgba(255, 255, 255, .03)) !important;
+    border-color: rgba(255, 150, 80, .18) !important;
+}
+.theme-card.active {
+    border-color: rgba(255, 140, 60, .6) !important;
+    background: linear-gradient(158deg, rgba(255, 122, 26, .32), rgba(255, 122, 26, .12)) !important;
+}
+.theme-swatch { width: 26px; height: 26px; }
+.theme-info b {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    font-size: 11px;
+    line-height: 1.2;
+    overflow-wrap: break-word;
+}
+.theme-info i {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    font-size: 9.5px;
+    line-height: 1.25;
+}
