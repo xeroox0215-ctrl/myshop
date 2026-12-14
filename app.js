@@ -1497,6 +1497,16 @@ if (DEMO) {
 
 // ---------- инициализация ----------
 async function init() {
+  // Кнопка выхода из тестового бота: видна всегда, пока активна сессия бота (админка боту недоступна!)
+  const exitBotBtn = $('exit-bot-btn');
+  if (exitBotBtn && (localStorage.getItem('flare_test_session') || (IS_TEST && localStorage.getItem('flare_test_user')))) {
+    exitBotBtn.style.display = 'flex';
+    exitBotBtn.addEventListener('click', () => {
+      localStorage.removeItem('flare_test_session');
+      localStorage.removeItem('flare_test_user');
+      location.reload();
+    });
+  }
   initTelegram();
   await new Promise(r => setTimeout(r, 50));
   fillNavIcons();

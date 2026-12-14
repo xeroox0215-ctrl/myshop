@@ -287,6 +287,16 @@ body { font-weight: 500; }
 .toast.success .ticon { color: var(--green); }
 .toast.error .ticon { color: var(--red); }
 .toast.success { border-color: rgba(52,211,153,.45); }
+.exit-bot-btn {
+  position: fixed; left: 50%; transform: translateX(-50%);
+  bottom: calc(92px + var(--safe-bottom)); z-index: 180;
+  align-items: center; justify-content: center; gap: 6px;
+  padding: 10px 18px; border-radius: 999px; cursor: pointer;
+  background: rgba(255,122,26,.16); border: 1px solid rgba(255,122,26,.55);
+  backdrop-filter: blur(18px) saturate(150%); -webkit-backdrop-filter: blur(18px) saturate(150%);
+  color: var(--text); font-family: inherit; font-weight: 800; font-size: 13px; letter-spacing: .03em;
+  box-shadow: 0 8px 24px rgba(0,0,0,.4);
+}
 .toast.error { border-color: rgba(255,74,61,.45); }
 
 /* ---------- нижнее меню ---------- */
