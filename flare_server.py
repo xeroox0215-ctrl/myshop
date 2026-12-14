@@ -1174,6 +1174,81 @@ def _apply_match_elo(db, m, winner_team, changed_by, reason):
     db.commit()
 
 
+@bp.route("/api/matches/archive")
+def matches_archive():
+    """Архив завершённых матчей для хелпера (смена результата — отдельным эндпоинтом ниже)."""
+    auth = _require_role("helper")
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True, items=[])
+    db = get_db()
+    rows = db.execute("SELECT * FROM matches WHERE status='finished' ORDER BY id DESC LIMIT 50").fetchall()
+    items = []
+    for m in rows:
+        def players(ids_json):
+            out = []
+            for uid in json.loads(ids_json or "[]"):
+                u = db.execute("SELECT nick,elo FROM users WHERE telegram_id=?", (uid,)).fetchone()
+                out.append({"telegram_id": uid, "nick": u["nick"] if u else "?", "elo": u["elo"] if u else 0})
+            return out
+        items.append({"id": m["id"], "mode": m["mode"], "map": m["map"], "side": m["side"],
+                      "winner_team": m["winner_team"], "created_at": m["created_at"],
+                      "elo_applied": m["elo_applied"],
+                      "team1": players(m["team1_ids"]), "team2": players(m["team2_ids"])})
+    return _json(True, items=items)
+
+
+@bp.route("/api/matches/<int:mid>/result", methods=["POST"])
+def match_change_result(mid):
+    """Хелпер меняет результат матча из архива: откат старого ELO (по elo_log delta), начисление нового — один раз."""
+    auth = _require_role("helper")
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True)
+    data = request.get_json(silent=True) or {}
+    try:
+        winner = int(data.get("winner_team"))
+    except (TypeError, ValueError):
+        return _json(False, error="bad_state"), 400
+    if winner not in (1, 2):
+        return _json(False, error="bad_state"), 400
+    db = get_db()
+    m = db.execute("SELECT * FROM matches WHERE id=?", (mid,)).fetchone()
+    if not m:
+        return _json(False, error="not_found"), 404
+    if m["status"] != "finished":
+        return _json(False, error="bad_state"), 409
+    old_winner = m["winner_team"]
+    if old_winner == winner:
+        return _json(True, unchanged=True)
+    t1 = json.loads(m["team1_ids"] or "[]"); t2 = json.loads(m["team2_ids"] or "[]")
+    if m["elo_applied"]:
+        logs = db.execute("SELECT user_id,delta FROM elo_log WHERE match_id=?", (mid,)).fetchall()
+        for lg in logs:
+            urow = db.execute("SELECT elo FROM users WHERE telegram_id=?", (lg["user_id"],)).fetchone()
+            if not urow:
+                continue
+            new_elo = urow["elo"] - lg["delta"]
+            db.execute("UPDATE users SET elo=?, level=? WHERE telegram_id=?", (new_elo, elo_to_level(new_elo), lg["user_id"]))
+            db.execute("UPDATE user_stats SET matches=max(matches-1,0), wins=max(wins-?,0) WHERE user_id=?",
+                       (1 if (old_winner == 1 and lg["user_id"] in t1) or (old_winner == 2 and lg["user_id"] in t2) else 0, lg["user_id"]))
+        db.execute("DELETE FROM elo_log WHERE match_id=?", (mid,))
+        db.execute("UPDATE matches SET elo_applied=0 WHERE id=?", (mid,))
+        db.commit()
+    _apply_match_elo(db, m, winner, tid, "helper_change")
+    db.execute("UPDATE matches SET winner_team=?, helper_id=?, helper_result=?, helper_comment=?, helper_changed_at=? WHERE id=?",
+               (winner, tid, winner, data.get("comment", ""), int(time.time()), mid))
+    db.commit()
+    audit(tid, "match_result_change", mid, {"winner_team": old_winner}, {"winner_team": winner})
+    for uid in t1 + t2:
+        notify(uid, "match_result", "Результат матча изменён хелпером", "", {"match_id": mid}, 1)
+    return _json(True)
+
+
 # ---- complaints ----
 @bp.route("/api/complaints", methods=["POST"])
 def complaint_create():
@@ -1302,8 +1377,8 @@ def bans_list():
     rows = db.execute("SELECT * FROM bans WHERE status='active' ORDER BY ts DESC LIMIT 200").fetchall()
     items = []
     for r in rows:
-        u = db.execute("SELECT nick FROM users WHERE telegram_id=?", (r["user_id"],)).fetchone()
-        items.append({"id": r["id"], "user_id": r["user_id"], "nick": u["nick"] if u else "?", "reason": r["reason"], "duration": r["duration"], "expires_at": r["expires_at"], "issued_by": r["issued_by"], "ts": r["ts"]})
+        u = db.execute("SELECT nick,short_id FROM users WHERE telegram_id=?", (r["user_id"],)).fetchone()
+        items.append({"id": r["id"], "user_id": r["user_id"], "nick": u["nick"] if u else "?", "short_id": u["short_id"] if u else None, "reason": r["reason"], "duration": r["duration"], "expires_at": r["expires_at"], "issued_by": r["issued_by"], "ts": r["ts"]})
     return _json(True, items=items)
 
 

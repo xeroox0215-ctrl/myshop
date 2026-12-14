@@ -758,16 +758,28 @@ SCREEN_RENDERERS.helper = async function () {
     root.appendChild(emptyState(icon('tools',32), 'Демо-режим'));
     return;
   }
+  // Вкладки: Жалобы / Баны / Архив
+  const tab = state.helperTab || 'complaints';
+  const tabsRow = el('div', 'chips', '');
+  [['complaints','Жалобы'],['bans','Баны'],['archive','Архив']].forEach(([v,t]) => {
+    const c = el('button', 'chip' + (v === tab ? ' active' : ''), t);
+    c.addEventListener('click', () => { state.helperTab = v; SCREEN_RENDERERS.helper(); });
+    tabsRow.appendChild(c);
+  });
+  root.appendChild(tabsRow);
+  const complaintsBox = el('div', ''); complaintsBox.style.display = tab === 'complaints' ? '' : 'none'; root.appendChild(complaintsBox);
+  const bansBox = el('div', ''); bansBox.style.display = tab === 'bans' ? '' : 'none'; root.appendChild(bansBox);
+  const archiveBox = el('div', ''); archiveBox.style.display = tab === 'archive' ? '' : 'none'; root.appendChild(archiveBox);
   // Жалобы
-  root.appendChild(makeSection('Жалобы'));
+  complaintsBox.appendChild(makeSection('Жалобы'));
   let complaints = [];
   try { const {body} = await api('GET','/api/complaints'); if (body && body.ok) complaints = body.items || []; } catch(e){}
-  if (!complaints.length) root.appendChild(emptyState(icon('flag',32), 'Жалоб нет'));
+  if (!complaints.length) complaintsBox.appendChild(emptyState(icon('flag',32), 'Жалоб нет'));
   complaints.forEach(c => {
     const statusColor = c.status === 'resolved' ? 'var(--muted)' : c.status === 'open' ? 'var(--red)' : 'var(--amber)';
     const b = banner({ icon: icon('flag',22), title: 'Жалоба #' + c.id, sub: c.reason || '', right: '<span style="color:' + statusColor + ';font-weight:800">' + (c.status||'') + '</span>', noChevron: true });
     const ch = b.querySelector('.chev'); if (ch) ch.remove();
-    root.appendChild(b);
+    complaintsBox.appendChild(b);
     if (c.status === 'open') {
       const btn = el('button', 'btn primary inline', 'ВЗЯТЬ');
       btn.style.marginTop = '8px'; btn.style.alignSelf = 'flex-start';
@@ -775,34 +787,86 @@ SCREEN_RENDERERS.helper = async function () {
         btn.disabled = true;
         try { await api('POST','/api/complaints/' + c.id + '/take'); toast('Взято'); SCREEN_RENDERERS.helper(); } catch(e){ toast('Ошибка'); btn.disabled = false; }
       });
-      root.appendChild(btn);
+      complaintsBox.appendChild(btn);
     }
   });
   // Тикеты
-  root.appendChild(makeSection('Активные заявки'));
+  complaintsBox.appendChild(makeSection('Активные заявки'));
   let tickets = [];
   try { const {body} = await api('GET','/api/tickets'); if (body && body.ok) tickets = body.items || []; } catch(e){}
   const openT = tickets.filter(t => t.status !== 'closed');
   const closedT = tickets.filter(t => t.status === 'closed');
-  if (!openT.length) root.appendChild(emptyState(icon('chat',32), 'Активных нет'));
+  if (!openT.length) complaintsBox.appendChild(emptyState(icon('chat',32), 'Активных нет'));
   openT.forEach(t => {
     const statusColor = ticketStatusColor(t.status);
     const b = banner({ icon: icon('chat',22), title: t.subject || ('Тикет #' + t.id), sub: 'Тикет #' + t.id, right: '<span style="color:' + statusColor + ';font-weight:800">' + ticketStatusText(t.status) + '</span>', noChevron: true });
     const ch = b.querySelector('.chev'); if (ch) ch.remove();
     b.style.cursor = 'pointer';
     b.addEventListener('click', () => { state.currentTicket = t.id; showScreen('ticket'); });
-    root.appendChild(b);
+    complaintsBox.appendChild(b);
   });
-  root.appendChild(makeSection('Закрытые заявки'));
-  if (!closedT.length) root.appendChild(emptyState(icon('chat',32), 'Закрытых нет'));
+  complaintsBox.appendChild(makeSection('Закрытые заявки'));
+  if (!closedT.length) complaintsBox.appendChild(emptyState(icon('chat',32), 'Закрытых нет'));
   closedT.forEach(t => {
     const statusColor = ticketStatusColor(t.status);
     const b = banner({ icon: icon('chat',22), title: t.subject || ('Тикет #' + t.id), sub: 'Тикет #' + t.id, right: '<span style="color:' + statusColor + ';font-weight:800">' + ticketStatusText(t.status) + '</span>', noChevron: true });
     const ch = b.querySelector('.chev'); if (ch) ch.remove();
     b.style.cursor = 'pointer';
     b.addEventListener('click', () => { state.currentTicket = t.id; showScreen('ticket'); });
-    root.appendChild(b);
+    complaintsBox.appendChild(b);
   });
+
+  // Вкладка «Баны»: клик открывает профиль игрока и копирует его ID
+  bansBox.appendChild(makeSection('Активные баны'));
+  try {
+    const {body} = await api('GET', '/api/bans');
+    const bans = (body && body.ok) ? (body.items || []) : [];
+    if (!bans.length) bansBox.appendChild(emptyState(icon('shield',32), 'Активных банов нет'));
+    bans.forEach(bn => {
+      const until = bn.expires_at ? ('до ' + new Date(bn.expires_at * 1000).toLocaleString('ru-RU')) : 'навсегда';
+      const b = banner({ icon: icon('shield',22), title: bn.nick || '?', sub: (bn.reason || 'без причины') + ' · ' + until, noChevron: true });
+      const ch = b.querySelector('.chev'); if (ch) ch.remove();
+      b.style.cursor = 'pointer';
+      b.addEventListener('click', async () => {
+        const copyId = bn.short_id != null ? String(bn.short_id) : String(bn.user_id);
+        try { if (navigator.clipboard && navigator.clipboard.writeText) await navigator.clipboard.writeText(copyId); toast('ID скопирован: ' + copyId, 'success'); } catch(e){ toast('ID игрока: ' + copyId); }
+        state.profileViewId = bn.user_id; state.prevScreen = 'helper'; showScreen('profile');
+      });
+      bansBox.appendChild(b);
+    });
+  } catch(e){}
+
+  // Вкладка «Архив»: завершённые матчи, хелпер меняет победителя с откатом ELO (двойной тап = подтверждение)
+  archiveBox.appendChild(makeSection('Завершённые матчи'));
+  try {
+    const {body} = await api('GET', '/api/matches/archive');
+    const matches = (body && body.ok) ? (body.items || []) : [];
+    if (!matches.length) archiveBox.appendChild(emptyState(icon('trophy',32), 'Матчей в архиве нет'));
+    matches.forEach(m => {
+      const card = el('div', 'glass admin-card', '');
+      const ht = el('div',''); ht.style.cssText = 'font-weight:800;font-size:14px;overflow-wrap:anywhere';
+      ht.textContent = 'Матч #' + m.id + ' · ' + (m.map || 'без карты') + ' · ' + (m.mode || '');
+      const st = el('div',''); st.style.cssText = 'font-size:12px;color:var(--muted);overflow-wrap:anywhere';
+      st.textContent = 'Команда 1: ' + m.team1.map(p => p.nick).join(', ') + ' · Команда 2: ' + m.team2.map(p => p.nick).join(', ') +
+        ' · Победитель: ' + (m.winner_team === 1 ? 'Команда 1' : m.winner_team === 2 ? 'Команда 2' : '—');
+      card.appendChild(ht); card.appendChild(st);
+      const row = el('div', 'admin-row', '');
+      [1, 2].forEach(team => {
+        const isWinner = m.winner_team === team;
+        const btn = el('button', isWinner ? 'btn glass inline compact' : 'btn primary inline compact',
+                       isWinner ? 'ПОБЕДИТЕЛЬ: КОМАНДА ' + team : 'ПОБЕДА КОМАНДЫ ' + team);
+        btn.disabled = isWinner;
+        if (!isWinner) btn.addEventListener('click', async () => {
+          if (!btn._armed) { btn._armed = true; btn.textContent = 'ТОЧНО СМЕНИТЬ?'; btn.style.borderColor = 'var(--red)'; setTimeout(() => { btn._armed = false; btn.textContent = 'ПОБЕДА КОМАНДЫ ' + team; btn.style.borderColor = ''; }, 4000); return; }
+          btn.disabled = true;
+          try { const r = await api('POST', '/api/matches/' + m.id + '/result', {winner_team: team}); if (r.status === 200 && r.body.ok) { toast('Результат изменён, ELO пересчитан', 'success'); SCREEN_RENDERERS.helper(); } else { toastError(r.body); btn.disabled = false; } } catch(e){ toast('Ошибка соединения'); btn.disabled = false; }
+        });
+        row.appendChild(btn);
+      });
+      card.appendChild(row);
+      archiveBox.appendChild(card);
+    });
+  } catch(e){}
 };
 
 // ---------- экран: Админ ----------
