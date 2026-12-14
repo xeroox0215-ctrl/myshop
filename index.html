@@ -3,182 +3,67 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-    <meta name="theme-color" content="#0a0a0f">
+    <meta name="theme-color" content="#060507">
     <title>Flare Faceit</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="faceit.css?v=3">
+    <link href="https://fonts.googleapis.com/css2?family=Onest:wght@500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="faceit.css?v=1">
 </head>
 <body>
-    <div class="bg">
-        <span class="blob blob-1" aria-hidden="true"></span>
-        <span class="blob blob-2" aria-hidden="true"></span>
-        <span class="blob blob-3" aria-hidden="true"></span>
+    <div class="bg-blobs" aria-hidden="true"><span class="b1"></span><span class="b2"></span><span class="b3"></span></div>
+
+    <div class="app" id="app">
+        <!-- Верхняя плашка профиля -->
+        <header class="topbar glass" id="topbar">
+            <img class="avatar" id="tb-avatar" src="assets/avatar/flare-faceit-avatar.png" alt="">
+            <div class="info">
+                <div class="name" id="tb-name">—</div>
+                <div class="sub" id="tb-sub">ID — · 0 ELO</div>
+            </div>
+            <div class="actions">
+                <button class="icon-btn" id="tb-search-count" aria-label="Поиск">
+                    <span id="icon-search"></span>
+                    <span class="badge" id="tb-search-badge">0</span>
+                </button>
+                <button class="icon-btn" id="tb-bell" aria-label="Уведомления">
+                    <span id="icon-bell"></span>
+                    <span class="badge" id="tb-bell-badge">0</span>
+                </button>
+            </div>
+        </header>
+
+        <!-- Экраны -->
+        <section class="screen active" id="screen-home" data-screen="home"></section>
+        <section class="screen" id="screen-rating" data-screen="rating"></section>
+        <section class="screen" id="screen-shop" data-screen="shop"></section>
+        <section class="screen" id="screen-profile" data-screen="profile"></section>
+        <section class="screen" id="screen-more" data-screen="more"></section>
+        <section class="screen" id="screen-helper" data-screen="helper"></section>
+
+        <!-- Полноэкранные экраны матча (меню скрыто) -->
+        <section class="screen" id="screen-search" data-screen="search" data-fullscreen="1"></section>
+        <section class="screen" id="screen-matchfound" data-screen="matchfound" data-fullscreen="1"></section>
+        <section class="screen" id="screen-mapvote" data-screen="mapvote" data-fullscreen="1"></section>
+        <section class="screen" id="screen-side" data-screen="side" data-fullscreen="1"></section>
+        <section class="screen" id="screen-match" data-screen="match" data-fullscreen="1"></section>
+        <section class="screen" id="screen-results" data-screen="results" data-fullscreen="1"></section>
+        <section class="screen" id="screen-check" data-screen="check" data-fullscreen="1"></section>
+        <section class="screen" id="screen-verdict" data-screen="verdict" data-fullscreen="1"></section>
     </div>
 
-    <div class="app">
-        <div id="view-profile" class="view active">
-            <header class="top-banner">
-                <img class="top-avatar" src="assets/avatar/flare-faceit-avatar.png" alt="Аватар">
-                <div class="top-info">
-                    <div class="top-name">xeroox</div>
-                    <div class="top-sub">@xeroox9 · ID 1494459013</div>
-                </div>
-                <img class="top-level" src="assets/faceit/level-7.svg" alt="Уровень 7">
-            </header>
-
-            <section class="social-carousel" id="social-carousel">
-                <div class="snow-layer" aria-hidden="true">
-                    <span></span><span></span><span></span><span></span><span></span>
-                    <span></span><span></span><span></span><span></span><span></span>
-                    <span></span><span></span>
-                </div>
-                <div class="social-track" id="social-track">
-                    <div class="social-slide">
-                        <div class="social-title">Наши соц сети FlareFaceit</div>
-                        <div class="social-sub">Подписывайся — новости, ивенты, розыгрыши</div>
-                        <a class="social-btn" href="https://t.me/FlareFaceit" target="_blank" rel="noopener">Наш телеграм</a>
-                    </div>
-                    <div class="social-slide">
-                        <div class="social-title">К открытию нашего фейсита</div>
-                        <div class="social-sub">На все цены промокод Flare даёт скидку −15%</div>
-                        <div class="social-code">FLARE</div>
-                    </div>
-                </div>
-                <div class="social-dots">
-                    <span class="dot active"></span>
-                    <span class="dot"></span>
-                </div>
-            </section>
-
-            <section class="bottom-panel">
-                <div class="bp-avatar-wrap">
-                    <img class="bp-avatar" src="assets/avatar/flare-faceit-avatar.png" alt="Аватар">
-                    <img class="bp-level" src="assets/faceit/level-7.svg" alt="Уровень 7">
-                </div>
-                <div class="bp-info">
-                    <div class="bp-name">xeroox</div>
-                    <div class="bp-id">Telegram ID: 1494459013</div>
-                    <div class="bp-elo">ELO: <span class="bp-elo-num">1420</span> <img class="bp-elo-level" src="assets/faceit/level-7.svg" alt="Уровень 7"></div>
-                </div>
-            </section>
-        </div>
-
-        <div id="view-promo" class="view">
-            <section class="panel-card">
-                <div class="panel-title">Промокоды</div>
-                <div class="promo-row">
-                    <input id="promo-input" class="promo-input" type="text" placeholder="Промокод" autocomplete="off">
-                    <button class="promo-btn" onclick="applyPromo()">Применить</button>
-                </div>
-                <div id="promo-status" class="promo-status"></div>
-            </section>
-        </div>
-
-        <div id="view-cats" class="view">
-            <section class="panel-card">
-                <div class="panel-title">Категории</div>
-                <div class="panel-sub">Скоро: лиги, режимы и магазин.</div>
-            </section>
-        </div>
-
-        <div id="view-admin" class="view">
-            <section class="panel-card">
-                <div class="panel-title">Админ-панель</div>
-                <div class="panel-sub">Доступ только для администратора.</div>
-            </section>
-        </div>
-
-        <div id="view-support" class="view">
-            <section class="panel-card">
-                <div class="panel-title">Техподдержка</div>
-                <div class="panel-sub">Чат с поддержкой скоро будет здесь.</div>
-            </section>
-        </div>
-    </div>
-
-    <nav class="bottom-nav" aria-label="Навигация">
-        <button class="nav-item active" data-view="profile" onclick="switchView('profile')">
-            <span class="nav-circle">👤</span>
-            <span class="nav-text">Профиль</span>
-        </button>
-        <button class="nav-item" data-view="promo" onclick="switchView('promo')">
-            <span class="nav-circle">🎟️</span>
-            <span class="nav-text">Промокоды</span>
-        </button>
-        <button class="nav-item" data-view="cats" onclick="switchView('cats')">
-            <span class="nav-circle">📂</span>
-            <span class="nav-text">Категории</span>
-        </button>
-        <button class="nav-item" data-view="admin" onclick="switchView('admin')">
-            <span class="nav-circle">🛠️</span>
-            <span class="nav-text">Админ</span>
-        </button>
-        <button class="nav-item" data-view="support" onclick="switchView('support')">
-            <span class="nav-circle">💬</span>
-            <span class="nav-text">Поддержка</span>
-        </button>
+    <nav class="bottom-nav" id="bottom-nav" aria-label="Навигация">
+        <button class="nav-item active" data-nav="home"><span class="nav-circle" id="ni-home"></span><span class="nav-text">Главная</span></button>
+        <button class="nav-item" data-nav="rating"><span class="nav-circle" id="ni-rating"></span><span class="nav-text">Рейтинг</span></button>
+        <button class="nav-item" data-nav="shop"><span class="nav-circle" id="ni-shop"></span><span class="nav-text">Магазин</span></button>
+        <button class="nav-item" data-nav="profile"><span class="nav-circle" id="ni-profile"></span><span class="nav-text">Профиль</span></button>
+        <button class="nav-item" data-nav="more"><span class="nav-circle" id="ni-more"></span><span class="nav-text">Ещё</span></button>
     </nav>
 
-    <script>
-        // Карусель соц-баннера
-        (function () {
-            const track = document.getElementById('social-track');
-            const dots = document.querySelectorAll('.social-dots .dot');
-            if (!track) return;
-            let i = 0;
-            function show(n) {
-                i = n % 2;
-                track.style.transform = 'translateX(' + (-i * 50) + '%)';
-                dots.forEach((d, idx) => d.classList.toggle('active', idx === i));
-            }
-            setInterval(function () { show(i + 1); }, 5000);
-        })();
+    <div class="toast" id="toast"></div>
+    <div id="match-found-bar-host"></div>
 
-        // Переключение вкладок нижней навигации
-        function switchView(name) {
-            document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
-            const v = document.getElementById('view-' + name);
-            if (v) v.classList.add('active');
-            document.querySelectorAll('.nav-item').forEach(n => n.classList.toggle('active', n.dataset.view === name));
-            window.scrollTo({ top: 0, behavior: 'smooth' });
-        }
-
-        // Логика промокодов из Xerox Shop
-        let promoCodes = JSON.parse(localStorage.getItem('promoCodes')) || [];
-        if (!Array.isArray(promoCodes)) promoCodes = [];
-        if (!promoCodes.some(p => String(p && p.code).toUpperCase() === 'FLARE')) {
-            promoCodes.push({ code: 'FLARE', uses: 999, discount: 15 });
-            localStorage.setItem('promoCodes', JSON.stringify(promoCodes));
-        }
-        let userPromoCode = localStorage.getItem('userPromo') || '';
-        let userDiscount = parseInt(localStorage.getItem('userDiscount') || '0', 10) || 0;
-
-        function showToast(msg) {
-            const s = document.getElementById('promo-status');
-            if (s) { s.style.display = 'block'; s.innerText = msg; }
-        }
-
-        function applyPromo() {
-            const input = document.getElementById('promo-input').value.toUpperCase().trim();
-            const statusText = document.getElementById('promo-status');
-            if (!input) return;
-            const promoIndex = promoCodes.findIndex(p => p.code === input);
-            if (promoIndex === -1) { showToast('Такого промокода нет'); return; }
-            const promo = promoCodes[promoIndex];
-            if (promo.uses <= 0) { showToast('Промокод закончился'); return; }
-            userDiscount = promo.discount;
-            userPromoCode = promo.code;
-            localStorage.setItem('userDiscount', userDiscount);
-            localStorage.setItem('userPromo', userPromoCode);
-            promoCodes[promoIndex].uses -= 1;
-            localStorage.setItem('promoCodes', JSON.stringify(promoCodes));
-            statusText.style.display = 'block';
-            statusText.innerText = 'Промокод активирован. Скидка ' + promo.discount + '%.';
-            document.getElementById('promo-input').value = '';
-        }
-    </script>
+    <script src="icons.js"></script>
+    <script src="app.js"></script>
 </body>
 </html>
-"
