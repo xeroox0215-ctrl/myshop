@@ -5,6 +5,23 @@
 const DEMO = new URLSearchParams(location.search).get('demo') === '1';
 
 const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
+const API_BASE = '';
+const INIT_DATA = tg ? (tg.initData || '') : '';
+const IS_TEST = new URLSearchParams(location.search).get('test') === '1';
+
+async function api(method, path, body) {
+  const opts = { method: method, headers: {} };
+  if (INIT_DATA) opts.headers['X-Telegram-Init-Data'] = INIT_DATA;
+  if (IS_TEST) {
+    const tu = new URLSearchParams(location.search).get('testuser');
+    if (tu) opts.headers['X-Test-User'] = tu;
+  }
+  if (body !== undefined) { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
+  const r = await fetch(API_BASE + path, opts);
+  let j = null;
+  try { j = await r.json(); } catch (e) { j = { ok: false, error: 'bad_json' }; }
+  return { status: r.status, body: j };
+}
 
 // ---------- данные ----------
 const DEMO_PLAYERS = [
@@ -115,6 +132,7 @@ function showScreen(name) {
   if (FULLSCREEN.has(name)) nav.style.display = 'none'; else nav.style.display = '';
   document.querySelectorAll('.nav-item').forEach(n => n.classList.toggle('active', n.dataset.nav === name));
   state.currentScreen = name;
+  if (name !== 'search' && _matchPoll) { clearInterval(_matchPoll); _matchPoll = null; }
   // topbar скрыт на полноэкранных
   $('topbar').style.display = FULLSCREEN.has(name) ? 'none' : '';
   haptic();
@@ -150,9 +168,35 @@ function updateTopbar() {
   const u = state.user;
   $('tb-name').textContent = u.name || '—';
   $('tb-sub').textContent = 'ID ' + (u.id || '—') + ' · ' + (u.elo || 0) + ' ELO';
-  $('tb-avatar').src = 'assets/avatar/flare-faceit-avatar.png';
+  $('tb-avatar').src = u.avatar || 'assets/avatar/flare-faceit-avatar.png';
   $('tb-search-badge').textContent = state.searchCount;
   $('tb-bell-badge').textContent = state.notifCount;
+}
+
+async function loadMe() {
+  if (DEMO) return;
+  try {
+    const { status, body } = await api('GET', '/api/me');
+    if (status === 200 && body.ok) {
+      const u = body.user;
+      state.user = {
+        name: u.nick, id: u.short_id, elo: u.elo, level: u.level,
+        kd: u.stats ? u.stats.kills / Math.max(u.stats.deaths || 1, 1) : null,
+        wins: u.stats ? u.stats.wins : null,
+        matches: u.stats ? u.stats.matches : null,
+        avatar: u.avatar, banner: u.banner,
+        frame: u.equipped_deco, frameColor: u.equipped_frame_color,
+        mapStats: u.map_stats || [],
+        premiumUntil: u.premium_until
+      };
+      state.searchCount = body.search_count || 0;
+      state.notifCount = body.notif_count || 0;
+      state.role = body.role || 'player';
+      updateTopbar();
+      // re-render current screen
+      renderScreen(state.currentScreen);
+    }
+  } catch (e) { console.warn('loadMe failed', e); }
 }
 
 // ---------- экран: Главная ----------
@@ -194,7 +238,12 @@ SCREEN_RENDERERS.home = function () {
   // главная кнопка ИГРАТЬ
   const playBtn = el('button', 'btn primary', icon('play',20) + ' ИГРАТЬ');
   playBtn.style.marginTop = '4px';
-  playBtn.addEventListener('click', () => { haptic(); showScreen('search'); });
+  playBtn.addEventListener('click', async () => { haptic();
+    if (!DEMO) {
+      try { await api('POST','/api/match/join', { mode: state.mode }); } catch(e){}
+    }
+    showScreen('search');
+  });
   root.appendChild(playBtn);
   const sub = el('div', '', '');
   sub.style.cssText = 'text-align:center;font-size:12px;color:var(--muted);font-weight:500';
@@ -238,15 +287,12 @@ function emptyState(iconHtml, text) {
 }
 
 // ---------- экран: Рейтинг ----------
-SCREEN_RENDERERS.rating = function () {
-  const root = $('screen-rating');
-  root.innerHTML = '';
-  root.appendChild(el('div', 'screen-title', 'Зал славы'));
-  if (!DEMO) {
-    root.appendChild(emptyState(icon('trophy',32), 'Рейтинг пуст'));
-    return;
-  }
-  const players = [...DEMO_PLAYERS].sort((a,b) => b.elo - a.elo);
+function renderRatingList(root, rawPlayers) {
+  const players = [...rawPlayers].sort((a,b) => b.elo - a.elo).map(p => ({
+    name: p.nick || p.name, elo: p.elo, level: p.level,
+    frame: p.equipped_deco || p.frame || '',
+    avatar: p.avatar || 'assets/avatar/flare-faceit-avatar.png'
+  }));
   // топ-1
   const t1 = players[0];
   const top1 = el('div', 'top1-card', '');
@@ -288,6 +334,32 @@ SCREEN_RENDERERS.rating = function () {
       '<div style="font-weight:900;font-size:18px;color:var(--muted)">#' + (i + 4) + '</div>';
     root.appendChild(pc);
   });
+}
+
+SCREEN_RENDERERS.rating = function () {
+  const root = $('screen-rating');
+  root.innerHTML = '';
+  root.appendChild(el('div', 'screen-title', 'Зал славы'));
+  if (DEMO) {
+    renderRatingList(root, DEMO_PLAYERS);
+    return;
+  }
+  root.appendChild(emptyState(icon('trophy',32), 'Загрузка...'));
+  (async () => {
+    try {
+      const {body} = await api('GET','/api/rating');
+      if (!body || !body.ok || !body.players || body.players.length === 0) {
+        root.innerHTML = ''; root.appendChild(el('div','screen-title','Зал славы'));
+        root.appendChild(emptyState(icon('trophy',32),'Рейтинг пуст'));
+        return;
+      }
+      root.innerHTML = ''; root.appendChild(el('div','screen-title','Зал славы'));
+      renderRatingList(root, body.players);
+    } catch (e) {
+      root.innerHTML = ''; root.appendChild(el('div','screen-title','Зал славы'));
+      root.appendChild(emptyState(icon('trophy',32),'Ошибка загрузки'));
+    }
+  })();
 };
 
 // ---------- экран: Магазин ----------
@@ -385,6 +457,16 @@ SCREEN_RENDERERS.profile = function () {
         '<div style="font-size:12px;color:var(--muted)">Побед: ' + pct + '%</div>';
       root.appendChild(row);
     });
+  } else if (state.user && state.user.mapStats && state.user.mapStats.length) {
+    state.user.mapStats.forEach(ms => {
+      const pct = ms.winrate || 0;
+      const row = el('div', 'glass', '');
+      row.style.cssText = 'padding:12px;display:flex;flex-direction:column;gap:6px';
+      row.innerHTML = '<div style="display:flex;justify-content:space-between;font-weight:700;font-size:14px"><span>' + ms.map + '</span><span style="color:var(--muted)">' + ms.matches + ' игр</span></div>' +
+        '<div style="height:6px;border-radius:3px;background:rgba(255,255,255,.08);overflow:hidden"><span style="display:block;height:100%;width:' + pct + '%;background:var(--accent)"></span></div>' +
+        '<div style="font-size:12px;color:var(--muted)">Побед: ' + pct + '%</div>';
+      root.appendChild(row);
+    });
   } else {
     root.appendChild(emptyState(icon('map',32), 'Нет данных'));
   }
@@ -473,15 +555,34 @@ SCREEN_RENDERERS.helper = function () {
 };
 
 // ---------- экраны матча ----------
+let _matchPoll = null;
 SCREEN_RENDERERS.search = function () {
   const root = $('screen-search');
   root.innerHTML = '';
   root.appendChild(el('div', 'screen-title', 'Поиск матча'));
   const ring = el('div', 'glass', '');
   ring.style.cssText = 'padding:24px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:8px';
-  ring.innerHTML = '<div style="width:96px;height:96px;border-radius:50%;border:4px solid rgba(255,122,26,.25);border-top-color:var(--accent);animation:spin 1.2s linear infinite;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:22px">' + (DEMO ? '7/10' : '0/10') + '</div>' +
+  ring.id = 'search-ring';
+  ring.innerHTML = '<div style="width:96px;height:96px;border-radius:50%;border:4px solid rgba(255,122,26,.25);border-top-color:var(--accent);animation:spin 1.2s linear infinite;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:22px" id="search-count">0/10</div>' +
     '<div style="font-weight:700;font-size:14px;color:var(--muted)">Ищем игроков...</div>';
   root.appendChild(ring);
+  if (_matchPoll) clearInterval(_matchPoll);
+  if (!DEMO) {
+    const poll = async () => {
+      try {
+        const {body} = await api('GET','/api/match/state');
+        if (body && body.ok && body.match) {
+          const m = body.match;
+          const cnt = (m.team1||[]).length + (m.team2||[]).length;
+          const elc = $('search-count');
+          if (elc) elc.textContent = cnt + '/10';
+          if (m.status === 'found' || m.status === 'confirming') { showScreen('matchfound'); }
+        }
+      } catch (e) {}
+    };
+    poll();
+    _matchPoll = setInterval(poll, 2000);
+  }
   // карта в пуле
   root.appendChild(makeSection('Карты в пуле'));
   const pool = DEMO ? DEMO_MATCH.mapPool : [];
@@ -702,14 +803,17 @@ function init() {
   initTelegram();
   fillNavIcons();
   updateTopbar();
-  // bottom nav
   document.querySelectorAll('.nav-item').forEach(n => {
     n.addEventListener('click', () => showScreen(n.dataset.nav));
   });
-  // иконки в topbar уже через innerHTML? set now
   $('icon-search').innerHTML = icon('search', 18);
   $('icon-bell').innerHTML = icon('bell', 18);
   showScreen('home');
+  if (!DEMO) loadMe();
+  // polling for notifications every 30s
+  if (!DEMO) setInterval(async () => {
+    try { const {body} = await api('GET','/api/me'); if (body && body.ok) { state.searchCount = body.search_count||0; state.notifCount = body.notif_count||0; updateTopbar(); } } catch(e){}
+  }, 30000);
 }
 
 document.addEventListener('DOMContentLoaded', init);

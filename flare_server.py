@@ -1,0 +1,1922 @@
+# -*- coding: utf-8 -*-
+"""Flare Faceit — серверная логика (Blueprint)."""
+import os
+import json
+import time
+import hmac
+import hashlib
+import sqlite3
+import threading
+import uuid
+import logging
+from flask import Blueprint, request, jsonify, send_file, g
+
+log = logging.getLogger("flare")
+
+DATA_DIR = os.environ.get("FLARE_DATA_DIR") or os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "flare_data"
+)
+DB_PATH = os.path.join(DATA_DIR, "flare.db")
+UPLOAD_DIR = os.path.join(DATA_DIR, "uploads")
+SCREENS_DIR = os.path.join(DATA_DIR, "screens")
+REPORTS_DIR = os.path.join(DATA_DIR, "reports")
+os.makedirs(DATA_DIR, exist_ok=True)
+os.makedirs(UPLOAD_DIR, exist_ok=True)
+os.makedirs(SCREENS_DIR, exist_ok=True)
+os.makedirs(REPORTS_DIR, exist_ok=True)
+
+BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
+ADMIN_ID = int(os.environ.get("ADMIN_ID", "0") or 0)
+DEVELOPER_ID = int(os.environ.get("DEVELOPER_ID", "0") or 0)
+
+# ---- config defaults (0.4) ----
+CONFIG_DEFAULTS = {
+    "confirm_timeout": "30",
+    "noconfirm_cooldown": "300",
+    "map_vote_timeout": "30",
+    "side_vote_timeout": "30",
+    "host_code_timeout": "180",
+    "results_open_delay": "600",
+    "helper_transfer_delay": "900",
+    "cheat_check_time": "180",
+    "cheat_check_extra": "60",
+    "elo_k": "30",
+    "queue_size": "10",
+    "max_open_tickets": "5",
+    "rating_cache_ttl": "45",
+    "msg_rate_limit_sec": "1",
+    "msg_rate_limit_min": "20",
+    "ticket_rate_limit_hour": "5",
+    "max_upload_mb": "10",
+    "max_anim_mb": "15",
+    "max_anim_sec": "10",
+    "premium_days": "30",
+    "premium_price_stars": "499",
+}
+
+_db_lock = threading.Lock()
+
+
+def get_db():
+    if "db" not in g:
+        conn = sqlite3.connect(DB_PATH, timeout=30)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys=ON")
+        g.db = conn
+    return g.db
+
+
+def close_db(e=None):
+    db = g.pop("db", None)
+    if db is not None:
+        db.close()
+
+
+def init_db():
+    os.makedirs(DATA_DIR, exist_ok=True)
+    conn = sqlite3.connect(DB_PATH, timeout=30)
+    conn.executescript(SCHEMA_SQL)
+    conn.commit()
+    # config defaults
+    for k, v in CONFIG_DEFAULTS.items():
+        conn.execute("INSERT OR IGNORE INTO config(key,value) VALUES(?,?)", (k, v))
+    conn.commit()
+    conn.close()
+
+
+SCHEMA_SQL = r"""
+CREATE TABLE IF NOT EXISTS users (
+  telegram_id INTEGER PRIMARY KEY,
+  short_id INTEGER UNIQUE,
+  nick TEXT,
+  avatar TEXT,
+  banner TEXT,
+  role TEXT DEFAULT 'player',
+  elo INTEGER DEFAULT 1000,
+  level INTEGER DEFAULT 1,
+  lang TEXT DEFAULT 'ru',
+  theme TEXT DEFAULT 'dark',
+  created_at INTEGER,
+  updated_at INTEGER,
+  premium_until INTEGER DEFAULT 0,
+  equipped_deco TEXT DEFAULT '',
+  equipped_frame_color TEXT DEFAULT '',
+  equipped_bg TEXT DEFAULT '',
+  is_banned INTEGER DEFAULT 0,
+  is_muted INTEGER DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS user_stats (
+  user_id INTEGER PRIMARY KEY,
+  matches INTEGER DEFAULT 0,
+  wins INTEGER DEFAULT 0,
+  losses INTEGER DEFAULT 0,
+  kills INTEGER DEFAULT 0,
+  deaths INTEGER DEFAULT 0,
+  calibrated_matches INTEGER DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS map_stats (
+  user_id INTEGER,
+  map TEXT,
+  matches INTEGER DEFAULT 0,
+  wins INTEGER DEFAULT 0,
+  PRIMARY KEY (user_id, map)
+);
+CREATE TABLE IF NOT EXISTS matches (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  mode TEXT,
+  status TEXT DEFAULT 'searching',
+  created_at INTEGER,
+  team1_ids TEXT DEFAULT '[]',
+  team2_ids TEXT DEFAULT '[]',
+  confirmed_ids TEXT DEFAULT '[]',
+  map_votes TEXT DEFAULT '{}',
+  side_votes TEXT DEFAULT '{}',
+  map TEXT,
+  side TEXT,
+  host_id INTEGER,
+  room_code TEXT,
+  code_at INTEGER,
+  results_open_at INTEGER,
+  helper_transfer_at INTEGER,
+  winner_team INTEGER,
+  elo_applied INTEGER DEFAULT 0,
+  cancel_reason TEXT,
+  helper_id INTEGER,
+  helper_result INTEGER,
+  helper_comment TEXT,
+  helper_changed_at INTEGER
+);
+CREATE TABLE IF NOT EXISTS match_players (
+  match_id INTEGER,
+  user_id INTEGER,
+  team INTEGER,
+  confirmed INTEGER DEFAULT 0,
+  vote_map TEXT,
+  vote_side TEXT,
+  kills INTEGER,
+  deaths INTEGER,
+  submitted_result INTEGER,
+  screenshot_path TEXT,
+  submitted_at INTEGER,
+  PRIMARY KEY (match_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS match_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  match_id INTEGER,
+  type TEXT,
+  payload TEXT,
+  ts INTEGER
+);
+CREATE TABLE IF NOT EXISTS elo_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  match_id INTEGER,
+  user_id INTEGER,
+  before_elo INTEGER,
+  after_elo INTEGER,
+  delta INTEGER,
+  reason TEXT,
+  changed_by INTEGER,
+  ts INTEGER
+);
+CREATE TABLE IF NOT EXISTS bans (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER,
+  reason TEXT,
+  duration TEXT,
+  expires_at INTEGER DEFAULT 0,
+  issued_by INTEGER,
+  status TEXT DEFAULT 'active',
+  ts INTEGER
+);
+CREATE TABLE IF NOT EXISTS mutes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER,
+  reason TEXT,
+  expires_at INTEGER DEFAULT 0,
+  issued_by INTEGER,
+  ts INTEGER
+);
+CREATE TABLE IF NOT EXISTS tickets (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER,
+  target TEXT,
+  category TEXT,
+  title TEXT,
+  status TEXT DEFAULT 'open',
+  assigned_to INTEGER,
+  created_at INTEGER,
+  updated_at INTEGER,
+  reopened_until INTEGER DEFAULT 0,
+  closed_by INTEGER,
+  close_reason TEXT
+);
+CREATE TABLE IF NOT EXISTS ticket_messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ticket_id INTEGER,
+  sender_id INTEGER,
+  role TEXT,
+  text TEXT,
+  attachment TEXT,
+  ts INTEGER,
+  hidden INTEGER DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS ticket_reads (
+  ticket_id INTEGER,
+  user_id INTEGER,
+  last_read_ts INTEGER DEFAULT 0,
+  PRIMARY KEY (ticket_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS complaints (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  reporter_id INTEGER,
+  target_id INTEGER,
+  match_id INTEGER,
+  reason TEXT,
+  comment TEXT,
+  screenshot TEXT,
+  status TEXT DEFAULT 'active',
+  taken_by INTEGER,
+  resolution TEXT,
+  resolver_id INTEGER,
+  ts INTEGER,
+  resolved_at INTEGER
+);
+CREATE TABLE IF NOT EXISTS cheat_checks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  helper_id INTEGER,
+  target_id INTEGER,
+  discord TEXT,
+  started_at INTEGER,
+  expires_at INTEGER,
+  status TEXT DEFAULT 'active',
+  resolution TEXT,
+  ts INTEGER
+);
+CREATE TABLE IF NOT EXISTS dm_threads (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_a INTEGER,
+  user_b INTEGER,
+  created_at INTEGER,
+  UNIQUE(user_a, user_b)
+);
+CREATE TABLE IF NOT EXISTS dm_messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  thread_id INTEGER,
+  sender_id INTEGER,
+  text TEXT,
+  attachment TEXT,
+  ts INTEGER,
+  read INTEGER DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS blocks (
+  blocker_id INTEGER,
+  blocked_id INTEGER,
+  ts INTEGER,
+  PRIMARY KEY (blocker_id, blocked_id)
+);
+CREATE TABLE IF NOT EXISTS notifications (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER,
+  type TEXT,
+  title TEXT,
+  body TEXT,
+  data_json TEXT,
+  clickable INTEGER DEFAULT 1,
+  read INTEGER DEFAULT 0,
+  ts INTEGER
+);
+CREATE TABLE IF NOT EXISTS orders (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER,
+  item TEXT,
+  price_stars INTEGER,
+  status TEXT DEFAULT 'pending',
+  created_at INTEGER,
+  paid_at INTEGER,
+  paid_by INTEGER
+);
+CREATE TABLE IF NOT EXISTS purchases (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER,
+  type TEXT,
+  item TEXT,
+  expires_at INTEGER,
+  ts INTEGER
+);
+CREATE TABLE IF NOT EXISTS promo_codes (
+  code TEXT PRIMARY KEY,
+  type TEXT,
+  value TEXT,
+  limit_total INTEGER DEFAULT 0,
+  limit_per_user INTEGER DEFAULT 0,
+  expires_at INTEGER DEFAULT 0,
+  enabled INTEGER DEFAULT 1,
+  created_by INTEGER,
+  ts INTEGER
+);
+CREATE TABLE IF NOT EXISTS promo_uses (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  code TEXT,
+  user_id INTEGER,
+  ts INTEGER
+);
+CREATE TABLE IF NOT EXISTS audit_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  actor_id INTEGER,
+  action TEXT,
+  target_id INTEGER,
+  old_value TEXT,
+  new_value TEXT,
+  ts INTEGER
+);
+CREATE TABLE IF NOT EXISTS config (
+  key TEXT PRIMARY KEY,
+  value TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_matches_status ON matches(status);
+CREATE INDEX IF NOT EXISTS idx_notif_user ON notifications(user_id, read);
+CREATE INDEX IF NOT EXISTS idx_tickets_user ON tickets(user_id);
+CREATE INDEX IF NOT EXISTS idx_bans_user ON bans(user_id, status);
+"""
+
+# ---- auth ----
+
+def _verify_init_data(init_data):
+    """Verify Telegram initData. Returns dict user or None."""
+    if not init_data or not BOT_TOKEN:
+        return None
+    try:
+        params = {}
+        # parse query string preserving order not needed
+        from urllib.parse import parse_qsl
+        pairs = parse_qsl(init_data, keep_blank_values=True)
+        hash_val = None
+        data_check = []
+        for k, v in pairs:
+            if k == "hash":
+                hash_val = v
+            else:
+                data_check.append(f"{k}={v}")
+        if not hash_val:
+            return None
+        data_check.sort()
+        data_check_str = "\n".join(data_check)
+        secret_key = hmac.new(b"WebAppData", BOT_TOKEN.encode(), hashlib.sha256).digest()
+        calc = hmac.new(secret_key, data_check_str.encode(), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(calc, hash_val):
+            return None
+        # check auth_date freshness (24h)
+        auth_date = 0
+        for k, v in pairs:
+            if k == "auth_date":
+                auth_date = int(v)
+        if auth_date and (time.time() - auth_date) > 86400:
+            return None
+        # extract user
+        user_json = None
+        for k, v in pairs:
+            if k == "user":
+                user_json = v
+        if not user_json:
+            return None
+        user = json.loads(user_json)
+        return user
+    except Exception as e:
+        log.warning("initData verify error: %s", e)
+        return None
+
+
+def get_current_user():
+    """Returns (telegram_id, role, user_row) or None if invalid."""
+    # demo mode: allow ?demo=1 or header X-Demo
+    if request.args.get("demo") == "1" or request.headers.get("X-Demo") == "1":
+        return None  # handled separately
+    # Test mode for sim scripts (only when TEST_MODE=1)
+    if os.environ.get("TEST_MODE") == "1":
+        tu = request.headers.get("X-Test-User")
+        if tu:
+            tg_user = {"id": int(tu), "first_name": f"Test{tu}", "username": f"test{tu}"}
+            # bypass verify; handle below by treating as verified
+            request._test_user = tg_user
+    init_data = request.headers.get("X-Telegram-Init-Data") or request.args.get("initData") or ""
+    # also support body
+    if not init_data and request.is_json:
+        init_data = (request.get_json(silent=True) or {}).get("initData", "")
+    tg_user = getattr(request, "_test_user", None) or _verify_init_data(init_data)
+    if not tg_user:
+        return None
+    tid = int(tg_user.get("id"))
+    db = get_db()
+    row = db.execute("SELECT * FROM users WHERE telegram_id=?", (tid,)).fetchone()
+    if not row:
+        # auto-create
+        short_id = _gen_short_id(db)
+        nick = tg_user.get("first_name") or tg_user.get("username") or "Player"
+        if tg_user.get("last_name"):
+            nick = nick + " " + tg_user.get("last_name")
+        avatar = tg_user.get("photo_url") or ""
+        role = "player"
+        if tid == ADMIN_ID:
+            role = "admin"
+        if tid == DEVELOPER_ID:
+            role = "developer"
+        now = int(time.time())
+        db.execute(
+            "INSERT INTO users(telegram_id,short_id,nick,avatar,role,elo,level,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)",
+            (tid, short_id, nick, avatar, role, 1000, elo_to_level(1000), now, now),
+        )
+        db.execute("INSERT OR IGNORE INTO user_stats(user_id) VALUES(?)", (tid,))
+        db.commit()
+        row = db.execute("SELECT * FROM users WHERE telegram_id=?", (tid,)).fetchone()
+    # ban/mute expiry check
+    _expire_bans_mutes(db, tid)
+    return tid, row["role"], row
+
+
+def _gen_short_id(db):
+    import random
+    while True:
+        sid = random.randint(100000, 999999)
+        if not db.execute("SELECT 1 FROM users WHERE short_id=?", (sid,)).fetchone():
+            return sid
+
+
+def elo_to_level(elo):
+    # FACEIT 1-10 thresholds (approx)
+    thresholds = [0, 500, 700, 900, 1100, 1300, 1500, 1700, 1900, 2100, 99999]
+    for i in range(10, 0, -1):
+        if elo >= thresholds[i-1]:
+            return i
+    return 1
+
+
+def _expire_bans_mutes(db, uid):
+    now = int(time.time())
+    db.execute("UPDATE bans SET status='expired' WHERE user_id=? AND status='active' AND expires_at>0 AND expires_at<=?", (uid, now))
+    db.execute("DELETE FROM mutes WHERE user_id=? AND expires_at>0 AND expires_at<=?", (uid, now))
+    # sync user flags
+    active_ban = db.execute("SELECT 1 FROM bans WHERE user_id=? AND status='active'", (uid,)).fetchone()
+    db.execute("UPDATE users SET is_banned=? WHERE telegram_id=?", (1 if active_ban else 0, uid))
+    active_mute = db.execute("SELECT 1 FROM mutes WHERE user_id=? AND (expires_at=0 OR expires_at>?)", (uid, now)).fetchone()
+    db.execute("UPDATE users SET is_muted=? WHERE telegram_id=?", (1 if active_mute else 0, uid))
+    db.commit()
+
+
+def has_role(role, minimum):
+    order = {"player": 0, "helper": 1, "admin": 2, "developer": 3}
+    return order.get(role, 0) >= order.get(minimum, 0)
+
+
+def cfg(key, default=None):
+    db = get_db()
+    row = db.execute("SELECT value FROM config WHERE key=?", (key,)).fetchone()
+    if row:
+        return row["value"]
+    return default if default is not None else CONFIG_DEFAULTS.get(key)
+
+
+def cfg_int(key, default=0):
+    try:
+        return int(cfg(key, default))
+    except (ValueError, TypeError):
+        return default
+
+
+def audit(actor_id, action, target_id=None, old=None, new=None):
+    db = get_db()
+    db.execute(
+        "INSERT INTO audit_log(actor_id,action,target_id,old_value,new_value,ts) VALUES(?,?,?,?,?,?)",
+        (actor_id, action, target_id, json.dumps(old) if old is not None else None, json.dumps(new) if new is not None else None, int(time.time())),
+    )
+    db.commit()
+
+
+def notify(user_id, ntype, title, body="", data=None, clickable=1):
+    db = get_db()
+    db.execute(
+        "INSERT INTO notifications(user_id,type,title,body,data_json,clickable,read,ts) VALUES(?,?,?,?,?,?,0,?)",
+        (user_id, ntype, title, body, json.dumps(data) if data else None, clickable, int(time.time())),
+    )
+    db.commit()
+
+
+def is_banned(uid):
+    db = get_db()
+    _expire_bans_mutes(db, uid)
+    row = db.execute("SELECT is_banned FROM users WHERE telegram_id=?", (uid,)).fetchone()
+    return bool(row and row["is_banned"])
+
+
+def is_muted(uid):
+    db = get_db()
+    _expire_bans_mutes(db, uid)
+    row = db.execute("SELECT is_muted FROM users WHERE telegram_id=?", (uid,)).fetchone()
+    return bool(row and row["is_muted"])
+
+
+# ---- rate limit (in-memory simple) ----
+_rate = {}
+_rate_lock = threading.Lock()
+
+
+def rate_limit(key, window_sec, max_count):
+    now = time.time()
+    with _rate_lock:
+        arr = _rate.get(key, [])
+        arr = [t for t in arr if now - t < window_sec]
+        if len(arr) >= max_count:
+            _rate[key] = arr
+            return False
+        arr.append(now)
+        _rate[key] = arr
+        return True
+
+
+# ---- blueprint ----
+bp = Blueprint("flare", __name__)
+
+
+def _json(ok=True, **kw):
+    d = {"ok": ok}
+    d.update(kw)
+    return jsonify(d)
+
+
+def _require_auth():
+    """Returns (tid, role, row) or (None, response)."""
+    # demo
+    if request.args.get("demo") == "1":
+        return ("demo", "player", None)
+    res = get_current_user()
+    if res is None:
+        return (None, (_json(False, error="auth_required"), 401))
+    return (res, None)
+
+
+def _require_role(minimum):
+    auth = _require_auth()
+    if isinstance(auth[1], tuple):
+        return auth
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return auth  # demo has no real perms; handle separately
+    if not has_role(role, minimum):
+        return (None, (_json(False, error="forbidden"), 403))
+    return auth
+
+
+# ---- endpoints: config/health ----
+@bp.route("/api/health")
+def health():
+    return _json(True, status="ok", time=int(time.time()))
+
+
+@bp.route("/api/config")
+def get_config():
+    db = get_db()
+    rows = db.execute("SELECT key,value FROM config").fetchall()
+    return _json(True, config={r["key"]: r["value"] for r in rows})
+
+
+@bp.route("/api/me")
+def me():
+    auth = _require_auth()
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True, demo=True, user={"name": "xeroox", "id": "377382", "elo": 1842, "level": 10})
+    # stats
+    db = get_db()
+    st = db.execute("SELECT * FROM user_stats WHERE user_id=?", (tid,)).fetchone()
+    ms = db.execute("SELECT map,matches,wins FROM map_stats WHERE user_id=?", (tid,)).fetchall()
+    notif_count = db.execute("SELECT COUNT(*) c FROM notifications WHERE user_id=? AND read=0", (tid,)).fetchone()["c"]
+    search_count = db.execute("SELECT COUNT(*) c FROM matches WHERE status IN ('searching','found')").fetchone()["c"]
+    return _json(True, user=_user_to_dict(row, st, ms), notif_count=notif_count, search_count=search_count, role=role)
+
+
+def _user_to_dict(row, st=None, ms=None):
+    d = {
+        "telegram_id": row["telegram_id"],
+        "short_id": row["short_id"],
+        "nick": row["nick"],
+        "avatar": row["avatar"],
+        "banner": row["banner"],
+        "role": row["role"],
+        "elo": row["elo"],
+        "level": row["level"],
+        "lang": row["lang"],
+        "theme": row["theme"],
+        "premium_until": row["premium_until"],
+        "equipped_deco": row["equipped_deco"],
+        "equipped_frame_color": row["equipped_frame_color"],
+        "equipped_bg": row["equipped_bg"],
+        "is_banned": row["is_banned"],
+        "is_muted": row["is_muted"],
+    }
+    if st:
+        d["stats"] = {"matches": st["matches"], "wins": st["wins"], "losses": st["losses"], "kills": st["kills"], "deaths": st["deaths"], "calibrated": st["calibrated_matches"]}
+        d["kd"] = round(st["kills"] / max(st["deaths"], 1), 2)
+        d["winrate"] = round(st["wins"] / max(st["matches"], 1) * 100, 1) if st["matches"] else 0
+    if ms:
+        d["map_stats"] = [{"map": r["map"], "matches": r["matches"], "wins": r["wins"], "winrate": round(r["wins"]/max(r["matches"],1)*100,1)} for r in ms]
+    return d
+
+
+@bp.route("/api/user/<int:uid>")
+def user_profile(uid):
+    auth = _require_auth()
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    db = get_db()
+    row = db.execute("SELECT * FROM users WHERE telegram_id=?", (uid,)).fetchone()
+    if not row:
+        return _json(False, error="not_found"), 404
+    st = db.execute("SELECT * FROM user_stats WHERE user_id=?", (uid,)).fetchone()
+    ms = db.execute("SELECT map,matches,wins FROM map_stats WHERE user_id=?", (uid,)).fetchall()
+    return _json(True, user=_user_to_dict(row, st, ms))
+
+
+@bp.route("/api/user/update", methods=["POST"])
+def user_update():
+    auth = _require_auth()
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(False, error="demo_readonly"), 403
+    data = request.get_json(silent=True) or {}
+    db = get_db()
+    fields = {}
+    for k in ("nick", "avatar", "banner", "lang", "theme", "equipped_deco", "equipped_frame_color", "equipped_bg"):
+        if k in data:
+            fields[k] = data[k]
+    if not fields:
+        return _json(True)
+    sets = ", ".join(f"{k}=?" for k in fields)
+    vals = list(fields.values()) + [int(time.time()), tid]
+    db.execute(f"UPDATE users SET {sets}, updated_at=? WHERE telegram_id=?", vals)
+    db.commit()
+    return _json(True)
+
+
+# ---- rating ----
+@bp.route("/api/rating")
+def rating():
+    auth = _require_auth()
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    db = get_db()
+    rows = db.execute("SELECT * FROM users ORDER BY elo DESC LIMIT 100").fetchall()
+    out = []
+    for r in rows:
+        st = db.execute("SELECT matches,wins,kills,deaths FROM user_stats WHERE user_id=?", (r["telegram_id"],)).fetchone()
+        out.append({
+            "telegram_id": r["telegram_id"],
+            "short_id": r["short_id"],
+            "nick": r["nick"],
+            "avatar": r["avatar"],
+            "level": r["level"],
+            "elo": r["elo"],
+            "equipped_frame_color": r["equipped_frame_color"],
+            "equipped_deco": r["equipped_deco"],
+            "matches": st["matches"] if st else 0,
+            "wins": st["wins"] if st else 0,
+            "kd": round((st["kills"] or 0) / max(st["deaths"] or 1, 1), 2) if st else 0,
+        })
+    return _json(True, players=out)
+
+
+# ---- notifications ----
+@bp.route("/api/notifications")
+def notifications_list():
+    auth = _require_auth()
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True, items=[])
+    db = get_db()
+    rows = db.execute("SELECT * FROM notifications WHERE user_id=? ORDER BY ts DESC LIMIT 50", (tid,)).fetchall()
+    items = [{"id": r["id"], "type": r["type"], "title": r["title"], "body": r["body"], "data": json.loads(r["data_json"]) if r["data_json"] else None, "clickable": r["clickable"], "read": r["read"], "ts": r["ts"]} for r in rows]
+    count = db.execute("SELECT COUNT(*) c FROM notifications WHERE user_id=? AND read=0", (tid,)).fetchone()["c"]
+    return _json(True, items=items, unread=count)
+
+
+@bp.route("/api/notifications/read", methods=["POST"])
+def notifications_read():
+    auth = _require_auth()
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True)
+    data = request.get_json(silent=True) or {}
+    db = get_db()
+    if data.get("all"):
+        db.execute("UPDATE notifications SET read=1 WHERE user_id=?", (tid,))
+    elif data.get("id"):
+        db.execute("UPDATE notifications SET read=1 WHERE user_id=? AND id=?", (tid, data["id"]))
+    db.commit()
+    return _json(True)
+
+
+# ---- search/match (Step 2) ----
+def _match_to_dict(m, db):
+    t1 = json.loads(m["team1_ids"] or "[]")
+    t2 = json.loads(m["team2_ids"] or "[]")
+    confirmed = json.loads(m["confirmed_ids"] or "[]")
+    return {
+        "id": m["id"],
+        "mode": m["mode"],
+        "status": m["status"],
+        "team1": t1,
+        "team2": t2,
+        "confirmed": confirmed,
+        "map": m["map"],
+        "side": m["side"],
+        "host_id": m["host_id"],
+        "room_code": m["room_code"],
+        "code_at": m["code_at"],
+        "results_open_at": m["results_open_at"],
+        "helper_transfer_at": m["helper_transfer_at"],
+        "map_votes": json.loads(m["map_votes"] or "{}"),
+        "side_votes": json.loads(m["side_votes"] or "{}"),
+        "winner_team": m["winner_team"],
+        "elo_applied": m["elo_applied"],
+        "cancel_reason": m["cancel_reason"],
+        "helper_id": m["helper_id"],
+        "helper_result": m["helper_result"],
+        "helper_comment": m["helper_comment"],
+        "created_at": m["created_at"],
+    }
+
+
+@bp.route("/api/match/join", methods=["POST"])
+def match_join():
+    auth = _require_auth()
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True, demo=True)
+    if is_banned(tid):
+        return _json(False, error="banned"), 403
+    data = request.get_json(silent=True) or {}
+    mode = data.get("mode", "Обычная")
+    db = get_db()
+    # cannot be in queue and match
+    active = db.execute("SELECT 1 FROM matches WHERE status NOT IN ('finished','cancelled') AND (team1_ids LIKE ? OR team2_ids LIKE ?)", (f"%{tid}%", f"%{tid}%")).fetchone()
+    if active:
+        return _json(False, error="already_in_match"), 409
+    # find existing searching match with same mode and space
+    m = db.execute("SELECT * FROM matches WHERE status='searching' AND mode=? ORDER BY id DESC LIMIT 1", (mode,)).fetchone()
+    if not m:
+        db.execute("INSERT INTO matches(mode,status,created_at,team1_ids,team2_ids) VALUES(?,?,?,?,?)", (mode, "searching", int(time.time()), "[]", "[]"))
+        db.commit()
+        m = db.execute("SELECT * FROM matches WHERE status='searching' AND mode=? ORDER BY id DESC LIMIT 1", (mode,)).fetchone()
+    t1 = json.loads(m["team1_ids"] or "[]")
+    t2 = json.loads(m["team2_ids"] or "[]")
+    if tid in t1 or tid in t2:
+        return _json(True, match=_match_to_dict(m, db))
+    # add to smaller team
+    if len(t1) <= len(t2) and len(t1) < 5:
+        t1.append(tid)
+    elif len(t2) < 5:
+        t2.append(tid)
+    else:
+        # create new match
+        db.execute("INSERT INTO matches(mode,status,created_at,team1_ids,team2_ids) VALUES(?,?,?,?,?)", (mode, "searching", int(time.time()), json.dumps([tid]), "[]"))
+        db.commit()
+        m = db.execute("SELECT * FROM matches WHERE status='searching' AND mode=? ORDER BY id DESC LIMIT 1", (mode,)).fetchone()
+        t1 = [tid]; t2 = []
+    db.execute("UPDATE matches SET team1_ids=?, team2_ids=? WHERE id=?", (json.dumps(t1), json.dumps(t2), m["id"]))
+    # if 10 players -> found
+    if len(t1) + len(t2) >= cfg_int("queue_size", 10):
+        db.execute("UPDATE matches SET status='found' WHERE id=?", (m["id"],))
+    db.commit()
+    m = db.execute("SELECT * FROM matches WHERE id=?", (m["id"],)).fetchone()
+    return _json(True, match=_match_to_dict(m, db))
+
+
+@bp.route("/api/match/leave", methods=["POST"])
+def match_leave():
+    auth = _require_auth()
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True)
+    data = request.get_json(silent=True) or {}
+    mid = data.get("match_id")
+    db = get_db()
+    if not mid:
+        # find active match
+        m = db.execute("SELECT * FROM matches WHERE status NOT IN ('finished','cancelled') AND (team1_ids LIKE ? OR team2_ids LIKE ?)", (f"%{tid}%", f"%{tid}%")).fetchone()
+        if m:
+            mid = m["id"]
+    if not mid:
+        return _json(True)
+    m = db.execute("SELECT * FROM matches WHERE id=?", (mid,)).fetchone()
+    if not m or m["status"] not in ("searching", "found"):
+        return _json(False, error="cannot_leave"), 409
+    t1 = [x for x in json.loads(m["team1_ids"] or "[]") if x != tid]
+    t2 = [x for x in json.loads(m["team2_ids"] or "[]") if x != tid]
+    db.execute("UPDATE matches SET team1_ids=?,team2_ids=? WHERE id=?", (json.dumps(t1), json.dumps(t2), mid))
+    db.commit()
+    return _json(True)
+
+
+@bp.route("/api/match/state")
+def match_state():
+    auth = _require_auth()
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True, match=None)
+    mid = request.args.get("match_id")
+    db = get_db()
+    if mid:
+        m = db.execute("SELECT * FROM matches WHERE id=?", (mid,)).fetchone()
+    else:
+        m = db.execute("SELECT * FROM matches WHERE (team1_ids LIKE ? OR team2_ids LIKE ?) ORDER BY id DESC LIMIT 1", (f"%{tid}%", f"%{tid}%")).fetchone()
+    if not m:
+        return _json(True, match=None)
+    return _json(True, match=_match_to_dict(m, db))
+
+
+@bp.route("/api/match/confirm", methods=["POST"])
+def match_confirm():
+    auth = _require_auth()
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True)
+    data = request.get_json(silent=True) or {}
+    mid = data.get("match_id")
+    db = get_db()
+    m = db.execute("SELECT * FROM matches WHERE id=?", (mid,)).fetchone()
+    if not m or m["status"] not in ("found", "confirming"):
+        return _json(False, error="bad_state"), 409
+    confirmed = json.loads(m["confirmed_ids"] or "[]")
+    if tid not in confirmed:
+        confirmed.append(tid)
+    t1 = json.loads(m["team1_ids"]); t2 = json.loads(m["team2_ids"])
+    allp = t1 + t2
+    new_status = "confirming"
+    if len(confirmed) >= len(allp) and len(allp) > 0:
+        new_status = "mapvote"
+        # assign host: most matches played, tie random
+        if m["host_id"] is None:
+            import random
+            counts = []
+            for uid in allp:
+                st = db.execute("SELECT matches FROM user_stats WHERE user_id=?", (uid,)).fetchone()
+                counts.append((st["matches"] if st else 0, uid))
+            maxc = max(c for c, _ in counts)
+            candidates = [u for c, u in counts if c == maxc]
+            host = random.choice(candidates)
+            db.execute("UPDATE matches SET host_id=? WHERE id=?", (host, mid))
+    db.execute("UPDATE matches SET status=?, confirmed_ids=? WHERE id=?", (new_status, json.dumps(confirmed), mid))
+    db.commit()
+    m = db.execute("SELECT * FROM matches WHERE id=?", (mid,)).fetchone()
+    return _json(True, match=_match_to_dict(m, db))
+
+
+@bp.route("/api/match/vote_map", methods=["POST"])
+def match_vote_map():
+    auth = _require_auth()
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True)
+    data = request.get_json(silent=True) or {}
+    mid = data.get("match_id"); vote = data.get("map")
+    db = get_db()
+    m = db.execute("SELECT * FROM matches WHERE id=?", (mid,)).fetchone()
+    if not m or m["status"] != "mapvote":
+        return _json(False, error="bad_state"), 409
+    votes = json.loads(m["map_votes"] or "{}")
+    votes[str(tid)] = vote
+    db.execute("UPDATE matches SET map_votes=? WHERE id=?", (json.dumps(votes), mid))
+    db.commit()
+    # resolve if all team1 voted
+    t1 = json.loads(m["team1_ids"])
+    if all(str(u) in votes for u in t1) and len(t1) > 0:
+        # pick map
+        from collections import Counter
+        c = Counter(votes[str(u)] for u in t1)
+        if c:
+            top = max(c.values())
+            leaders = [mp for mp, n in c.items() if n == top]
+            import random
+            chosen = random.choice(leaders) if len(leaders) > 1 else leaders[0]
+        else:
+            import random
+            pool = json.loads(m["map_votes"] or "{}").get("_pool", []) or []
+            chosen = random.choice(pool) if pool else "Mirage"
+        db.execute("UPDATE matches SET map=?, status='side' WHERE id=?", (chosen, mid))
+        db.commit()
+    return _json(True)
+
+
+@bp.route("/api/match/vote_side", methods=["POST"])
+def match_vote_side():
+    auth = _require_auth()
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True)
+    data = request.get_json(silent=True) or {}
+    mid = data.get("match_id"); vote = data.get("side")
+    db = get_db()
+    m = db.execute("SELECT * FROM matches WHERE id=?", (mid,)).fetchone()
+    if not m or m["status"] != "side":
+        return _json(False, error="bad_state"), 409
+    votes = json.loads(m["side_votes"] or "{}")
+    votes[str(tid)] = vote
+    db.execute("UPDATE matches SET side_votes=? WHERE id=?", (json.dumps(votes), mid))
+    db.commit()
+    t2 = json.loads(m["team2_ids"])
+    if all(str(u) in votes for u in t2) and len(t2) > 0:
+        from collections import Counter
+        c = Counter(votes[str(u)] for u in t2)
+        if c:
+            top = max(c.values())
+            leaders = [s for s, n in c.items() if n == top]
+            import random
+            chosen = random.choice(leaders) if len(leaders) > 1 else leaders[0]
+        else:
+            import random
+            chosen = random.choice(["КТ", "Т"])
+        db.execute("UPDATE matches SET side=?, status='host' WHERE id=?", (chosen, mid))
+        db.commit()
+    return _json(True)
+
+
+@bp.route("/api/match/submit_code", methods=["POST"])
+def match_submit_code():
+    auth = _require_auth()
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True)
+    data = request.get_json(silent=True) or {}
+    mid = data.get("match_id"); code = data.get("code")
+    db = get_db()
+    m = db.execute("SELECT * FROM matches WHERE id=?", (mid,)).fetchone()
+    if not m:
+        return _json(False, error="not_found"), 404
+    if tid != m["host_id"]:
+        return _json(False, error="not_host"), 403
+    now = int(time.time())
+    db.execute("UPDATE matches SET room_code=?, code_at=?, status='running', results_open_at=? WHERE id=?",
+               (code, now, now + cfg_int("results_open_delay", 600), mid))
+    db.commit()
+    # notify players
+    for uid in json.loads(m["team1_ids"]) + json.loads(m["team2_ids"]):
+        notify(uid, "match_code", "Код комнаты", code, {"match_id": mid}, 0)
+    return _json(True)
+
+
+@bp.route("/api/match/results", methods=["POST"])
+def match_results():
+    auth = _require_auth()
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True)
+    data = request.get_json(silent=True) or {}
+    mid = data.get("match_id")
+    db = get_db()
+    m = db.execute("SELECT * FROM matches WHERE id=?", (mid,)).fetchone()
+    if not m:
+        return _json(False, error="not_found"), 404
+    if int(time.time()) < (m["results_open_at"] or 0):
+        return _json(False, error="results_not_open"), 409
+    # save player submission
+    db.execute("""INSERT INTO match_players(match_id,user_id,team,kills,deaths,submitted_result,screenshot_path,submitted_at)
+                  VALUES(?,?,?,?,?,?,?,?)
+                  ON CONFLICT(match_id,user_id) DO UPDATE SET kills=excluded.kills, deaths=excluded.deaths, submitted_result=excluded.submitted_result, screenshot_path=excluded.screenshot_path, submitted_at=excluded.submitted_at""",
+              (mid, tid, 1 if tid in json.loads(m["team1_ids"]) else 2, data.get("kills"), data.get("deaths"), 1 if data.get("result") == "win" else 0, data.get("screenshot"), int(time.time())))
+    db.commit()
+    return _json(True)
+
+
+@bp.route("/api/match/<int:mid>/helper", methods=["POST"])
+def match_helper_resolve(mid):
+    auth = _require_role("helper")
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True)
+    data = request.get_json(silent=True) or {}
+    db = get_db()
+    m = db.execute("SELECT * FROM matches WHERE id=?", (mid,)).fetchone()
+    if not m:
+        return _json(False, error="not_found"), 404
+    winner = data.get("winner_team")  # 1 or 2
+    comment = data.get("comment", "")
+    # apply elo if not applied
+    if not m["elo_applied"]:
+        _apply_match_elo(db, m, winner, tid, "helper")
+    db.execute("UPDATE matches SET status='finished', winner_team=?, helper_id=?, helper_result=?, helper_comment=?, helper_changed_at=? WHERE id=?",
+               (winner, tid, winner, comment, int(time.time()), mid))
+    db.commit()
+    # notify players
+    for uid in json.loads(m["team1_ids"]) + json.loads(m["team2_ids"]):
+        notify(uid, "match_result", "Хелпер проверил матч", comment, {"match_id": mid}, 1)
+    return _json(True)
+
+
+def _apply_match_elo(db, m, winner_team, changed_by, reason):
+    t1 = json.loads(m["team1_ids"]); t2 = json.loads(m["team2_ids"])
+    # gather elo
+    def avg(ids):
+        if not ids: return 1000
+        vals = [db.execute("SELECT elo FROM users WHERE telegram_id=?", (u,)).fetchone()["elo"] for u in ids]
+        return sum(vals)/len(vals)
+    a1 = avg(t1); a2 = avg(t2)
+    # expected
+    import math
+    ea1 = 1 / (1 + 10 ** ((a2 - a1) / 400))
+    ea2 = 1 - ea1
+    k = cfg_int("elo_k", 30)
+    # calibration: if any player has <10 calibrated matches, still k=30 (simplified)
+    for uid in t1:
+        before = db.execute("SELECT elo FROM users WHERE telegram_id=?", (uid,)).fetchone()["elo"]
+        score = 1 if winner_team == 1 else 0
+        expected = ea1
+        delta = round(k * (score - expected))
+        after = before + delta
+        db.execute("UPDATE users SET elo=?, level=? WHERE telegram_id=?", (after, elo_to_level(after), uid))
+        db.execute("INSERT INTO elo_log(match_id,user_id,before_elo,after_elo,delta,reason,changed_by,ts) VALUES(?,?,?,?,?,?,?,?)",
+                   (m["id"], uid, before, after, delta, reason, changed_by, int(time.time())))
+        # stats
+        db.execute("INSERT OR IGNORE INTO user_stats(user_id) VALUES(?)", (uid,))
+        db.execute("UPDATE user_stats SET matches=matches+1, wins=wins+? WHERE user_id=?", (1 if winner_team==1 else 0, uid))
+    for uid in t2:
+        before = db.execute("SELECT elo FROM users WHERE telegram_id=?", (uid,)).fetchone()["elo"]
+        score = 1 if winner_team == 2 else 0
+        expected = ea2
+        delta = round(k * (score - expected))
+        after = before + delta
+        db.execute("UPDATE users SET elo=?, level=? WHERE telegram_id=?", (after, elo_to_level(after), uid))
+        db.execute("INSERT INTO elo_log(match_id,user_id,before_elo,after_elo,delta,reason,changed_by,ts) VALUES(?,?,?,?,?,?,?,?)",
+                   (m["id"], uid, before, after, delta, reason, changed_by, int(time.time())))
+        db.execute("INSERT OR IGNORE INTO user_stats(user_id) VALUES(?)", (uid,))
+        db.execute("UPDATE user_stats SET matches=matches+1, wins=wins+? WHERE user_id=?", (1 if winner_team==2 else 0, uid))
+    db.execute("UPDATE matches SET elo_applied=1 WHERE id=?", (m["id"],))
+    db.commit()
+
+
+# ---- complaints ----
+@bp.route("/api/complaints", methods=["POST"])
+def complaint_create():
+    auth = _require_auth()
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True)
+    if is_banned(tid):
+        return _json(False, error="banned"), 403
+    data = request.get_json(silent=True) or {}
+    target = data.get("target_id")
+    match_id = data.get("match_id")
+    db = get_db()
+    # one active complaint per pair
+    existing = db.execute("SELECT 1 FROM complaints WHERE reporter_id=? AND target_id=? AND match_id=? AND status='active'", (tid, target, match_id)).fetchone()
+    if existing:
+        return _json(False, error="duplicate"), 409
+    db.execute("INSERT INTO complaints(reporter_id,target_id,match_id,reason,comment,screenshot,status,ts) VALUES(?,?,?,?,?,?,?,?)",
+               (tid, target, match_id, data.get("reason"), data.get("comment"), data.get("screenshot"), "active", int(time.time())))
+    db.commit()
+    return _json(True)
+
+
+@bp.route("/api/complaints")
+def complaints_list():
+    auth = _require_role("helper")
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True, items=[])
+    status = request.args.get("status", "active")
+    db = get_db()
+    rows = db.execute("SELECT * FROM complaints WHERE status=? ORDER BY ts DESC LIMIT 100", (status,)).fetchall()
+    items = [{"id": r["id"], "reporter_id": r["reporter_id"], "target_id": r["target_id"], "match_id": r["match_id"], "reason": r["reason"], "comment": r["comment"], "screenshot": r["screenshot"], "status": r["status"], "taken_by": r["taken_by"], "resolution": r["resolution"], "ts": r["ts"]} for r in rows]
+    return _json(True, items=items)
+
+
+@bp.route("/api/complaints/<int:cid>/take", methods=["POST"])
+def complaint_take(cid):
+    auth = _require_role("helper")
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True)
+    db = get_db()
+    db.execute("UPDATE complaints SET taken_by=? WHERE id=?", (tid, cid))
+    db.commit()
+    return _json(True)
+
+
+@bp.route("/api/complaints/<int:cid>/resolve", methods=["POST"])
+def complaint_resolve(cid):
+    auth = _require_role("helper")
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True)
+    data = request.get_json(silent=True) or {}
+    db = get_db()
+    c = db.execute("SELECT * FROM complaints WHERE id=?", (cid,)).fetchone()
+    if not c:
+        return _json(False, error="not_found"), 404
+    resolution = data.get("resolution")
+    db.execute("UPDATE complaints SET status='closed', resolution=?, resolver_id=?, resolved_at=? WHERE id=?",
+               (resolution, tid, int(time.time()), cid))
+    db.commit()
+    # apply ban/mute if resolution says so
+    # notify reporter (non-clickable)
+    notify(c["reporter_id"], "complaint_resolved", "Жалоба рассмотрена", resolution, {"complaint_id": cid}, 0)
+    return _json(True)
+
+
+# ---- bans/mutes ----
+DURATION_MAP = {"hour": 3600, "day": 86400, "7d": 604800, "30d": 2592000, "permanent": 0}
+
+
+@bp.route("/api/bans", methods=["POST"])
+def ban_create():
+    auth = _require_role("helper")
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True)
+    data = request.get_json(silent=True) or {}
+    target = data.get("target_id")
+    reason = data.get("reason", "")
+    duration = data.get("duration", "day")
+    # helper cannot ban admin/developer
+    trow = get_db().execute("SELECT role FROM users WHERE telegram_id=?", (target,)).fetchone()
+    if trow and trow["role"] in ("admin", "developer") and role != "developer":
+        return _json(False, error="forbidden"), 403
+    if trow and trow["role"] == "admin" and role != "developer":
+        return _json(False, error="forbidden"), 403
+    expires = 0 if duration == "permanent" else int(time.time()) + DURATION_MAP.get(duration, 86400)
+    db = get_db()
+    db.execute("INSERT INTO bans(user_id,reason,duration,expires_at,issued_by,status,ts) VALUES(?,?,?,?,?,?,?)",
+               (target, reason, duration, expires, tid, "active", int(time.time())))
+    db.execute("UPDATE users SET is_banned=1 WHERE telegram_id=?", (target,))
+    db.commit()
+    audit(tid, "ban", target, None, {"reason": reason, "duration": duration})
+    return _json(True)
+
+
+@bp.route("/api/bans")
+def bans_list():
+    auth = _require_role("helper")
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True, items=[])
+    db = get_db()
+    rows = db.execute("SELECT * FROM bans WHERE status='active' ORDER BY ts DESC LIMIT 200").fetchall()
+    items = []
+    for r in rows:
+        u = db.execute("SELECT nick FROM users WHERE telegram_id=?", (r["user_id"],)).fetchone()
+        items.append({"id": r["id"], "user_id": r["user_id"], "nick": u["nick"] if u else "?", "reason": r["reason"], "duration": r["duration"], "expires_at": r["expires_at"], "issued_by": r["issued_by"], "ts": r["ts"]})
+    return _json(True, items=items)
+
+
+@bp.route("/api/bans/<int:bid>/lift", methods=["POST"])
+def ban_lift(bid):
+    auth = _require_role("helper")
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True)
+    db = get_db()
+    b = db.execute("SELECT * FROM bans WHERE id=?", (bid,)).fetchone()
+    if not b:
+        return _json(False, error="not_found"), 404
+    db.execute("UPDATE bans SET status='lifted' WHERE id=?", (bid,))
+    # recompute banned flag
+    active = db.execute("SELECT 1 FROM bans WHERE user_id=? AND status='active'", (b["user_id"],)).fetchone()
+    db.execute("UPDATE users SET is_banned=? WHERE telegram_id=?", (1 if active else 0, b["user_id"]))
+    db.commit()
+    audit(tid, "unban", b["user_id"], None, None)
+    return _json(True)
+
+
+@bp.route("/api/mutes", methods=["POST"])
+def mute_create():
+    auth = _require_role("helper")
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True)
+    data = request.get_json(silent=True) or {}
+    target = data.get("target_id")
+    reason = data.get("reason", "")
+    duration = data.get("duration", "day")
+    expires = 0 if duration == "permanent" else int(time.time()) + DURATION_MAP.get(duration, 86400)
+    db = get_db()
+    db.execute("INSERT INTO mutes(user_id,reason,expires_at,issued_by,ts) VALUES(?,?,?,?,?)", (target, reason, expires, tid, int(time.time())))
+    db.execute("UPDATE users SET is_muted=1 WHERE telegram_id=?", (target,))
+    db.commit()
+    return _json(True)
+
+
+# ---- cheat checks ----
+@bp.route("/api/cheat_checks", methods=["POST"])
+def cheat_check_create():
+    auth = _require_role("helper")
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True)
+    data = request.get_json(silent=True) or {}
+    target = data.get("target_id")
+    db = get_db()
+    # cannot if in match
+    in_match = db.execute("SELECT 1 FROM matches WHERE status NOT IN ('finished','cancelled') AND (team1_ids LIKE ? OR team2_ids LIKE ?)", (f"%{target}%", f"%{target}%")).fetchone()
+    if in_match:
+        return _json(False, error="player_in_match"), 409
+    check_time = cfg_int("cheat_check_time", 180)
+    db.execute("INSERT INTO cheat_checks(helper_id,target_id,discord,started_at,expires_at,status,ts) VALUES(?,?,?,?,?,?,?)",
+               (tid, target, data.get("discord", ""), int(time.time()), int(time.time()) + check_time, "active", int(time.time())))
+    db.commit()
+    notify(target, "cheat_check", "Вы вызваны на проверку читов", "Откройте приложение", {"helper_id": tid}, 1)
+    return _json(True)
+
+
+@bp.route("/api/cheat_checks/<int:ccid>/resolve", methods=["POST"])
+def cheat_check_resolve(ccid):
+    auth = _require_role("helper")
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True)
+    data = request.get_json(silent=True) or {}
+    action = data.get("action")  # ban_refused / ban_cheat / release
+    db = get_db()
+    cc = db.execute("SELECT * FROM cheat_checks WHERE id=?", (ccid,)).fetchone()
+    if not cc:
+        return _json(False, error="not_found"), 404
+    status = "released"
+    if action in ("ban_refused", "ban_cheat"):
+        status = action
+        # create ban
+        expires = 0
+        db.execute("INSERT INTO bans(user_id,reason,duration,expires_at,issued_by,status,ts) VALUES(?,?,?,?,?,?,?)",
+                   (cc["target_id"], "Проверка читов: " + action, "permanent", 0, tid, "active", int(time.time())))
+        db.execute("UPDATE users SET is_banned=1 WHERE telegram_id=?", (cc["target_id"],))
+    db.execute("UPDATE cheat_checks SET status=?, resolution=? WHERE id=?", (status, action, ccid))
+    db.commit()
+    notify(cc["target_id"], "cheat_check_result", "Результат проверки", action, {"cheat_check_id": ccid}, 1)
+    return _json(True)
+
+
+@bp.route("/api/cheat_checks/<int:ccid>/extend", methods=["POST"])
+def cheat_check_extend(ccid):
+    auth = _require_role("helper")
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True)
+    extra = cfg_int("cheat_check_extra", 60)
+    db = get_db()
+    db.execute("UPDATE cheat_checks SET expires_at=expires_at+? WHERE id=?", (extra, ccid))
+    db.commit()
+    return _json(True)
+
+
+# ---- tickets (support) ----
+@bp.route("/api/tickets", methods=["POST"])
+def ticket_create():
+    auth = _require_auth()
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True)
+    if is_banned(tid) or is_muted(tid):
+        return _json(False, error="banned_or_muted"), 403
+    data = request.get_json(silent=True) or {}
+    db = get_db()
+    open_count = db.execute("SELECT COUNT(*) c FROM tickets WHERE user_id=? AND status IN ('open','in_progress')", (tid,)).fetchone()["c"]
+    if open_count >= cfg_int("max_open_tickets", 5):
+        return _json(False, error="too_many_open"), 409
+    if not rate_limit(f"ticket:{tid}", 3600, cfg_int("ticket_rate_limit_hour", 5)):
+        return _json(False, error="rate_limit"), 429
+    now = int(time.time())
+    cur = db.execute("INSERT INTO tickets(user_id,target,category,title,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
+                     (tid, data.get("target", "helper"), data.get("category", "Другое"), data.get("title", ""), "open", now, now))
+    tid_ticket = cur.lastrowid
+    db.execute("INSERT INTO ticket_messages(ticket_id,sender_id,role,text,attachment,ts) VALUES(?,?,?,?,?,?)",
+               (tid_ticket, tid, "player", data.get("message", ""), data.get("screenshot"), now))
+    db.commit()
+    # notify helpers
+    helpers = db.execute("SELECT telegram_id FROM users WHERE role IN ('helper','admin','developer')").fetchall()
+    for h in helpers:
+        if data.get("target") == "developer" and not has_role(db.execute("SELECT role FROM users WHERE telegram_id=?", (h["telegram_id"],)).fetchone()["role"], "developer"):
+            continue
+        notify(h["telegram_id"], "new_ticket", "Новая заявка", data.get("title", ""), {"ticket_id": tid_ticket}, 1)
+    return _json(True, ticket_id=tid_ticket)
+
+
+@bp.route("/api/tickets")
+def tickets_list():
+    auth = _require_auth()
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True, items=[])
+    db = get_db()
+    target_filter = request.args.get("target")
+    status_filter = request.args.get("status")
+    mine = request.args.get("mine") == "1"
+    if mine:
+        rows = db.execute("SELECT * FROM tickets WHERE user_id=? ORDER BY updated_at DESC", (tid,)).fetchall()
+    else:
+        # helper/admin/developer
+        if not has_role(role, "helper"):
+            return _json(False, error="forbidden"), 403
+        q = "SELECT * FROM tickets WHERE 1=1"
+        params = []
+        if target_filter == "developer":
+            q += " AND target='developer'"
+        else:
+            q += " AND target='helper'"
+        if status_filter:
+            q += " AND status=?"
+            params.append(status_filter)
+        if role == "helper":
+            # helpers see helper-target only
+            q = q.replace("AND target='developer'", "AND 1=0")  # safety
+        rows = db.execute(q + " ORDER BY updated_at DESC LIMIT 200", params).fetchall()
+    items = []
+    for r in rows:
+        unread = 0
+        tr = db.execute("SELECT last_read_ts FROM ticket_reads WHERE ticket_id=? AND user_id=?", (r["id"], tid)).fetchone()
+        last_read = tr["last_read_ts"] if tr else 0
+        last_msg = db.execute("SELECT ts FROM ticket_messages WHERE ticket_id=? ORDER BY ts DESC LIMIT 1", (r["id"],)).fetchone()
+        if last_msg and last_msg["ts"] > last_read:
+            unread = 1
+        items.append({"id": r["id"], "user_id": r["user_id"], "target": r["target"], "category": r["category"], "title": r["title"], "status": r["status"], "assigned_to": r["assigned_to"], "created_at": r["created_at"], "updated_at": r["updated_at"], "unread": unread})
+    return _json(True, items=items)
+
+
+@bp.route("/api/tickets/<int:tik>/messages")
+def ticket_messages(tik):
+    auth = _require_auth()
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True, items=[])
+    db = get_db()
+    t = db.execute("SELECT * FROM tickets WHERE id=?", (tik,)).fetchone()
+    if not t:
+        return _json(False, error="not_found"), 404
+    # permission: owner or helper/admin/developer (with target rules)
+    if t["user_id"] != tid:
+        if not has_role(role, "helper"):
+            return _json(False, error="forbidden"), 403
+        if t["target"] == "developer" and not has_role(role, "developer"):
+            return _json(False, error="forbidden"), 403
+    # mark read
+    db.execute("INSERT INTO ticket_reads(ticket_id,user_id,last_read_ts) VALUES(?,?,?) ON CONFLICT(ticket_id,user_id) DO UPDATE SET last_read_ts=excluded.last_read_ts",
+               (tik, tid, int(time.time())))
+    db.commit()
+    rows = db.execute("SELECT * FROM ticket_messages WHERE ticket_id=? AND hidden=0 ORDER BY ts ASC", (tik,)).fetchall()
+    items = [{"id": r["id"], "sender_id": r["sender_id"], "role": r["role"], "text": r["text"], "attachment": r["attachment"], "ts": r["ts"]} for r in rows]
+    return _json(True, items=items, ticket={"id": t["id"], "status": t["status"], "assigned_to": t["assigned_to"], "title": t["title"], "category": t["category"]})
+
+
+@bp.route("/api/tickets/<int:tik>/reply", methods=["POST"])
+def ticket_reply(tik):
+    auth = _require_auth()
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True)
+    if is_banned(tid) or is_muted(tid):
+        return _json(False, error="banned_or_muted"), 403
+    data = request.get_json(silent=True) or {}
+    text = (data.get("text") or "")[:2000]
+    if not text and not data.get("attachment"):
+        return _json(False, error="empty"), 400
+    if not rate_limit(f"msg:{tid}", 60, cfg_int("msg_rate_limit_min", 20)):
+        return _json(False, error="rate_limit"), 429
+    # rate 1/sec
+    if not rate_limit(f"msgsec:{tid}", 1, 1):
+        return _json(False, error="rate_limit"), 429
+    db = get_db()
+    t = db.execute("SELECT * FROM tickets WHERE id=?", (tik,)).fetchone()
+    if not t:
+        return _json(False, error="not_found"), 404
+    if t["status"] == "closed":
+        # reopen within 24h
+        if t["reopened_until"] and int(time.time()) > t["reopened_until"]:
+            return _json(False, error="closed"), 409
+    # permission to write
+    if t["user_id"] != tid:
+        if not has_role(role, "helper"):
+            return _json(False, error="forbidden"), 403
+        if t["target"] == "developer" and not has_role(role, "developer"):
+            return _json(False, error="forbidden"), 403
+        if t["assigned_to"] and t["assigned_to"] != tid and role == "helper":
+            # only assigned helper or admin can write
+            if not has_role(role, "admin"):
+                return _json(False, error="forbidden"), 403
+    now = int(time.time())
+    db.execute("INSERT INTO ticket_messages(ticket_id,sender_id,role,text,attachment,ts) VALUES(?,?,?,?,?,?)",
+               (tik, tid, role, text, data.get("attachment"), now))
+    db.execute("UPDATE tickets SET updated_at=?, status=CASE WHEN status='open' THEN 'in_progress' ELSE status END WHERE id=?", (now, tik))
+    db.commit()
+    # notify
+    if t["user_id"] != tid:
+        notify(t["user_id"], "ticket_reply", "Ответ в заявке", text[:80], {"ticket_id": tik}, 1)
+    return _json(True)
+
+
+@bp.route("/api/tickets/<int:tik>/take", methods=["POST"])
+def ticket_take(tik):
+    auth = _require_role("helper")
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True)
+    db = get_db()
+    t = db.execute("SELECT * FROM tickets WHERE id=?", (tik,)).fetchone()
+    if not t:
+        return _json(False, error="not_found"), 404
+    if t["target"] == "developer" and not has_role(role, "developer"):
+        return _json(False, error="forbidden"), 403
+    db.execute("UPDATE tickets SET assigned_to=?, status='in_progress', updated_at=? WHERE id=?", (tid, int(time.time()), tik))
+    db.commit()
+    return _json(True)
+
+
+@bp.route("/api/tickets/<int:tik>/release", methods=["POST"])
+def ticket_release(tik):
+    auth = _require_role("helper")
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True)
+    db = get_db()
+    db.execute("UPDATE tickets SET assigned_to=NULL, status='open', updated_at=? WHERE id=?", (int(time.time()), tik))
+    db.commit()
+    return _json(True)
+
+
+@bp.route("/api/tickets/<int:tik>/close", methods=["POST"])
+def ticket_close(tik):
+    auth = _require_auth()
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True)
+    data = request.get_json(silent=True) or {}
+    db = get_db()
+    t = db.execute("SELECT * FROM tickets WHERE id=?", (tik,)).fetchone()
+    if not t:
+        return _json(False, error="not_found"), 404
+    if t["user_id"] != tid and not has_role(role, "helper"):
+        return _json(False, error="forbidden"), 403
+    if t["target"] == "developer" and t["user_id"] != tid and not has_role(role, "developer"):
+        return _json(False, error="forbidden"), 403
+    now = int(time.time())
+    db.execute("UPDATE tickets SET status='closed', closed_by=?, close_reason=?, updated_at=?, reopened_until=? WHERE id=?",
+               (tid, data.get("reason", ""), now, now + 86400, tik))
+    db.commit()
+    return _json(True)
+
+
+# ---- DMs ----
+@bp.route("/api/dm/threads")
+def dm_threads():
+    auth = _require_auth()
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True, items=[])
+    db = get_db()
+    rows = db.execute("SELECT * FROM dm_threads WHERE user_a=? OR user_b=? ORDER BY created_at DESC", (tid, tid)).fetchall()
+    items = []
+    for r in rows:
+        other = r["user_b"] if r["user_a"] == tid else r["user_a"]
+        u = db.execute("SELECT nick FROM users WHERE telegram_id=?", (other,)).fetchone()
+        last = db.execute("SELECT text,ts FROM dm_messages WHERE thread_id=? ORDER BY ts DESC LIMIT 1", (r["id"],)).fetchone()
+        unread = db.execute("SELECT COUNT(*) c FROM dm_messages WHERE thread_id=? AND sender_id!=? AND read=0", (r["id"], tid)).fetchone()["c"]
+        items.append({"id": r["id"], "other_id": other, "other_nick": u["nick"] if u else "?", "last_text": last["text"] if last else "", "last_ts": last["ts"] if last else 0, "unread": unread})
+    return _json(True, items=items)
+
+
+@bp.route("/api/dm/open", methods=["POST"])
+def dm_open():
+    auth = _require_auth()
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True, thread_id=1)
+    data = request.get_json(silent=True) or {}
+    other = data.get("user_id")
+    db = get_db()
+    # block check
+    blocked = db.execute("SELECT 1 FROM blocks WHERE blocker_id=? AND blocked_id=?", (other, tid)).fetchone()
+    if blocked:
+        return _json(False, error="blocked"), 403
+    if is_banned(tid) or is_muted(tid):
+        return _json(False, error="banned_or_muted"), 403
+    a, b = sorted([tid, other])
+    row = db.execute("SELECT id FROM dm_threads WHERE user_a=? AND user_b=?", (a, b)).fetchone()
+    if row:
+        return _json(True, thread_id=row["id"])
+    cur = db.execute("INSERT INTO dm_threads(user_a,user_b,created_at) VALUES(?,?,?)", (a, b, int(time.time())))
+    db.commit()
+    return _json(True, thread_id=cur.lastrowid)
+
+
+@bp.route("/api/dm/<int:tid_thread>/messages")
+def dm_messages(tid_thread):
+    auth = _require_auth()
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True, items=[])
+    db = get_db()
+    t = db.execute("SELECT * FROM dm_threads WHERE id=?", (tid_thread,)).fetchone()
+    if not t or (t["user_a"] != tid and t["user_b"] != tid):
+        return _json(False, error="forbidden"), 403
+    # mark read
+    db.execute("UPDATE dm_messages SET read=1 WHERE thread_id=? AND sender_id!=?", (tid_thread, tid))
+    db.commit()
+    rows = db.execute("SELECT * FROM dm_messages WHERE thread_id=? ORDER BY ts ASC LIMIT 200", (tid_thread,)).fetchall()
+    items = [{"id": r["id"], "sender_id": r["sender_id"], "text": r["text"], "attachment": r["attachment"], "ts": r["ts"], "read": r["read"]} for r in rows]
+    return _json(True, items=items)
+
+
+@bp.route("/api/dm/<int:tid_thread>/send", methods=["POST"])
+def dm_send(tid_thread):
+    auth = _require_auth()
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True)
+    if is_banned(tid) or is_muted(tid):
+        return _json(False, error="banned_or_muted"), 403
+    data = request.get_json(silent=True) or {}
+    text = (data.get("text") or "")[:2000]
+    if not text and not data.get("attachment"):
+        return _json(False, error="empty"), 400
+    if not rate_limit(f"msg:{tid}", 60, cfg_int("msg_rate_limit_min", 20)):
+        return _json(False, error="rate_limit"), 429
+    if not rate_limit(f"msgsec:{tid}", 1, 1):
+        return _json(False, error="rate_limit"), 429
+    db = get_db()
+    t = db.execute("SELECT * FROM dm_threads WHERE id=?", (tid_thread,)).fetchone()
+    if not t or (t["user_a"] != tid and t["user_b"] != tid):
+        return _json(False, error="forbidden"), 403
+    other = t["user_b"] if t["user_a"] == tid else t["user_a"]
+    blocked = db.execute("SELECT 1 FROM blocks WHERE blocker_id=? AND blocked_id=?", (other, tid)).fetchone()
+    if blocked:
+        return _json(False, error="cannot_send"), 403
+    db.execute("INSERT INTO dm_messages(thread_id,sender_id,text,attachment,ts) VALUES(?,?,?,?,?)", (tid_thread, tid, text, data.get("attachment"), int(time.time())))
+    db.commit()
+    return _json(True)
+
+
+@bp.route("/api/blocks", methods=["POST"])
+def block_user():
+    auth = _require_auth()
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True)
+    data = request.get_json(silent=True) or {}
+    target = data.get("target_id")
+    db = get_db()
+    db.execute("INSERT OR IGNORE INTO blocks(blocker_id,blocked_id,ts) VALUES(?,?,?)", (tid, target, int(time.time())))
+    db.commit()
+    return _json(True)
+
+
+# ---- promo codes ----
+@bp.route("/api/promo/apply", methods=["POST"])
+def promo_apply():
+    auth = _require_auth()
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True, demo=True)
+    data = request.get_json(silent=True) or {}
+    code = (data.get("code") or "").strip().upper()
+    db = get_db()
+    pc = db.execute("SELECT * FROM promo_codes WHERE code=?", (code,)).fetchone()
+    if not pc or not pc["enabled"]:
+        return _json(False, error="invalid_code"), 404
+    if pc["expires_at"] and int(time.time()) > pc["expires_at"]:
+        return _json(False, error="expired"), 409
+    if pc["limit_total"]:
+        used_total = db.execute("SELECT COUNT(*) c FROM promo_uses WHERE code=?", (code,)).fetchone()["c"]
+        if used_total >= pc["limit_total"]:
+            return _json(False, error="limit_reached"), 409
+    if pc["limit_per_user"]:
+        used_user = db.execute("SELECT COUNT(*) c FROM promo_uses WHERE code=? AND user_id=?", (code, tid)).fetchone()["c"]
+        if used_user >= pc["limit_per_user"]:
+            return _json(False, error="user_limit"), 409
+    db.execute("INSERT INTO promo_uses(code,user_id,ts) VALUES(?,?,?)", (code, tid, int(time.time())))
+    db.commit()
+    return _json(True, type=pc["type"], value=pc["value"])
+
+
+# ---- orders / shop ----
+@bp.route("/api/orders", methods=["POST"])
+def order_create():
+    auth = _require_auth()
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True, order_id=1)
+    data = request.get_json(silent=True) or {}
+    db = get_db()
+    cur = db.execute("INSERT INTO orders(user_id,item,price_stars,status,created_at) VALUES(?,?,?,?,?)",
+                     (tid, data.get("item"), data.get("price", 0), "pending", int(time.time())))
+    db.commit()
+    return _json(True, order_id=cur.lastrowid)
+
+
+@bp.route("/api/orders")
+def orders_list():
+    auth = _require_auth()
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True, items=[])
+    mine = request.args.get("mine") == "1"
+    db = get_db()
+    if mine or not has_role(role, "admin"):
+        rows = db.execute("SELECT * FROM orders WHERE user_id=? ORDER BY created_at DESC", (tid,)).fetchall()
+    else:
+        rows = db.execute("SELECT * FROM orders ORDER BY created_at DESC LIMIT 200").fetchall()
+    items = [{"id": r["id"], "user_id": r["user_id"], "item": r["item"], "price_stars": r["price_stars"], "status": r["status"], "created_at": r["created_at"], "paid_at": r["paid_at"]} for r in rows]
+    return _json(True, items=items)
+
+
+@bp.route("/api/orders/<int:oid>/pay", methods=["POST"])
+def order_pay(oid):
+    auth = _require_role("admin")
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True)
+    db = get_db()
+    o = db.execute("SELECT * FROM orders WHERE id=?", (oid,)).fetchone()
+    if not o or o["status"] != "pending":
+        return _json(False, error="bad_state"), 409
+    db.execute("UPDATE orders SET status='paid', paid_at=?, paid_by=? WHERE id=?", (int(time.time()), tid, oid))
+    # grant item
+    if "Premium" in (o["item"] or ""):
+        days = cfg_int("premium_days", 30)
+        until = int(time.time()) + days * 86400
+        db.execute("UPDATE users SET premium_until=? WHERE telegram_id=?", (until, o["user_id"]))
+        db.execute("INSERT INTO purchases(user_id,type,item,expires_at,ts) VALUES(?,?,?,?,?)", (o["user_id"], "premium", o["item"], until, int(time.time())))
+    else:
+        db.execute("INSERT INTO purchases(user_id,type,item,expires_at,ts) VALUES(?,?,?,?,?)", (o["user_id"], "deco", o["item"], 0, int(time.time())))
+    db.commit()
+    notify(o["user_id"], "order_done", "Заказ выполнен", o["item"], {"order_id": oid}, 1)
+    audit(tid, "order_pay", o["user_id"], None, {"order_id": oid})
+    return _json(True)
+
+
+@bp.route("/api/orders/<int:oid>/cancel", methods=["POST"])
+def order_cancel(oid):
+    auth = _require_role("admin")
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True)
+    db = get_db()
+    db.execute("UPDATE orders SET status='cancelled' WHERE id=?", (oid,))
+    db.commit()
+    return _json(True)
+
+
+# ---- admin: users search, role, elo adjust, config, audit ----
+@bp.route("/api/admin/users")
+def admin_users_search():
+    auth = _require_role("admin")
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True, items=[])
+    q = request.args.get("q", "").strip()
+    db = get_db()
+    if q.isdigit():
+        rows = db.execute("SELECT * FROM users WHERE telegram_id=? OR short_id=?", (int(q), int(q))).fetchall()
+    else:
+        rows = db.execute("SELECT * FROM users WHERE nick LIKE ? LIMIT 50", (f"%{q}%",)).fetchall()
+    items = [{"telegram_id": r["telegram_id"], "short_id": r["short_id"], "nick": r["nick"], "role": r["role"], "elo": r["elo"], "level": r["level"], "is_banned": r["is_banned"], "is_muted": r["is_muted"]} for r in rows]
+    return _json(True, items=items)
+
+
+@bp.route("/api/admin/role", methods=["POST"])
+def admin_role():
+    auth = _require_role("admin")
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True)
+    data = request.get_json(silent=True) or {}
+    target = data.get("target_id")
+    new_role = data.get("role")
+    if new_role not in ("player", "helper", "admin", "developer"):
+        return _json(False, error="bad_role"), 400
+    # only developer can grant developer
+    if new_role == "developer" and role != "developer":
+        return _json(False, error="forbidden"), 403
+    db = get_db()
+    old = db.execute("SELECT role FROM users WHERE telegram_id=?", (target,)).fetchone()
+    old_role = old["role"] if old else None
+    db.execute("UPDATE users SET role=? WHERE telegram_id=?", (new_role, target))
+    db.commit()
+    audit(tid, "role_change", target, old_role, new_role)
+    return _json(True)
+
+
+@bp.route("/api/admin/elo", methods=["POST"])
+def admin_elo():
+    auth = _require_role("admin")
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True)
+    data = request.get_json(silent=True) or {}
+    target = data.get("target_id")
+    new_elo = int(data.get("elo"))
+    reason = data.get("reason", "")
+    db = get_db()
+    before = db.execute("SELECT elo FROM users WHERE telegram_id=?", (target,)).fetchone()["elo"]
+    db.execute("UPDATE users SET elo=?, level=? WHERE telegram_id=?", (new_elo, elo_to_level(new_elo), target))
+    db.execute("INSERT INTO elo_log(match_id,user_id,before_elo,after_elo,delta,reason,changed_by,ts) VALUES(?,?,?,?,?,?,?,?)",
+               (None, target, before, new_elo, new_elo - before, reason, tid, int(time.time())))
+    db.commit()
+    audit(tid, "elo_change", target, before, new_elo)
+    return _json(True)
+
+
+@bp.route("/api/admin/config", methods=["POST"])
+def admin_config():
+    auth = _require_role("developer")
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True)
+    data = request.get_json(silent=True) or {}
+    db = get_db()
+    for k, v in data.items():
+        db.execute("INSERT INTO config(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (k, v))
+    db.commit()
+    audit(tid, "config_change", None, None, data)
+    return _json(True)
+
+
+@bp.route("/api/admin/audit")
+def admin_audit():
+    auth = _require_role("admin")
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True, items=[])
+    db = get_db()
+    rows = db.execute("SELECT * FROM audit_log ORDER BY ts DESC LIMIT 200").fetchall()
+    items = [{"id": r["id"], "actor_id": r["actor_id"], "action": r["action"], "target_id": r["target_id"], "old_value": r["old_value"], "new_value": r["new_value"], "ts": r["ts"]} for r in rows]
+    return _json(True, items=items)
+
+
+@bp.route("/api/admin/promo", methods=["POST"])
+def admin_promo_create():
+    auth = _require_role("admin")
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True)
+    data = request.get_json(silent=True) or {}
+    db = get_db()
+    db.execute("INSERT INTO promo_codes(code,type,value,limit_total,limit_per_user,expires_at,enabled,created_by,ts) VALUES(?,?,?,?,?,?,?,?,?)",
+               (data.get("code"), data.get("type", "discount"), data.get("value"), data.get("limit_total", 0), data.get("limit_per_user", 0), data.get("expires_at", 0), 1, tid, int(time.time())))
+    db.commit()
+    return _json(True)
+
+
+@bp.route("/api/admin/promo/<code>/disable", methods=["POST"])
+def admin_promo_disable(code):
+    auth = _require_role("admin")
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True)
+    db = get_db()
+    db.execute("UPDATE promo_codes SET enabled=0 WHERE code=?", (code,))
+    db.commit()
+    return _json(True)
+
+
+@bp.route("/api/admin/backup")
+def admin_backup():
+    auth = _require_role("admin")
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(False, error="demo"), 403
+    return send_file(DB_PATH, as_attachment=True, download_name="flare.db")
+
+
+# ---- upload ----
+@bp.route("/api/upload", methods=["POST"])
+def upload():
+    auth = _require_auth()
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True, url="/demo.png")
+    if "file" not in request.files:
+        return _json(False, error="no_file"), 400
+    f = request.files["file"]
+    data = f.read()
+    # type check by content
+    kind = _detect_image_type(data)
+    if not kind:
+        return _json(False, error="bad_type"), 400
+    max_mb = cfg_int("max_upload_mb", 10)
+    if len(data) > max_mb * 1024 * 1024:
+        return _json(False, error="too_large"), 400
+    name = uuid.uuid4().hex + "." + kind
+    path = os.path.join(UPLOAD_DIR, name)
+    with open(path, "wb") as fh:
+        fh.write(data)
+    return _json(True, url=f"/uploads/{name}")
+
+
+def _detect_image_type(data):
+    if data[:3] == b"\xff\xd8\xff":
+        return "jpg"
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return "png"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "webp"
+    if data[:4] == b"GIF8":
+        return "gif"
+    return None
+
+
+# register upload serving in main.py via static? We'll add route in main.py.
+bp.add_url_rule  # placeholder
+""" end """

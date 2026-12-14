@@ -1711,47 +1711,7 @@ def get_orders():
     return jsonify(active_orders)
 
 
-@app.route('/api/tickets', methods=['GET'])
-def api_tickets():
-    """Активные тикеты + архивные (с флагом archived) — одним запросом."""
-    active = [ticket_summary(tid, t) for tid, t in active_tickets.items()]
-    archived = []
-    for tid, t in archived_tickets.items():
-        summary = ticket_summary(tid, t)
-        summary['archived'] = True
-        archived.append(summary)
-    return jsonify(active + archived)
-
-
-@app.route('/api/tickets/<ticket_id>', methods=['GET'])
-def api_ticket_history(ticket_id):
-    ticket = active_tickets.get(str(ticket_id)) or archived_tickets.get(str(ticket_id))
-    if not ticket:
-        return jsonify({"messages": [], "found": False})
-    return jsonify({"messages": ticket['messages'], "found": True,
-                    "summary": ticket_summary(ticket_id, ticket)})
-
-
-@app.route('/api/tickets/<ticket_id>/messages', methods=['POST'])
-def api_ticket_send(ticket_id):
-    data = request.get_json(force=True, silent=True) or {}
-    with state_lock:
-        _t = active_tickets.get(str(ticket_id))
-        if _t and _t.get('closed'):
-            return jsonify({"ok": False, "error": "closed"}), 403
-    if check_fraud(data.get('user_id'), data.get('user_name'), data.get('text')):
-        return jsonify({"ok": False, "error": "blocked"}), 403
-    msg = add_ticket_message(
-        ticket_id,
-        data.get('text'),
-        data.get('from'),
-        data.get('user_id'),
-        data.get('user_name'),
-        data.get('msg_id'),
-    )
-    if msg is None:
-        return jsonify({"ok": False, "error": "bad_request_or_duplicate"}), 400
-    return jsonify({"ok": True, "message": msg})
+# (old Xerox ticket routes removed — replaced by Flare Faceit /api/tickets in flare_server.py)
 
 
 @app.route('/api/ai/support', methods=['POST'])
@@ -1780,28 +1740,6 @@ def api_ai_support():
     })
 
 
-@app.route('/api/tickets/<ticket_id>/escalate', methods=['POST'])
-def api_ticket_escalate(ticket_id):
-    """Клиент вызывает живого админа."""
-    data = request.get_json(force=True, silent=True) or {}
-    user_id = data.get('user_id')
-    user_name = data.get('user_name') or 'Гость'
-    if is_banned(user_id):
-        return jsonify({"ok": False, "error": "blocked"}), 403
-
-    text = ("Ожидайте настоящего администратора. "
-            "Он свяжется с вами в течение 24 часов.")
-    msg = add_ticket_message(ticket_id, text, 'ИИ', user_id, user_name)
-
-    notify_admin_tg(
-        f"🚨 Вызов администратора\n"
-        f"Тикет #{str(ticket_id)[-4:]}\n"
-        f"Юзер: {user_name}\n"
-        f"ID: {user_id}\n"
-        f"Заходи в «Админ-Панель» → тикеты и разбери.",
-        keyboard={"inline_keyboard": [[{"text": "Открыть магазин", "web_app": {"url": WEBAPP_URL}}]]},
-    )
-    return jsonify({"ok": True, "message": msg})
 
 
 @app.route('/api/moderation/unban', methods=['POST'])
@@ -1922,20 +1860,6 @@ def api_cleaner_admin_unuse():
     return jsonify({"ok": True, "serial": serial})
 
 
-@app.route('/api/tickets/<ticket_id>/close', methods=['POST'])
-def api_ticket_close(ticket_id):
-    data = request.get_json(force=True, silent=True) or {}
-    reason = str(data.get('reason') or "")
-    closed_by = str(data.get('closed_by') or data.get('helper_name') or "")
-    summary = close_ticket(ticket_id, reason=reason, closed_by=closed_by)
-    return jsonify({"ok": bool(summary), "summary": summary})
-
-
-@app.route('/api/tickets/<ticket_id>/delete', methods=['POST'])
-def api_ticket_delete(ticket_id):
-    """Удаление тикета админом — без возможности восстановить из кэша."""
-    summary = delete_ticket(ticket_id)
-    return jsonify({"ok": True, "deleted": True, "summary": summary})
 
 
 # ---------------------------------------------------------------- онлайн в боте
@@ -2293,6 +2217,22 @@ def _poll_bot():
                 log.warning("Polling ошибка: %s", exc)
                 time.sleep(5)
 
+
+# ---- Flare Faceit logic (blueprint) ----
+try:
+    from flare_server import bp as flare_bp, init_db, close_db, DATA_DIR, UPLOAD_DIR
+    app.register_blueprint(flare_bp)
+    init_db()
+    app.teardown_appcontext(close_db)
+
+    from flask import send_from_directory
+    @app.route('/uploads/<path:filename>')
+    def flare_uploads(filename):
+        return send_from_directory(UPLOAD_DIR, filename)
+
+    log.info('Flare Faceit blueprint loaded, data dir: %s', DATA_DIR)
+except Exception as exc:  # noqa: BLE001
+    log.warning('Flare Faceit blueprint failed to load: %s', exc)
 
 # Запускаем polling в фоне — бот работает без webhook/HTTPS.
 threading.Thread(target=_poll_bot, daemon=True, name="bot-polling").start()
