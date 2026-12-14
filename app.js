@@ -6,12 +6,19 @@ const DEMO = new URLSearchParams(location.search).get('demo') === '1';
 
 const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
 const API_BASE = '';
-const INIT_DATA = tg ? (tg.initData || '') : '';
+let INIT_DATA = tg ? (tg.initData || '') : '';
+function getInitData() {
+  if (INIT_DATA) return INIT_DATA;
+  if (tg && tg.initData) { INIT_DATA = tg.initData; return INIT_DATA; }
+  if (window.__INIT_DATA__) return window.__INIT_DATA__;
+  return '';
+}
 const IS_TEST = new URLSearchParams(location.search).get('test') === '1';
 
 async function api(method, path, body) {
   const opts = { method: method, headers: {} };
-  if (INIT_DATA) opts.headers['X-Telegram-Init-Data'] = INIT_DATA;
+  const _id = getInitData();
+  if (_id) opts.headers['X-Telegram-Init-Data'] = _id;
   if (IS_TEST) {
     const tu = new URLSearchParams(location.search).get('testuser');
     if (tu) opts.headers['X-Test-User'] = tu;
@@ -104,11 +111,14 @@ function levelIcon(level) {
 function initTelegram() {
   if (!tg) return;
   try {
+    if (typeof tg.ready === 'function') tg.ready();
     tg.setHeaderColor('#060507');
     tg.setBackgroundColor('#060507');
     tg.expand();
     if (typeof tg.disableVerticalSwipes === 'function') tg.disableVerticalSwipes();
   } catch (e) {}
+  // initData может появиться после ready()
+  try { if (!INIT_DATA && tg.initData) { window.__INIT_DATA__ = tg.initData; } } catch (e) {}
 }
 
 // ---------- иконки в навигации ----------
@@ -177,6 +187,7 @@ async function loadMe() {
   if (DEMO) return;
   try {
     const { status, body } = await api('GET', '/api/me');
+    if (status !== 200) { toast('Сервер ' + status + ': ' + (body && body.error ? body.error : 'нет initData?')); return; }
     if (status === 200 && body.ok) {
       const u = body.user;
       state.user = {
@@ -196,7 +207,7 @@ async function loadMe() {
       // re-render current screen
       renderScreen(state.currentScreen);
     }
-  } catch (e) { console.warn('loadMe failed', e); }
+  } catch (e) { console.warn('loadMe failed', e); toast('Ошибка: ' + (e && e.message ? e.message : e)); }
 }
 
 // ---------- экран: Главная ----------
@@ -799,8 +810,9 @@ if (DEMO) {
 }
 
 // ---------- инициализация ----------
-function init() {
+async function init() {
   initTelegram();
+  await new Promise(r => setTimeout(r, 50));
   fillNavIcons();
   updateTopbar();
   document.querySelectorAll('.nav-item').forEach(n => {
