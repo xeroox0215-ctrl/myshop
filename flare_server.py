@@ -664,7 +664,9 @@ def me():
     mute_row = db.execute("SELECT reason,expires_at,ts FROM mutes WHERE user_id=? AND (expires_at=0 OR expires_at>?) ORDER BY ts DESC LIMIT 1", (tid, int(time.time()))).fetchone()
     active_ban = {"reason": ban_row["reason"], "duration": ban_row["duration"], "expires_at": ban_row["expires_at"]} if ban_row else None
     active_mute = {"reason": mute_row["reason"], "expires_at": mute_row["expires_at"]} if mute_row else None
-    return _json(True, user=_user_to_dict(row, st, ms), notif_count=notif_count, search_count=search_count, role=role, active_ban=active_ban, active_mute=active_mute)
+    cheat_row = db.execute("SELECT id,expires_at,discord,helper_id FROM cheat_checks WHERE target_id=? AND status='active' ORDER BY started_at DESC LIMIT 1", (tid,)).fetchone()
+    active_cheat = {"id": cheat_row["id"], "expires_at": cheat_row["expires_at"], "discord": cheat_row["discord"] or "", "helper_id": cheat_row["helper_id"]} if cheat_row else None
+    return _json(True, user=_user_to_dict(row, st, ms), notif_count=notif_count, search_count=search_count, role=role, active_ban=active_ban, active_mute=active_mute, active_cheat=active_cheat)
 
 
 def _user_to_dict(row, st=None, ms=None):
@@ -1442,15 +1444,80 @@ def cheat_check_create():
     data = request.get_json(silent=True) or {}
     target = data.get("target_id")
     db = get_db()
+    trow = db.execute("SELECT role FROM users WHERE telegram_id=?", (target,)).fetchone()
+    if not trow:
+        return _json(False, error="not_found"), 404
+    if trow["role"] in ("admin", "developer") and role != "developer":
+        return _json(False, error="forbidden"), 403
     # cannot if in match
     in_match = db.execute("SELECT 1 FROM matches WHERE status NOT IN ('finished','cancelled') AND (team1_ids LIKE ? OR team2_ids LIKE ?)", (f"%{target}%", f"%{target}%")).fetchone()
     if in_match:
         return _json(False, error="player_in_match"), 409
+    existing = db.execute("SELECT 1 FROM cheat_checks WHERE target_id=? AND status='active'", (target,)).fetchone()
+    if existing:
+        return _json(False, error="duplicate"), 409
     check_time = cfg_int("cheat_check_time", 180)
-    db.execute("INSERT INTO cheat_checks(helper_id,target_id,discord,started_at,expires_at,status,ts) VALUES(?,?,?,?,?,?,?)",
+    cur = db.execute("INSERT INTO cheat_checks(helper_id,target_id,discord,started_at,expires_at,status,ts) VALUES(?,?,?,?,?,?,?)",
                (tid, target, data.get("discord", ""), int(time.time()), int(time.time()) + check_time, "active", int(time.time())))
     db.commit()
-    notify(target, "cheat_check", "Вы вызваны на проверку читов", "Откройте приложение", {"helper_id": tid}, 1)
+    notify(target, "cheat_check", "Вы вызваны на проверку читов", "Откройте приложение", {"cheat_check_id": cur.lastrowid, "helper_id": tid}, 1)
+    return _json(True, cheat_check_id=cur.lastrowid)
+
+
+def _cheat_check_item(r, db=None):
+    item = {"id": r["id"], "helper_id": r["helper_id"], "target_id": r["target_id"], "discord": r["discord"] or "",
+            "started_at": r["started_at"], "expires_at": r["expires_at"], "status": r["status"], "resolution": r["resolution"]}
+    if db is not None:
+        u = db.execute("SELECT nick FROM users WHERE telegram_id=?", (r["target_id"],)).fetchone()
+        h = db.execute("SELECT nick FROM users WHERE telegram_id=?", (r["helper_id"],)).fetchone()
+        item["target_nick"] = u["nick"] if u else "?"
+        item["helper_nick"] = h["nick"] if h else "?"
+    return item
+
+
+@bp.route("/api/cheat_checks")
+def cheat_checks_list():
+    """?mine=1 — активная проверка текущего игрока; без параметра — список активных для хелпера."""
+    auth = _require_auth()
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True, items=[])
+    db = get_db()
+    if request.args.get("mine") == "1":
+        rows = db.execute("SELECT * FROM cheat_checks WHERE target_id=? AND status='active' ORDER BY started_at DESC", (tid,)).fetchall()
+    else:
+        if not has_role(role, "helper"):
+            return _json(False, error="forbidden"), 403
+        rows = db.execute("SELECT * FROM cheat_checks WHERE status='active' ORDER BY started_at DESC LIMIT 50").fetchall()
+    return _json(True, items=[_cheat_check_item(r, db) for r in rows])
+
+
+@bp.route("/api/cheat_checks/<int:ccid>/discord", methods=["POST"])
+def cheat_check_discord(ccid):
+    """Игрок отправляет свой Discord хелперу во время активной проверки."""
+    auth = _require_auth()
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True)
+    data = request.get_json(silent=True) or {}
+    discord = (data.get("discord") or "").strip()[:200]
+    if not discord:
+        return _json(False, error="empty"), 400
+    db = get_db()
+    cc = db.execute("SELECT * FROM cheat_checks WHERE id=?", (ccid,)).fetchone()
+    if not cc:
+        return _json(False, error="not_found"), 404
+    if cc["target_id"] != tid:
+        return _json(False, error="forbidden"), 403
+    if cc["status"] != "active":
+        return _json(False, error="bad_state"), 409
+    db.execute("UPDATE cheat_checks SET discord=? WHERE id=?", (discord, ccid))
+    db.commit()
+    notify(cc["helper_id"], "cheat_check", "Игрок отправил Discord", discord, {"cheat_check_id": ccid}, 1)
     return _json(True)
 
 
@@ -1476,6 +1543,7 @@ def cheat_check_resolve(ccid):
         db.execute("INSERT INTO bans(user_id,reason,duration,expires_at,issued_by,status,ts) VALUES(?,?,?,?,?,?,?)",
                    (cc["target_id"], "Проверка читов: " + action, "permanent", 0, tid, "active", int(time.time())))
         db.execute("UPDATE users SET is_banned=1 WHERE telegram_id=?", (cc["target_id"],))
+        audit(tid, "cheat_ban", cc["target_id"], None, {"action": action, "cheat_check_id": ccid})
     db.execute("UPDATE cheat_checks SET status=?, resolution=? WHERE id=?", (status, action, ccid))
     db.commit()
     notify(cc["target_id"], "cheat_check_result", "Результат проверки", action, {"cheat_check_id": ccid}, 1)

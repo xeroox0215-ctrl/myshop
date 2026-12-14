@@ -213,6 +213,8 @@ function showScreen(name) {
   state.prevScreen = state.currentScreen;
   if (name !== 'ticket' && state._ticketPoll) { clearInterval(state._ticketPoll); state._ticketPoll = null; }
   if (name !== 'dmchat' && state._dmPoll) { clearInterval(state._dmPoll); state._dmPoll = null; }
+  if (name !== 'check' && state._cheatTimer) { clearInterval(state._cheatTimer); state._cheatTimer = null; }
+  if (name !== 'check' && state._cheatPoll) { clearInterval(state._cheatPoll); state._cheatPoll = null; }
   if (name !== 'profile') state.profileViewId = null;
   document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
   const scr = $('screen-' + name);
@@ -285,6 +287,7 @@ async function loadMe() {
       state.role = body.role || 'player';
       state.activeBan = body.active_ban || null;
       state.activeMute = body.active_mute || null;
+      state.activeCheat = body.active_cheat || null;
       state.user.is_banned = u.is_banned; state.user.is_muted = u.is_muted;
       updateTopbar();
       // re-render current screen
@@ -328,6 +331,20 @@ SCREEN_RENDERERS.home = function () {
   lvlTile.querySelector('.tile-icon').innerHTML = '<img src="' + levelIcon(state.user.level) + '" style="width:22px;height:22px">';
   tiles.appendChild(lvlTile);
   root.appendChild(tiles);
+
+  // Баннер активной проверки читов на главном: тап ведёт в окно проверки
+  if (!DEMO && state.activeCheat) {
+    const cb = el('div', 'mute-banner', '');
+    cb.style.cssText += 'background:linear-gradient(120deg, rgba(255,122,26,.22), rgba(255,122,26,.06));border-color:rgba(255,122,26,.55)';
+    const cbIcon = el('div',''); cbIcon.style.cssText = 'flex:0 0 auto;display:flex;color:var(--accent)'; cbIcon.innerHTML = icon('shield',26);
+    const cbBody = el('div',''); cbBody.style.flex = '1'; cbBody.style.minWidth = '0';
+    const cbT = el('div','mb-title', 'Проверка читов'); cbT.style.color = 'var(--accent)';
+    const cbS = el('div','mb-sub', 'Хелпер ждёт вас. Нажмите, чтобы открыть проверку.');
+    cbBody.appendChild(cbT); cbBody.appendChild(cbS);
+    cb.appendChild(cbIcon); cb.appendChild(cbBody);
+    cb.addEventListener('click', () => showScreen('check'));
+    root.appendChild(cb);
+  }
 
   // Баннер мута на главном (приём компоновки референса, стиль и тексты — наши)
   if (!DEMO && state.activeMute && state.role !== 'admin' && state.role !== 'developer') {
@@ -815,6 +832,58 @@ SCREEN_RENDERERS.helper = async function () {
     b.addEventListener('click', () => { state.currentTicket = t.id; showScreen('ticket'); });
     complaintsBox.appendChild(b);
   });
+
+  // Проверки читов (вкладка жалоб, под заявками): создать + активные с кнопками управления
+  complaintsBox.appendChild(makeSection('Проверка читов'));
+  {
+    const createCard = el('div', 'glass admin-card', '');
+    const targetInp = el('input', 'input compact', ''); targetInp.placeholder = 'Telegram ID игрока'; targetInp.inputMode = 'numeric';
+    const discInpH = el('input', 'input compact', ''); discInpH.placeholder = 'Discord игрока (необязательно)';
+    const callBtn = el('button', 'btn primary compact', 'ВЫЗВАТЬ НА ПРОВЕРКУ');
+    callBtn.addEventListener('click', async () => {
+      const targetId = parseInt(targetInp.value.trim(), 10);
+      if (!targetId) { toast('Укажите числовой ID игрока'); return; }
+      callBtn.disabled = true;
+      try { const r = await api('POST', '/api/cheat_checks', {target_id: targetId, discord: discInpH.value.trim()}); if (r.status === 200 && r.body.ok) { toast('Игрок вызван на проверку', 'success'); SCREEN_RENDERERS.helper(); } else toastError(r.body); } catch(e){ toast('Ошибка соединения'); }
+      callBtn.disabled = false;
+    });
+    createCard.appendChild(targetInp); createCard.appendChild(discInpH); createCard.appendChild(callBtn);
+    complaintsBox.appendChild(createCard);
+
+    let checks = [];
+    try { const {body} = await api('GET', '/api/cheat_checks'); if (body && body.ok) checks = body.items || []; } catch(e){}
+    if (!checks.length) complaintsBox.appendChild(emptyState(icon('shield',32), 'Активных проверок нет'));
+    checks.forEach(chk => {
+      const card = el('div', 'glass admin-card', '');
+      const ht = el('div',''); ht.style.cssText = 'font-weight:800;font-size:14px;overflow-wrap:anywhere';
+      ht.textContent = 'Проверка #' + chk.id + ' · ' + (chk.target_nick || '?');
+      const st = el('div',''); st.style.cssText = 'font-size:12px;color:var(--muted);overflow-wrap:anywhere';
+      st.textContent = 'Discord: ' + (chk.discord || 'не отправлен') + ' · до ' + new Date(chk.expires_at * 1000).toLocaleTimeString('ru-RU');
+      card.appendChild(ht); card.appendChild(st);
+      const row = el('div', 'admin-row', '');
+      const mkBtn = (label, cls, action, armedText) => {
+        const b = el('button', 'btn ' + cls + ' inline compact', label);
+        b.addEventListener('click', async () => {
+          if (armedText && !b._armed) { b._armed = true; b.textContent = armedText; setTimeout(() => { b._armed = false; b.textContent = label; }, 4000); return; }
+          b.disabled = true;
+          try {
+            let r;
+            if (action === 'extend') r = await api('POST', '/api/cheat_checks/' + chk.id + '/extend', {});
+            else r = await api('POST', '/api/cheat_checks/' + chk.id + '/resolve', {action});
+            if (r.status === 200 && r.body.ok) { toast('Готово', 'success'); await SCREEN_RENDERERS.helper(); } else toastError(r.body);
+          } catch(e){ toast('Ошибка соединения'); }
+          b.disabled = false;
+        });
+        return b;
+      };
+      row.appendChild(mkBtn('Бан за отказ', 'danger', 'ban_refused', 'ТОЧНО ЗАБАНИТЬ?'));
+      row.appendChild(mkBtn('Бан за ПО', 'danger', 'ban_cheat', 'ТОЧНО ЗАБАНИТЬ?'));
+      row.appendChild(mkBtn('Отпустить', 'glass', 'release', 'ОТПУСТИТЬ ТОЧНО?'));
+      row.appendChild(mkBtn('+1 минута', 'glass', 'extend', null));
+      card.appendChild(row);
+      complaintsBox.appendChild(card);
+    });
+  }
 
   // Вкладка «Баны»: клик открывает профиль игрока и копирует его ID
   bansBox.appendChild(makeSection('Активные баны'));
@@ -1460,9 +1529,10 @@ SCREEN_RENDERERS.notif = async function () {
     const tid = n.data && (n.data.ticket_id || n.data.ticketId);
     const shopTarget = n.data && n.data.shop;
     const supportTarget = n.data && n.data.support;
-    if (tid || shopTarget || supportTarget) {
+    const cheatTarget = n.data && n.data.cheat_check_id;
+    if (tid || shopTarget || supportTarget || cheatTarget) {
       card.style.cursor = 'pointer';
-      card.addEventListener('click', () => { if (tid) { state.currentTicket = tid; showScreen('ticket'); } else if (supportTarget) { showScreen('support'); } else { showScreen('shop'); } });
+      card.addEventListener('click', () => { if (cheatTarget) { showScreen('check'); } else if (tid) { state.currentTicket = tid; showScreen('ticket'); } else if (supportTarget) { showScreen('support'); } else { showScreen('shop'); } });
     }
     card.innerHTML = '<div style="font-weight:800;font-size:14px">' + (n.title || 'Уведомление') + '</div>' +
       '<div style="font-size:13px;color:var(--muted)">' + (n.body || '') + (when ? ' · ' + when : '') + '</div>';
@@ -1666,16 +1736,72 @@ SCREEN_RENDERERS.results = function () {
   root.appendChild(send);
 };
 
-SCREEN_RENDERERS.check = function () {
+SCREEN_RENDERERS.check = async function () {
   const root = $('screen-check');
   root.innerHTML = '';
-  root.appendChild(el('div', 'screen-title', 'Ожидание проверки'));
-  const c = el('div', 'glass', '');
-  c.style.cssText = 'padding:24px;text-align:center';
-  c.innerHTML = '<div style="width:80px;height:80px;border-radius:50%;border:4px solid rgba(255,122,26,.25);border-top-color:var(--accent);margin:0 auto;animation:spin 1.2s linear infinite"></div>' +
-    '<div style="margin-top:12px;font-weight:700;font-size:14px;color:var(--muted)">Проверяем результат матча...</div>';
-  root.appendChild(c);
-  setTimeout(() => { if (state.currentScreen === 'check') showScreen('verdict'); }, 1800);
+  root.appendChild(el('div', 'screen-title', 'Проверка читов'));
+  if (DEMO) {
+    const c = el('div', 'glass', '');
+    c.style.cssText = 'padding:24px;text-align:center';
+    c.innerHTML = '<div style="width:80px;height:80px;border-radius:50%;border:4px solid rgba(255,122,26,.25);border-top-color:var(--accent);margin:0 auto;animation:spin 1.2s linear infinite"></div>' +
+      '<div style="margin-top:12px;font-weight:700;font-size:14px;color:var(--muted)">Проверяем результат матча...</div>';
+    root.appendChild(c);
+    setTimeout(() => { if (state.currentScreen === 'check') showScreen('verdict'); }, 1800);
+    return;
+  }
+  // Реальная проверка: сервер — источник правды по сроку; клиент только показывает обратный отсчёт
+  let chk = null;
+  try { const {body} = await api('GET', '/api/cheat_checks?mine=1'); if (body && body.ok && (body.items || []).length) chk = body.items[0]; } catch(e){}
+  if (!chk) {
+    root.appendChild(emptyState(icon('shield',32), 'Активной проверки нет'));
+    const back = el('button','btn glass','В МЕНЮ'); back.style.marginTop = '8px';
+    back.addEventListener('click', () => showScreen('home'));
+    root.appendChild(back);
+    return;
+  }
+  const card = el('div', 'glass', '');
+  card.style.cssText = 'padding:18px;display:flex;flex-direction:column;gap:10px;text-align:center';
+  const ring = el('div', ''); ring.style.cssText = 'margin:0 auto;width:110px;height:110px;border-radius:50%;border:4px solid rgba(255,122,26,.25);border-top-color:var(--accent);animation:spin 1.2s linear infinite;display:flex;align-items:center;justify-content:center';
+  const timer = el('div', ''); timer.style.cssText = 'font-weight:900;font-size:22px'; timer.textContent = '—';
+  ring.appendChild(timer);
+  card.appendChild(ring);
+  const txt = el('div', ''); txt.style.cssText = 'font-size:13px;color:var(--muted)';
+  txt.textContent = 'Хелпер ждёт вас в Discord. Укажите свой ник в Discord и не закрывайте приложение.';
+  card.appendChild(txt);
+  root.appendChild(card);
+  const discInp = el('input', 'input', ''); discInp.placeholder = 'Ваш Discord, например username';
+  if (chk.discord) discInp.value = chk.discord;
+  root.appendChild(discInp);
+  const sendD = el('button', 'btn primary', 'ОТПРАВИТЬ DISCORD');
+  sendD.style.marginTop = '8px';
+  sendD.addEventListener('click', async () => {
+    const v = discInp.value.trim(); if (!v) { toast('Введите Discord'); return; }
+    sendD.disabled = true;
+    try { const r = await api('POST', '/api/cheat_checks/' + chk.id + '/discord', {discord: v}); if (r.status === 200 && r.body.ok) toast('Discord отправлен хелперу', 'success'); else toastError(r.body); } catch(e){ toast('Ошибка соединения'); }
+    sendD.disabled = false;
+  });
+  root.appendChild(sendD);
+  const back2 = el('button', 'btn glass', 'В МЕНЮ'); back2.style.marginTop = '8px';
+  back2.addEventListener('click', () => showScreen('home'));
+  root.appendChild(back2);
+  const tick = () => {
+    const left = Math.max(0, chk.expires_at - Math.floor(Date.now() / 1000));
+    const mm = String(Math.floor(left / 60)).padStart(2, '0'), ss = String(left % 60).padStart(2, '0');
+    timer.textContent = mm + ':' + ss;
+  };
+  tick();
+  if (state._cheatTimer) clearInterval(state._cheatTimer);
+  state._cheatTimer = setInterval(tick, 1000);
+  // поллинг статуса: проверку мог завершить хелпер
+  if (state._cheatPoll) clearInterval(state._cheatPoll);
+  state._cheatPoll = setInterval(async () => {
+    if (state.currentScreen !== 'check') { clearInterval(state._cheatPoll); state._cheatPoll = null; return; }
+    try {
+      const {body} = await api('GET', '/api/cheat_checks?mine=1');
+      const nowChk = body && body.ok && (body.items || []).length ? body.items[0] : null;
+      if (!nowChk) { clearInterval(state._cheatPoll); clearInterval(state._cheatTimer); toast('Проверка завершена'); loadMe(); showScreen('home'); }
+    } catch(e){}
+  }, 5000);
 };
 
 SCREEN_RENDERERS.verdict = function () {
