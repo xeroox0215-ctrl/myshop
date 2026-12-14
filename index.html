@@ -13,7 +13,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Onest:wght@500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="style.css?v=35">
     <link rel="stylesheet" href="flare.css?v=45">
-    <link rel="stylesheet" href="flare-v2.css?v=74">
+    <link rel="stylesheet" href="flare-v2.css?v=75">
 </head>
 <body>
 
@@ -315,7 +315,7 @@
                 </div>
             </section>
 
-            <section class="glass-panel panel-pad profile-all-in-one">
+            <section class="glass-panel panel-pad profile-sub-section profile-all-in-one">
                 <h3 class="section-label">Аватар</h3>
                 <div class="avatar-picker" id="avatar-picker" data-i18n-skip></div>
                 <div class="avatar-progress" id="avatar-progress" style="display:none"></div>
@@ -323,21 +323,21 @@
                     <input type="file" id="avatar-file" class="avatar-file" accept="image/gif,image/webp,image/png,image/jpeg,video/mp4,video/webm">
                 </div>
                 <p class="avatar-hint" id="avatar-hint">Анимированные аватары открываются с премиум статусом.</p>
-            </div>
+            </section>
 
-            <div class="profile-sub-section">
-                <h3 class="section-label">Цвет обводки</h3>
-                <div class="frame-picker" id="frame-picker" data-i18n-skip></div>
-                <p class="avatar-hint" id="frame-hint">Цвет обводки открывается с премиум статусом.</p>
-            </div>
-
-            <div class="profile-sub-section">
+            <section class="glass-panel panel-pad profile-sub-section">
                 <h3 class="section-label">Украшение аватара</h3>
                 <div class="decor-picker" id="decor-picker" data-i18n-skip></div>
                 <p class="avatar-hint" id="decor-hint">Украшения открываются с премиум статусом.</p>
-            </div>
+            </section>
 
-            <div class="profile-sub-section">
+            <section class="glass-panel panel-pad profile-sub-section">
+                <h3 class="section-label">Цвет обводки</h3>
+                <div class="frame-picker" id="frame-picker" data-i18n-skip></div>
+                <p class="avatar-hint" id="frame-hint">Цвет обводки открывается с премиум статусом.</p>
+            </section>
+
+            <section class="glass-panel panel-pad profile-sub-section">
                 <h3 class="section-label">Фон профиля</h3>
                 <p class="avatar-hint">Вы можете поменять свой фон на анимированный, если войдете в Топ-100.</p>
                 <label class="rating-banner-upload" style="display:inline-block;margin-top:8px;">
@@ -345,13 +345,11 @@
                     Свой фон (GIF/MP4)
                 </label>
                 <div id="profile-bg-preview" style="margin-top:10px;"></div>
-            </div>
+            </section>
 
-            <div class="profile-sub-section">
+            <section class="glass-panel panel-pad profile-sub-section">
                 <h3 class="section-label">Мои заказы</h3>
                 <div id="profile-orders-list" class="stack"></div>
-            </div>
-
             </section>
 
             <button class="daily-back profile-theme-btn" onclick="switchTab('more', document.querySelector('.nav-more'))">

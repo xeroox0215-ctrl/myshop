@@ -1382,9 +1382,26 @@ body {
 
 /* ===== v70: profile all-in-one ===== */
 .profile-all-in-one { padding: 20px; }
-.profile-sub-section { padding: 12px 0; border-bottom: 1px solid var(--fl-line); }
-.profile-sub-section:last-child { border-bottom: none; }
+/* каждый блок профиля — такая же карточка, как остальные блоки экрана */
+.profile-sub-section {
+    padding: 16px;
+    border-bottom: none;
+    border-radius: var(--fl-radius, 16px);
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+    overflow-x: hidden;
+}
 .profile-sub-section .section-label { margin-bottom: 8px; }
+.profile-sub-section .frame-picker,
+.profile-sub-section .decor-picker,
+.profile-sub-section .avatar-picker { min-width: 0; max-width: 100%; }
+.profile-sub-section .frame-picker > *,
+.profile-sub-section .decor-picker > *,
+.profile-sub-section .avatar-picker > * { min-width: 0; max-width: 100%; box-sizing: border-box; }
+/* экран не выпускает содержимое за правый край */
+.content-area { overflow-x: hidden; }
+#tab-profile { min-width: 0; }
 
 /* ============================================================
    v71: экран «Матч найден» (по макету match-found-v6.html)
