@@ -5,14 +5,17 @@
 """
 
 import fcntl
+import hashlib
+import hmac
 import json
 import os
 import random
 import threading
 import time
+import urllib.parse
 import uuid
 
-from flask import Blueprint, jsonify, request, send_from_directory
+from flask import Blueprint, g, jsonify, request, send_from_directory
 
 flare_bp = Blueprint("flare", __name__)
 
@@ -26,7 +29,11 @@ def bind(module):
     core = module
 
 
-DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "flare_data")
+# Данные можно вынести на постоянный диск хостинга через FLARE_DATA_DIR.
+# Без переменной путь прежний: папка flare_data рядом с кодом.
+_DATA_ROOT = (os.environ.get("FLARE_DATA_DIR") or "").strip()
+DATA_DIR = (os.path.abspath(_DATA_ROOT) if _DATA_ROOT
+            else os.path.join(os.path.dirname(os.path.abspath(__file__)), "flare_data"))
 SCREEN_DIR = os.path.join(DATA_DIR, "screens")
 os.makedirs(SCREEN_DIR, exist_ok=True)
 PROFILE_FILE = os.path.join(DATA_DIR, "profiles.json")
@@ -39,6 +46,86 @@ LOCK_FILE = os.path.join(DATA_DIR, "state.lock")
 FILE_MUTEX = threading.RLock()
 
 flare_lock = threading.RLock()
+
+# ------------------------------------------------------------------ подпись Telegram
+BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
+# FLARE_AUTH_STRICT=1 — запросы без верной подписи отклоняются.
+AUTH_STRICT = (os.environ.get("FLARE_AUTH_STRICT", "0").strip().lower()
+               in ("1", "true", "yes"))
+# 0 — срок подписи не проверять (долгие сессии мини-аппа).
+INITDATA_MAX_AGE = int(os.environ.get("FLARE_INITDATA_MAX_AGE", "0") or 0)
+
+
+def verify_init_data(raw):
+    """Проверяет строку Telegram initData и возвращает пользователя или None."""
+    if not raw or not BOT_TOKEN:
+        return None
+    try:
+        pairs = urllib.parse.parse_qsl(raw, keep_blank_values=True)
+    except Exception:  # noqa: BLE001
+        return None
+    data = dict(pairs)
+    got_hash = data.pop("hash", "")
+    if not got_hash:
+        return None
+    check_string = "\n".join(f"{k}={v}" for k, v in sorted(data.items()))
+    secret = hmac.new(b"WebAppData", BOT_TOKEN.encode("utf-8"), hashlib.sha256).digest()
+    calc = hmac.new(secret, check_string.encode("utf-8"), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(calc, got_hash):
+        return None
+    if INITDATA_MAX_AGE:
+        try:
+            auth_date = int(data.get("auth_date") or 0)
+        except ValueError:
+            return None
+        if not auth_date or time.time() - auth_date > INITDATA_MAX_AGE:
+            return None
+    try:
+        user = json.loads(data.get("user") or "{}")
+    except Exception:  # noqa: BLE001
+        return None
+    if not isinstance(user, dict) or not user.get("id"):
+        return None
+    return user
+
+
+def trusted_user():
+    """Пользователь из проверенного initData. Кэш на время запроса."""
+    cached = getattr(g, "flare_tg_user", "unset")
+    if cached != "unset":
+        return cached
+    raw = (request.headers.get("X-Telegram-Init-Data") or "").strip()
+    if not raw:
+        payload = request.get_json(force=True, silent=True)
+        if isinstance(payload, dict):
+            raw = str(payload.get("init_data") or payload.get("initData") or "").strip()
+    if not raw:
+        raw = (request.args.get("init_data") or request.form.get("init_data") or "").strip()
+    user = verify_init_data(raw) if raw else None
+    g.flare_tg_user = user
+    return user
+
+
+def resolve_uid(payload=None):
+    """ID игрока для запроса: из подписи, а без неё — из тела (мягкий режим)."""
+    user = trusted_user()
+    if user:
+        return str(user.get("id"))
+    if AUTH_STRICT:
+        return ""
+    if payload is None:
+        payload = request.form or request.get_json(force=True, silent=True) or request.args
+    return str((payload or {}).get("user_id") or "").strip()
+
+
+@flare_bp.before_request
+def flare_guard():
+    if request.method == "OPTIONS":
+        return None
+    if AUTH_STRICT and not trusted_user():
+        return jsonify({"ok": False, "error": "bad_init_data"}), 403
+    return None
+
 
 MATCH_SIZE = 10
 QUEUE_FILL_AFTER = 10          # секунд ожидания до добавления ботов
@@ -951,7 +1038,7 @@ def start_worker():
 def api_profile():
     if request.method == "POST":
         data = request.get_json(force=True, silent=True) or {}
-        uid = data.get("user_id")
+        uid = resolve_uid(data)
         if not uid:
             return jsonify({"ok": False, "error": "no_user_id"}), 400
         prof = get_profile(uid, data.get("name"))
@@ -972,7 +1059,7 @@ def api_profile():
         save_profiles()
         return jsonify({"ok": True, "profile": profile_public(prof)})
 
-    uid = request.args.get("user_id")
+    uid = resolve_uid()
     if not uid:
         return jsonify({"ok": False, "error": "no_user_id"}), 400
     prof = get_profile(uid)
@@ -982,7 +1069,7 @@ def api_profile():
 @flare_bp.route("/api/profile/reset-notifications", methods=["POST"])
 def api_profile_reset_notifs():
     data = request.get_json(force=True, silent=True) or {}
-    prof = get_profile(data.get("user_id"))
+    prof = get_profile(resolve_uid(data))
     if not prof:
         return jsonify({"ok": False}), 400
     with flare_lock:
@@ -993,7 +1080,7 @@ def api_profile_reset_notifs():
 
 @flare_bp.route("/api/match/state", methods=["GET"])
 def api_match_state():
-    uid = request.args.get("user_id")
+    uid = resolve_uid()
     league = request.args.get("league") or "normal"
     return jsonify({"ok": True, **state_for(uid, league)})
 
@@ -1001,7 +1088,7 @@ def api_match_state():
 @flare_bp.route("/api/match/join", methods=["POST"])
 def api_match_join():
     data = request.get_json(force=True, silent=True) or {}
-    uid = str(data.get("user_id") or "").strip()
+    uid = str(resolve_uid(data) or "").strip()
     if not uid:
         return jsonify({"ok": False, "error": "no_user_id"}), 400
     league = data.get("league") if data.get("league") in queues else "normal"
@@ -1027,7 +1114,7 @@ def api_match_join():
 @flare_bp.route("/api/match/leave", methods=["POST"])
 def api_match_leave():
     data = request.get_json(force=True, silent=True) or {}
-    uid = str(data.get("user_id") or "")
+    uid = str(resolve_uid(data) or "")
     with flare_lock:
         for name, queue in queues.items():
             queues[name] = [q for q in queue if str(q["id"]) != uid]
@@ -1037,7 +1124,7 @@ def api_match_leave():
 @flare_bp.route("/api/match/confirm", methods=["POST"])
 def api_match_confirm():
     data = request.get_json(force=True, silent=True) or {}
-    uid = str(data.get("user_id") or "")
+    uid = str(resolve_uid(data) or "")
     match = find_match_of(uid)
     if not match:
         return jsonify({"ok": False, "error": "no_match"}), 404
@@ -1051,7 +1138,7 @@ def api_match_confirm():
 @flare_bp.route("/api/match/pick", methods=["POST"])
 def api_match_pick():
     data = request.get_json(force=True, silent=True) or {}
-    uid = str(data.get("user_id") or "")
+    uid = str(resolve_uid(data) or "")
     only_bots = bool(data.get("only_bots"))
     kind = str(data.get("kind") or "")
     value = str(data.get("value") or "")
@@ -1090,7 +1177,7 @@ def api_match_pick():
 @flare_bp.route("/api/match/room", methods=["POST"])
 def api_match_room():
     data = request.get_json(force=True, silent=True) or {}
-    uid = str(data.get("user_id") or "")
+    uid = str(resolve_uid(data) or "")
     match = find_match_of(uid)
     if not match:
         return jsonify({"ok": False, "error": "no_match"}), 404
@@ -1112,7 +1199,7 @@ def api_match_room():
 @flare_bp.route("/api/match/start", methods=["POST"])
 def api_match_start():
     data = request.get_json(force=True, silent=True) or {}
-    uid = str(data.get("user_id") or "")
+    uid = str(resolve_uid(data) or "")
     match = find_match_of(uid)
     if not match:
         return jsonify({"ok": False, "error": "no_match"}), 404
@@ -1137,7 +1224,7 @@ def api_match_start():
 def api_match_result():
     is_multipart = request.content_type and "multipart/form-data" in request.content_type
     data = request.form.to_dict() if is_multipart else (request.get_json(force=True, silent=True) or {})
-    uid = str(data.get("user_id") or "")
+    uid = str(resolve_uid(data) or "")
     result = str(data.get("result") or "")
     if result not in ("win", "lose"):
         return jsonify({"ok": False, "error": "bad_result"}), 400
@@ -1191,7 +1278,7 @@ def api_match_result():
 @flare_bp.route("/api/match/admin", methods=["POST"])
 def api_match_admin():
     data = request.get_json(force=True, silent=True) or {}
-    uid = str(data.get("user_id") or "")
+    uid = str(resolve_uid(data) or "")
     if uid != str(core.ADMIN_ID):
         return jsonify({"ok": False, "error": "forbidden"}), 403
     # старые незавершённые матчи админа закрываем, чтобы состояние было одно
@@ -1218,7 +1305,7 @@ def api_match_admin():
 
 @flare_bp.route("/api/match/admin/list", methods=["GET"])
 def api_match_admin_list():
-    uid = str(request.args.get("user_id") or "")
+    uid = str(resolve_uid() or "")
     if uid != str(core.ADMIN_ID):
         return jsonify({"ok": False, "error": "forbidden"}), 403
     with flare_lock:
@@ -1230,7 +1317,7 @@ def api_match_admin_list():
 @flare_bp.route("/api/match/helper", methods=["POST"])
 def api_match_helper():
     data = request.get_json(force=True, silent=True) or {}
-    uid = str(data.get("user_id") or "")
+    uid = str(resolve_uid(data) or "")
     if not is_helper(uid):
         return jsonify({"ok": False, "error": "forbidden"}), 403
     match = matches.get(str(data.get("match_id") or ""))
@@ -1275,7 +1362,7 @@ def api_match_debug():
 @flare_bp.route("/api/premium/grant", methods=["POST"])
 def api_premium_grant():
     data = request.get_json(force=True, silent=True) or {}
-    if str(data.get("user_id")) != str(core.ADMIN_ID):
+    if str(resolve_uid(data)) != str(core.ADMIN_ID):
         return jsonify({"ok": False, "error": "forbidden"}), 403
     target = str(data.get("target_id") or "").strip()
     if not target:
@@ -1287,7 +1374,7 @@ def api_premium_grant():
 
 @flare_bp.route("/api/admin/logs", methods=["GET"])
 def api_admin_logs():
-    uid = str(request.args.get("user_id") or "")
+    uid = str(resolve_uid() or "")
     if uid != str(core.ADMIN_ID):
         return jsonify({"ok": False, "error": "forbidden"}), 403
     with flare_lock:
@@ -1461,7 +1548,7 @@ def api_keepalive():
 @flare_bp.route("/api/register/start", methods=["POST"])
 def api_register_start():
     data = request.get_json(force=True, silent=True) or {}
-    uid = str(data.get("user_id") or "").strip()
+    uid = str(resolve_uid(data) or "").strip()
     nick = str(data.get("nick") or "").strip()[:20]
     game_id = str(data.get("game_id") or "").strip()[:40]
     method = "google" if str(data.get("method")) == "google" else "telegram"
@@ -1503,7 +1590,7 @@ def api_register_start():
 @flare_bp.route("/api/register/verify", methods=["POST"])
 def api_register_verify():
     data = request.get_json(force=True, silent=True) or {}
-    uid = str(data.get("user_id") or "").strip()
+    uid = str(resolve_uid(data) or "").strip()
     code = str(data.get("code") or "").strip()
     prof = get_profile(uid)
     if not prof:
@@ -1535,7 +1622,7 @@ def api_register_verify():
 @flare_bp.route("/api/profile/nickname", methods=["POST"])
 def api_profile_nickname():
     data = request.get_json(force=True, silent=True) or {}
-    uid = str(data.get("user_id") or "").strip()
+    uid = str(resolve_uid(data) or "").strip()
     nick = str(data.get("nick") or "").strip()[:20]
     prof = get_profile(uid)
     if not prof:
@@ -1558,7 +1645,7 @@ def api_profile_nickname():
 @flare_bp.route("/api/profile/seen-notifications", methods=["POST"])
 def api_profile_seen():
     data = request.get_json(force=True, silent=True) or {}
-    prof = get_profile(data.get("user_id"))
+    prof = get_profile(resolve_uid(data))
     if not prof:
         return jsonify({"ok": False}), 400
     with flare_lock:
@@ -1575,7 +1662,7 @@ def api_avatar_file(name):
 @flare_bp.route("/api/profile/avatar", methods=["POST"])
 def api_profile_avatar():
     """Анимированный аватар (GIF/WebP) — только с премиумом."""
-    uid = str(request.form.get("user_id") or "")
+    uid = str(resolve_uid(data) or "")
     prof = get_profile(uid)
     if not prof:
         return jsonify({"ok": False, "error": "no_profile"}), 400
@@ -1605,7 +1692,7 @@ def api_profile_avatar():
 # ------------------------------------------------------- история и карточка матча
 @flare_bp.route("/api/matches/history", methods=["GET"])
 def api_matches_history():
-    uid = str(request.args.get("user_id") or "")
+    uid = str(resolve_uid() or "")
     helper = is_helper(uid)
     items = []
     for entry in reversed(history[-200:]):
@@ -1617,7 +1704,7 @@ def api_matches_history():
 @flare_bp.route("/api/match/info", methods=["GET"])
 def api_match_info():
     mid = str(request.args.get("match_id") or "")
-    uid = str(request.args.get("user_id") or "")
+    uid = str(resolve_uid() or "")
     with flare_lock:
         live = matches.get(mid)
     if live and live.get("phase") != "done":
@@ -1633,7 +1720,7 @@ def api_match_info():
 @flare_bp.route("/api/player/stats", methods=["GET"])
 def api_player_stats():
     """KD и статистика по картам для игрока из истории матчей."""
-    uid = str(request.args.get("user_id") or "")
+    uid = str(resolve_uid() or "")
     if not uid:
         return jsonify({"ok": False, "error": "no_user_id"}), 400
     prof = get_profile(uid)
@@ -1680,7 +1767,7 @@ def api_player_stats():
 # ------------------------------------------------------- хелперы
 @flare_bp.route("/api/helper/state", methods=["GET"])
 def api_helper_state():
-    uid = str(request.args.get("user_id") or "")
+    uid = str(resolve_uid() or "")
     if not is_helper(uid):
         return jsonify({"ok": False, "error": "forbidden"}), 403
     with flare_lock:
@@ -1693,7 +1780,7 @@ def api_helper_state():
 @flare_bp.route("/api/helper/chat", methods=["POST"])
 def api_helper_chat_send():
     data = request.get_json(force=True, silent=True) or {}
-    uid = str(data.get("user_id") or "")
+    uid = str(resolve_uid(data) or "")
     if not is_helper(uid):
         return jsonify({"ok": False, "error": "forbidden"}), 403
     text = str(data.get("text") or "").strip()[:400]
@@ -1714,7 +1801,7 @@ def api_helper_chat_send():
 @flare_bp.route("/api/helper/grant", methods=["POST"])
 def api_helper_grant():
     data = request.get_json(force=True, silent=True) or {}
-    if str(data.get("user_id")) != str(core.ADMIN_ID):
+    if str(resolve_uid(data)) != str(core.ADMIN_ID):
         return jsonify({"ok": False, "error": "forbidden"}), 403
     target = str(data.get("target_id") or "").strip()
     prof = get_profile(target)
@@ -1732,7 +1819,7 @@ def api_helper_grant():
 @flare_bp.route("/api/match/intervene", methods=["POST"])
 def api_match_intervene():
     data = request.get_json(force=True, silent=True) or {}
-    uid = str(data.get("user_id") or "")
+    uid = str(resolve_uid(data) or "")
     if not is_helper(uid):
         return jsonify({"ok": False, "error": "forbidden"}), 403
     match = matches.get(str(data.get("match_id") or ""))
@@ -1755,7 +1842,7 @@ def api_match_intervene():
 def api_match_reopen():
     """Хелпер переоткрывает завершённый матч для изменения итога."""
     data = request.get_json(force=True, silent=True) or {}
-    uid = str(data.get("user_id") or "")
+    uid = str(resolve_uid(data) or "")
     if not is_helper(uid):
         return jsonify({"ok": False, "error": "forbidden"}), 403
     match = matches.get(str(data.get("match_id") or ""))
@@ -1813,7 +1900,7 @@ def api_match_reopen():
 def api_match_dodge():
     """Выйти из матча. Четыре выхода — матч отменяется для всех."""
     data = request.get_json(force=True, silent=True) or {}
-    uid = str(data.get("user_id") or "")
+    uid = str(resolve_uid(data) or "")
     with flare_lock:
         for name, queue in queues.items():
             queues[name] = [q for q in queue if str(q["id"]) != uid]
@@ -1839,7 +1926,7 @@ def api_match_dodge():
 # ------------------------------------------------------- модерация и жалобы
 @flare_bp.route("/api/mod/search", methods=["GET"])
 def api_mod_search():
-    uid = str(request.args.get("user_id") or "")
+    uid = str(resolve_uid() or "")
     if not is_helper(uid):
         return jsonify({"ok": False, "error": "forbidden"}), 403
     q = str(request.args.get("q") or "").strip().lower()
@@ -1860,7 +1947,7 @@ HOURS_DAY = 24 * 60 * 60
 
 @flare_bp.route("/api/mod/bans", methods=["GET"])
 def api_mod_bans():
-    uid = str(request.args.get("user_id") or "")
+    uid = str(resolve_uid() or "")
     if not is_helper(uid):
         return jsonify({"ok": False, "error": "forbidden"}), 403
     with flare_lock:
@@ -1885,7 +1972,7 @@ def api_mod_bans():
 @flare_bp.route("/api/mod/action", methods=["POST"])
 def api_mod_action():
     data = request.get_json(force=True, silent=True) or {}
-    uid = str(data.get("user_id") or "")
+    uid = str(resolve_uid(data) or "")
     if not is_helper(uid):
         return jsonify({"ok": False, "error": "forbidden"}), 403
     target = str(data.get("target_id") or "").strip()
@@ -1929,7 +2016,7 @@ def api_mod_action():
 @flare_bp.route("/api/report", methods=["POST"])
 def api_report():
     data = request.form.to_dict() if request.content_type and "multipart/form-data" in request.content_type else (request.get_json(force=True, silent=True) or {})
-    uid = str(data.get("user_id") or "")
+    uid = str(resolve_uid(data) or "")
     target = str(data.get("target_id") or "")
     reason = str(data.get("reason") or "")[:120]
     note = str(data.get("note") or "")[:600]
@@ -2005,7 +2092,7 @@ def api_match_screen(name):
 @flare_bp.route("/api/mod/reports", methods=["GET"])
 def api_mod_reports():
     """Жалобы для хелперов: активные, закрытые и архив."""
-    uid = str(request.args.get("user_id") or "")
+    uid = str(resolve_uid() or "")
     if not is_helper(uid):
         return jsonify({"ok": False, "error": "forbidden"}), 403
     status = str(request.args.get("status") or "open")
@@ -2021,7 +2108,7 @@ def api_mod_reports():
 def api_mod_reports_close():
     """Закрыть жалобу с причиной или убрать в архив. Жалоба не удаляется."""
     data = request.get_json(force=True, silent=True) or {}
-    uid = str(data.get("user_id") or "")
+    uid = str(resolve_uid(data) or "")
     if not is_helper(uid):
         return jsonify({"ok": False, "error": "forbidden"}), 403
     action = str(data.get("action") or "close")
@@ -2062,7 +2149,7 @@ def api_mod_reports_close():
 def api_mod_reports_reopen():
     """Вернуть жалобу в активные (продолжить диалог)."""
     data = request.get_json(force=True, silent=True) or {}
-    uid = str(data.get("user_id") or "")
+    uid = str(resolve_uid(data) or "")
     if not is_helper(uid):
         return jsonify({"ok": False, "error": "forbidden"}), 403
     rid = str(data.get("report_id") or "")
@@ -2086,7 +2173,7 @@ def api_mod_reports_reopen():
 def api_admin_elo():
     """Начислить эло игроку (админ или хелпер). amount — число эло (может быть отрицательным)."""
     data = request.get_json(force=True, silent=True) or {}
-    uid = str(data.get("user_id") or "")
+    uid = str(resolve_uid(data) or "")
     if not (uid == str(getattr(core, "ADMIN_ID", "")) or is_helper(uid)):
         return jsonify({"ok": False, "error": "forbidden"}), 403
     target = str(data.get("target_id") or "").strip()
@@ -2113,7 +2200,7 @@ def api_admin_elo():
 def api_admin_decor():
     """Выдать украшение игроку бесплатно (по ID и названию)."""
     data = request.get_json(force=True, silent=True) or {}
-    uid = str(data.get("user_id") or "")
+    uid = str(resolve_uid(data) or "")
     if uid != str(getattr(core, "ADMIN_ID", "")):
         return jsonify({"ok": False, "error": "forbidden"}), 403
     target = str(data.get("target_id") or "").strip()
@@ -2175,7 +2262,7 @@ def api_demos_list():
 
 @flare_bp.route("/api/demos", methods=["POST"])
 def api_demos_upload():
-    uid = str(request.form.get("user_id") or "")
+    uid = str(resolve_uid(data) or "")
     prof = get_profile(uid)
     if not prof:
         return jsonify({"ok": False, "error": "no_profile"}), 400

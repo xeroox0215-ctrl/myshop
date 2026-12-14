@@ -2,6 +2,12 @@
    FLARE FACEIT — всё на сервере: профиль, матчи, рамки, премиум,
    история матчей, хелперы и регистрация.
    ============================================================ */
+/* Подпись Telegram для запросов с файлами (fetch/XHR не идут через api()). */
+function flareAuthHeaders() {
+    const initData = window.Telegram?.WebApp?.initData || '';
+    return initData ? { 'X-Telegram-Init-Data': initData } : {};
+}
+
 const FLARE_MAPS = ['Dust2', 'Inferno', 'Mirage', 'Vertigo'];
 const FLARE_MAP_IMG = {
     Dust2: 'assets/maps/dust2.jpg',
@@ -703,6 +709,8 @@ function uploadAvatar() {
         avatarProgress(0, 'Загружаем 0%');
         const xhr = new XMLHttpRequest();
         xhr.open('POST', API_BASE + '/api/profile/avatar');
+        const avatarHeaders = flareAuthHeaders();
+        Object.keys(avatarHeaders).forEach(k => xhr.setRequestHeader(k, avatarHeaders[k]));
         xhr.upload.onprogress = e => {
             if (e.lengthComputable) {
                 avatarProgress(Math.round(e.loaded / e.total * 100), `Загружаем ${Math.round(e.loaded / e.total * 100)}%`);
@@ -1613,7 +1621,7 @@ async function sendMatchResult(result) {
     form.append('result', result);
     form.append('shot', pickedShot);
     try {
-        const res = await fetch(API_BASE + '/api/match/result', { method: 'POST', body: form });
+        const res = await fetch(API_BASE + '/api/match/result', { method: 'POST', body: form, headers: flareAuthHeaders() });
         const data = await res.json();
         if (!data.ok) throw new Error(data.error || 'error');
         pickedShot = null;
@@ -2664,7 +2672,7 @@ async function submitReport() {
     form.append('note', note);
     form.append('evidence', file);
     try {
-        const res = await fetch(API_BASE + '/api/report', { method: 'POST', body: form });
+        const res = await fetch(API_BASE + '/api/report', { method: 'POST', body: form, headers: flareAuthHeaders() });
         const data = await res.json();
         if (!data.ok) throw new Error(data.error || 'bad');
         closeModal('report-modal');
@@ -3137,7 +3145,7 @@ async function uploadDemo() {
     form.append('file', file);
     showToast('Загружаем демку…');
     try {
-        const res = await fetch(API_BASE + '/api/demos', { method: 'POST', body: form });
+        const res = await fetch(API_BASE + '/api/demos', { method: 'POST', body: form, headers: flareAuthHeaders() });
         const data = await res.json();
         if (!data.ok) throw new Error(data.error || 'bad');
         if (input) input.value = '';
