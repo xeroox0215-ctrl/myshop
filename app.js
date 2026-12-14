@@ -130,6 +130,8 @@ function fillNavIcons() {
   $('ni-more').innerHTML = icon('dots');
   $('icon-search').innerHTML = icon('search', 18);
   $('icon-bell').innerHTML = icon('bell', 18);
+  const bell = $('icon-bell');
+  if (bell) { bell.style.cursor = 'pointer'; bell.onclick = () => showScreen('notif'); }
 }
 
 // ---------- роутер ----------
@@ -358,7 +360,8 @@ SCREEN_RENDERERS.rating = function () {
   root.appendChild(emptyState(icon('trophy',32), 'Загрузка...'));
   (async () => {
     try {
-      const {body} = await api('GET','/api/rating');
+      const {status,body} = await api('GET','/api/rating');
+      if (status !== 200) { root.innerHTML=''; root.appendChild(el('div','screen-title','Зал славы')); root.appendChild(emptyState(icon('trophy',32),'Ошибка ' + status + ': ' + (body && body.error ? body.error : 'нет данных'))); return; }
       if (!body || !body.ok || !body.players || body.players.length === 0) {
         root.innerHTML = ''; root.appendChild(el('div','screen-title','Зал славы'));
         root.appendChild(emptyState(icon('trophy',32),'Рейтинг пуст'));
@@ -368,7 +371,7 @@ SCREEN_RENDERERS.rating = function () {
       renderRatingList(root, body.players);
     } catch (e) {
       root.innerHTML = ''; root.appendChild(el('div','screen-title','Зал славы'));
-      root.appendChild(emptyState(icon('trophy',32),'Ошибка загрузки'));
+      root.appendChild(emptyState(icon('trophy',32),'Ошибка: ' + (e && e.message ? e.message : e)));
     }
   })();
 };
@@ -577,6 +580,8 @@ SCREEN_RENDERERS.helper = async function () {
     const statusColor = t.status === 'closed' ? 'var(--muted)' : 'var(--amber)';
     const b = banner({ icon: icon('chat',22), title: t.subject || ('Тикет #' + t.id), sub: 'Тикет #' + t.id, right: '<span style="color:' + statusColor + ';font-weight:800">' + (t.status||'') + '</span>', noChevron: true });
     const ch = b.querySelector('.chev'); if (ch) ch.remove();
+    b.style.cursor = 'pointer';
+    b.addEventListener('click', () => { state.currentTicket = t.id; showScreen('ticket'); });
     root.appendChild(b);
   });
 };
@@ -640,6 +645,8 @@ SCREEN_RENDERERS.support = async function () {
   tickets.forEach(t => {
     const b = banner({ icon: icon('chat',22), title: t.subject || ('Тикет #' + t.id), sub: 'Статус: ' + (t.status||''), noChevron: true });
     const ch = b.querySelector('.chev'); if (ch) ch.remove();
+    b.style.cursor = 'pointer';
+    b.addEventListener('click', () => { state.currentTicket = t.id; showScreen('ticket'); });
     root.appendChild(b);
   });
   // создать заявку
@@ -650,13 +657,95 @@ SCREEN_RENDERERS.support = async function () {
   root.appendChild(msg);
   const btn = el('button', 'btn primary', 'ОТПРАВИТЬ');
   btn.addEventListener('click', async () => {
+    if (btn.disabled) return;
+    btn.disabled = true; btn.textContent = 'ОТПРАВКА...';
     try {
       const {status,body} = await api('POST','/api/tickets',{subject: subj.value, message: msg.value});
-      if (status === 200 && body.ok) { toast('Заявка создана'); SCREEN_RENDERERS.support(); }
+      if (status === 200 && body.ok) { toast('Заявка создана'); subj.value=''; msg.value=''; SCREEN_RENDERERS.support(); }
       else toast(body.error || 'Ошибка');
     } catch(e){ toast('Ошибка'); }
+    btn.disabled = false; btn.textContent = 'ОТПРАВИТЬ';
   });
   root.appendChild(btn);
+};
+
+// ---------- экран: Тикет (чат) ----------
+SCREEN_RENDERERS.ticket = async function () {
+  const root = $('screen-ticket');
+  root.innerHTML = '';
+  const tid = state.currentTicket;
+  root.appendChild(el('div', 'screen-title', 'Тикет #' + (tid||'')));
+  if (DEMO || !tid) { root.appendChild(emptyState(icon('chat',32), 'Нет данных')); return; }
+  let ticket = null, msgs = [];
+  try {
+    const {body} = await api('GET','/api/tickets/' + tid + '/messages');
+    if (body && body.ok) { msgs = body.items || []; ticket = body.ticket; }
+  } catch(e){}
+  if (ticket) {
+    const info = el('div','glass','');
+    info.style.cssText = 'padding:10px 14px;margin-bottom:8px;font-size:13px;color:var(--muted)';
+    info.textContent = (ticket.title||'') + ' · ' + (ticket.status||'');
+    root.appendChild(info);
+  }
+  const list = el('div','glass','');
+  list.style.cssText = 'padding:10px;display:flex;flex-direction:column;gap:8px;max-height:50vh;overflow:auto;margin-bottom:8px';
+  if (!msgs.length) list.appendChild(emptyState(icon('chat',32), 'Сообщений нет'));
+  msgs.forEach(m => {
+    const row = el('div','','');
+    row.style.cssText = 'padding:8px 10px;border-radius:10px;max-width:85%;' + (m.sender_id === state.user.id ? 'align-self:flex-end;background:rgba(255,122,26,.15)' : 'align-self:flex-start;background:rgba(255,255,255,.06)');
+    row.innerHTML = '<div style="font-size:11px;color:var(--muted);margin-bottom:2px">' + (m.role||'') + '</div><div style="font-size:14px">' + (m.text||'') + '</div>';
+    list.appendChild(row);
+  });
+  root.appendChild(list);
+  // reply
+  const inp = el('textarea','input',''); inp.placeholder = 'Сообщение'; inp.style.minHeight = '60px'; inp.style.marginBottom = '8px';
+  root.appendChild(inp);
+  const row = el('div','',''); row.style.cssText = 'display:flex;gap:8px';
+  const sendBtn = el('button','btn primary','ОТПРАВИТЬ');
+  sendBtn.style.flex = '1';
+  sendBtn.addEventListener('click', async () => {
+    const text = inp.value.trim();
+    if (!text) return;
+    sendBtn.disabled = true;
+    try {
+      const {status,body} = await api('POST','/api/tickets/' + tid + '/reply', {text});
+      if (status === 200 && body.ok) { inp.value = ''; SCREEN_RENDERERS.ticket(); }
+      else toast(body.error || 'Ошибка');
+    } catch(e){ toast('Ошибка'); }
+    sendBtn.disabled = false;
+  });
+  row.appendChild(sendBtn);
+  const closeBtn = el('button','btn danger','ЗАКРЫТЬ');
+  closeBtn.addEventListener('click', async () => {
+    try { await api('POST','/api/tickets/' + tid + '/close', {reason:'done'}); toast('Закрыто'); showScreen('support'); } catch(e){ toast('Ошибка'); }
+  });
+  row.appendChild(closeBtn);
+  root.appendChild(row);
+  const back = el('button','btn','НАЗАД');
+  back.style.marginTop = '8px';
+  back.addEventListener('click', () => showScreen('support'));
+  root.appendChild(back);
+};
+
+// ---------- экран: Уведомления ----------
+SCREEN_RENDERERS.notif = async function () {
+  const root = $('screen-notif');
+  root.innerHTML = '';
+  root.appendChild(el('div', 'screen-title', 'Уведомления'));
+  if (DEMO) { root.appendChild(emptyState(icon('bell',32), 'Демо-режим')); return; }
+  let items = [];
+  try { const {body} = await api('GET','/api/notifications'); if (body && body.ok) items = body.items || body.notifications || []; } catch(e){}
+  if (!items.length) root.appendChild(emptyState(icon('bell',32), 'Уведомлений нет'));
+  items.forEach(n => {
+    const b = banner({ icon: icon('bell',22), title: n.title || 'Уведомление', sub: n.body || '', noChevron: true });
+    const ch = b.querySelector('.chev'); if (ch) ch.remove();
+    root.appendChild(b);
+  });
+  try { await api('POST','/api/notifications/read'); } catch(e){}
+  const back = el('button','btn','НАЗАД');
+  back.style.marginTop = '8px';
+  back.addEventListener('click', () => showScreen(state.currentScreen === 'notif' ? 'home' : 'home'));
+  root.appendChild(back);
 };
 
 // ---------- экраны матча ----------
@@ -914,6 +1003,7 @@ async function init() {
   });
   $('icon-search').innerHTML = icon('search', 18);
   $('icon-bell').innerHTML = icon('bell', 18);
+  const bell2 = $('icon-bell'); if (bell2) { bell2.style.cursor='pointer'; bell2.onclick = () => showScreen('notif'); }
   showScreen('home');
   if (!DEMO) loadMe();
   // polling for notifications every 30s
