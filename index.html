@@ -8,7 +8,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="faceit.css?v=2">
+    <link rel="stylesheet" href="faceit.css?v=3">
 </head>
 <body>
     <div class="bg">
@@ -18,60 +18,111 @@
     </div>
 
     <div class="app">
-        <header class="top-banner">
-            <img class="top-avatar" src="assets/avatar/flare-faceit-avatar.png" alt="Аватар">
-            <div class="top-info">
-                <div class="top-name">xeroox</div>
-                <div class="top-sub">@xeroox9 · ID 1494459013</div>
-            </div>
-            <img class="top-level" src="assets/faceit/level-7.svg" alt="Уровень 7">
-        </header>
-
-        <section class="social-carousel" id="social-carousel">
-            <div class="snow-layer" aria-hidden="true">
-                <span></span><span></span><span></span><span></span><span></span>
-                <span></span><span></span><span></span><span></span><span></span>
-                <span></span><span></span>
-            </div>
-            <div class="social-track" id="social-track">
-                <div class="social-slide">
-                    <div class="social-title">Наши соц сети FlareFaceit</div>
-                    <div class="social-sub">Подписывайся — новости, ивенты, розыгрыши</div>
-                    <a class="social-btn" href="https://t.me/FlareFaceit" target="_blank" rel="noopener">Наш телеграм</a>
+        <div id="view-profile" class="view active">
+            <header class="top-banner">
+                <img class="top-avatar" src="assets/avatar/flare-faceit-avatar.png" alt="Аватар">
+                <div class="top-info">
+                    <div class="top-name">xeroox</div>
+                    <div class="top-sub">@xeroox9 · ID 1494459013</div>
                 </div>
-                <div class="social-slide">
-                    <div class="social-title">К открытию нашего фейсита</div>
-                    <div class="social-sub">На все цены промокод Flare даёт скидку −15%</div>
-                    <div class="social-code">FLARE</div>
-                </div>
-            </div>
-            <div class="social-dots">
-                <span class="dot active"></span>
-                <span class="dot"></span>
-            </div>
-        </section>
+                <img class="top-level" src="assets/faceit/level-7.svg" alt="Уровень 7">
+            </header>
 
-        <section class="bottom-panel">
-            <div class="bp-avatar-wrap">
-                <img class="bp-avatar" src="assets/avatar/flare-faceit-avatar.png" alt="Аватар">
-                <img class="bp-level" src="assets/faceit/level-7.svg" alt="Уровень 7">
-            </div>
-            <div class="bp-info">
-                <div class="bp-name">xeroox</div>
-                <div class="bp-id">Telegram ID: 1494459013</div>
-                <div class="bp-elo">ELO: <span class="bp-elo-num">1420</span> <img class="bp-elo-level" src="assets/faceit/level-7.svg" alt="Уровень 7"></div>
+            <section class="social-carousel" id="social-carousel">
+                <div class="snow-layer" aria-hidden="true">
+                    <span></span><span></span><span></span><span></span><span></span>
+                    <span></span><span></span><span></span><span></span><span></span>
+                    <span></span><span></span>
+                </div>
+                <div class="social-track" id="social-track">
+                    <div class="social-slide">
+                        <div class="social-title">Наши соц сети FlareFaceit</div>
+                        <div class="social-sub">Подписывайся — новости, ивенты, розыгрыши</div>
+                        <a class="social-btn" href="https://t.me/FlareFaceit" target="_blank" rel="noopener">Наш телеграм</a>
+                    </div>
+                    <div class="social-slide">
+                        <div class="social-title">К открытию нашего фейсита</div>
+                        <div class="social-sub">На все цены промокод Flare даёт скидку −15%</div>
+                        <div class="social-code">FLARE</div>
+                    </div>
+                </div>
+                <div class="social-dots">
+                    <span class="dot active"></span>
+                    <span class="dot"></span>
+                </div>
+            </section>
+
+            <section class="bottom-panel">
+                <div class="bp-avatar-wrap">
+                    <img class="bp-avatar" src="assets/avatar/flare-faceit-avatar.png" alt="Аватар">
+                    <img class="bp-level" src="assets/faceit/level-7.svg" alt="Уровень 7">
+                </div>
+                <div class="bp-info">
+                    <div class="bp-name">xeroox</div>
+                    <div class="bp-id">Telegram ID: 1494459013</div>
+                    <div class="bp-elo">ELO: <span class="bp-elo-num">1420</span> <img class="bp-elo-level" src="assets/faceit/level-7.svg" alt="Уровень 7"></div>
+                </div>
+            </section>
+        </div>
+
+        <div id="view-promo" class="view">
+            <section class="panel-card">
+                <div class="panel-title">Промокоды</div>
                 <div class="promo-row">
                     <input id="promo-input" class="promo-input" type="text" placeholder="Промокод" autocomplete="off">
                     <button class="promo-btn" onclick="applyPromo()">Применить</button>
                 </div>
                 <div id="promo-status" class="promo-status"></div>
-            </div>
-        </section>
+            </section>
+        </div>
 
+        <div id="view-cats" class="view">
+            <section class="panel-card">
+                <div class="panel-title">Категории</div>
+                <div class="panel-sub">Скоро: лиги, режимы и магазин.</div>
+            </section>
+        </div>
+
+        <div id="view-admin" class="view">
+            <section class="panel-card">
+                <div class="panel-title">Админ-панель</div>
+                <div class="panel-sub">Доступ только для администратора.</div>
+            </section>
+        </div>
+
+        <div id="view-support" class="view">
+            <section class="panel-card">
+                <div class="panel-title">Техподдержка</div>
+                <div class="panel-sub">Чат с поддержкой скоро будет здесь.</div>
+            </section>
+        </div>
     </div>
 
+    <nav class="bottom-nav" aria-label="Навигация">
+        <button class="nav-item active" data-view="profile" onclick="switchView('profile')">
+            <span class="nav-circle">👤</span>
+            <span class="nav-text">Профиль</span>
+        </button>
+        <button class="nav-item" data-view="promo" onclick="switchView('promo')">
+            <span class="nav-circle">🎟️</span>
+            <span class="nav-text">Промокоды</span>
+        </button>
+        <button class="nav-item" data-view="cats" onclick="switchView('cats')">
+            <span class="nav-circle">📂</span>
+            <span class="nav-text">Категории</span>
+        </button>
+        <button class="nav-item" data-view="admin" onclick="switchView('admin')">
+            <span class="nav-circle">🛠️</span>
+            <span class="nav-text">Админ</span>
+        </button>
+        <button class="nav-item" data-view="support" onclick="switchView('support')">
+            <span class="nav-circle">💬</span>
+            <span class="nav-text">Поддержка</span>
+        </button>
+    </nav>
+
     <script>
-        // Капсульная карусель соц-баннера (2 слайда, плавная смена)
+        // Карусель соц-баннера
         (function () {
             const track = document.getElementById('social-track');
             const dots = document.querySelectorAll('.social-dots .dot');
@@ -84,6 +135,15 @@
             }
             setInterval(function () { show(i + 1); }, 5000);
         })();
+
+        // Переключение вкладок нижней навигации
+        function switchView(name) {
+            document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+            const v = document.getElementById('view-' + name);
+            if (v) v.classList.add('active');
+            document.querySelectorAll('.nav-item').forEach(n => n.classList.toggle('active', n.dataset.view === name));
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
 
         // Логика промокодов из Xerox Shop
         let promoCodes = JSON.parse(localStorage.getItem('promoCodes')) || [];

@@ -434,3 +434,77 @@ html, body {
 }
 .social-track { position: relative; z-index: 1; }
 .social-dots { z-index: 2; }
+
+/* ---- glass bottom nav (адаптировано из Xerox Shop) ---- */
+.app { padding-bottom: 90px; }
+.view { display: none; }
+.view.active { display: flex; flex-direction: column; gap: 16px; }
+.bottom-nav {
+  position: fixed;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: calc(100% - 20px);
+  max-width: 470px;
+  display: flex;
+  justify-content: space-around;
+  align-items: center;
+  padding: 10px 6px 8px;
+  border-radius: 28px;
+  z-index: 100;
+  background: linear-gradient(165deg, rgba(255,85,0,0.18), rgba(20,20,30,0.85));
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+  border: 1px solid rgba(255,85,0,0.25);
+  box-shadow: 0 -6px 26px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.12);
+}
+.nav-item {
+  flex: 1;
+  background: none;
+  border: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  color: rgba(255,255,255,0.7);
+  cursor: pointer;
+  transition: color 0.3s ease;
+}
+.nav-circle {
+  width: 36px; height: 36px;
+  border-radius: 12px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  font-size: 18px;
+  transition: background 0.3s ease, transform 0.3s ease, box-shadow 0.3s ease;
+}
+.nav-item.active .nav-circle {
+  background: linear-gradient(150deg, rgba(255,85,0,0.35), rgba(255,138,61,0.15));
+  box-shadow: 0 0 14px rgba(255,85,0,0.4), inset 0 1px 0 rgba(255,255,255,0.32);
+  transform: translateY(-1px);
+}
+.nav-item.active { color: #fff; }
+.nav-text { font-size: 10px; font-weight: 700; letter-spacing: 0.1px; }
+
+/* ---- панели вкладок ---- */
+.panel-card {
+  padding: 24px 20px;
+  background: linear-gradient(180deg, rgba(255,255,255,0.06) 0%, rgba(255,255,255,0.02) 100%);
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+  text-align: center;
+}
+.panel-title {
+  font-size: 22px;
+  font-weight: 900;
+  color: var(--accent);
+  margin-bottom: 8px;
+}
+.panel-sub {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--muted);
+}
