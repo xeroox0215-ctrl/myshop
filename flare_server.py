@@ -372,12 +372,14 @@ def _verify_init_data(init_data):
         calc = hmac.new(secret_key, data_check_str.encode(), hashlib.sha256).hexdigest()
         if not hmac.compare_digest(calc, hash_val):
             return None
-        # check auth_date freshness (24h)
+        # check auth_date freshness (24h); Telegram always sends auth_date,
+        # so a missing one means the payload cannot be trusted
         auth_date = 0
         for k, v in pairs:
             if k == "auth_date":
                 auth_date = int(v)
-        if auth_date and (time.time() - auth_date) > 86400:
+        now_ts = int(time.time())
+        if not auth_date or auth_date > now_ts + 300 or (now_ts - auth_date) > 86400:
             return None
         # extract user
         user_json = None
@@ -731,7 +733,9 @@ def notifications_read():
         return _json(True)
     data = request.get_json(silent=True) or {}
     db = get_db()
-    if data.get("all"):
+    # пустое тело = «прочитать все»: так вызывает фронтенд при открытии экрана.
+    # Раньше без флага all ничего не помечалось, и бейдж воскресал после поллинга /api/me.
+    if data.get("all") or not data:
         db.execute("UPDATE notifications SET read=1 WHERE user_id=?", (tid,))
     elif data.get("id"):
         db.execute("UPDATE notifications SET read=1 WHERE user_id=? AND id=?", (tid, data["id"]))
@@ -2149,6 +2153,44 @@ def _apply_match_elo_db(conn, m, winner_team, changed_by, reason):
     conn.commit()
 
 
+def _premium_notified(conn, uid, ntype, premium_until):
+    """Было ли уже такое уведомление про именно этот срок премиума (дедупликация без миграции схемы)."""
+    for r in conn.execute("SELECT data_json FROM notifications WHERE user_id=? AND type=?", (uid, ntype)).fetchall():
+        try:
+            data = json.loads(r["data_json"]) if r["data_json"] else None
+        except Exception:
+            continue
+        if data and data.get("premium_until") == premium_until:
+            return True
+    return False
+
+
+def _premium_insert(conn, uid, ntype, title, body, premium_until):
+    conn.execute(
+        "INSERT INTO notifications(user_id,type,title,body,data_json,clickable,read,ts) VALUES(?,?,?,?,?,1,0,?)",
+        (uid, ntype, title, body, json.dumps({"premium_until": premium_until, "shop": 1}), int(time.time())),
+    )
+
+
+def _process_premium(conn):
+    """Премиум-уведомления: за 3 дня до конца и в день окончания. Сервер — источник правды по premium_until."""
+    now = int(time.time())
+    rows = conn.execute("SELECT telegram_id, premium_until FROM users WHERE premium_until>0").fetchall()
+    for r in rows:
+        uid, until = r["telegram_id"], r["premium_until"]
+        if until <= now:
+            # день окончания: одно уведомление на этот срок, затем сбрасываем premium_until
+            if not _premium_notified(conn, uid, "premium_expired", until):
+                _premium_insert(conn, uid, "premium_expired", "Премиум закончился",
+                                "Ваш Flare Premium закончился. Продлите его в магазине, чтобы сохранить украшения.", until)
+            conn.execute("UPDATE users SET premium_until=0 WHERE telegram_id=? AND premium_until=?", (uid, until))
+        elif until - now <= 3 * 86400:
+            if not _premium_notified(conn, uid, "premium_expiring", until):
+                days_left = max(1, -(-(until - now) // 86400))  # ceil
+                _premium_insert(conn, uid, "premium_expiring", "Премиум заканчивается скоро",
+                                "До окончания Flare Premium осталось дн.: %d. Продлите его в магазине." % days_left, until)
+
+
 def _expire_loop():
     try:
         conn = _bg_conn()
@@ -2162,6 +2204,7 @@ def _expire_loop():
             ab = conn.execute("SELECT 1 FROM bans WHERE user_id=? AND status='active'", (uid,)).fetchone()
             am = conn.execute("SELECT 1 FROM mutes WHERE user_id=? AND (expires_at=0 OR expires_at>?)", (uid, now)).fetchone()
             conn.execute("UPDATE users SET is_banned=?, is_muted=? WHERE telegram_id=?", (1 if ab else 0, 1 if am else 0, uid))
+        _process_premium(conn)
         conn.commit()
         conn.close()
     except Exception as e:
