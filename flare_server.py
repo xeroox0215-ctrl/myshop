@@ -61,6 +61,8 @@ CONFIG_DEFAULTS = {
     "bot_results_delay": "5",
     "chsp_roles": "admin,developer",
     "chsp_appeal_cooldown_days": "30",
+    "stuck_minutes": "15",
+    "ocr_enabled": "false",
 }
 
 _db_lock = threading.Lock()
@@ -370,6 +372,12 @@ CREATE TABLE IF NOT EXISTS audit_log (
 CREATE TABLE IF NOT EXISTS config (
   key TEXT PRIMARY KEY,
   value TEXT
+);
+CREATE TABLE IF NOT EXISTS queue_cooldowns (
+  user_id INTEGER PRIMARY KEY,
+  until INTEGER,
+  reason TEXT,
+  ts INTEGER
 );
 CREATE TABLE IF NOT EXISTS chsp_entries (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -877,7 +885,7 @@ def me():
     active_mute = {"reason": mute_row["reason"], "expires_at": mute_row["expires_at"]} if mute_row else None
     cheat_row = db.execute("SELECT id,expires_at,discord,helper_id FROM cheat_checks WHERE target_id=? AND status='active' ORDER BY started_at DESC LIMIT 1", (tid,)).fetchone()
     active_cheat = {"id": cheat_row["id"], "expires_at": cheat_row["expires_at"], "discord": cheat_row["discord"] or "", "helper_id": cheat_row["helper_id"]} if cheat_row else None
-    return _json(True, user=_user_to_dict(row, st, ms), notif_count=notif_count, search_count=search_count, role=role, active_ban=active_ban, active_mute=active_mute, active_cheat=active_cheat, chsp=_chsp_info(db, tid))
+    return _json(True, user=_user_to_dict(row, st, ms), notif_count=notif_count, search_count=search_count, role=role, active_ban=active_ban, active_mute=active_mute, active_cheat=active_cheat, chsp=_chsp_info(db, tid), my_match=_my_match(db, tid))
 
 
 def _user_to_dict(row, st=None, ms=None):
@@ -1193,6 +1201,46 @@ def notification_delete(nid):
     return _json(True)
 
 
+def _return_to_queue(db, uid, mode, now=None):
+    """Вернуть игрока в поиск: в существующий searching того же режима или новый."""
+    now = now or int(time.time())
+    m = db.execute("SELECT * FROM matches WHERE status='searching' AND mode=? ORDER BY id DESC LIMIT 1", (mode,)).fetchone()
+    if not m:
+        db.execute("INSERT INTO matches(mode,status,created_at,team1_ids,team2_ids,queued_at) VALUES(?,?,?,?,?,?)",
+                   (mode, "searching", now, "[]", "[]", "{}"))
+        db.commit()
+        m = db.execute("SELECT * FROM matches WHERE status='searching' AND mode=? ORDER BY id DESC LIMIT 1", (mode,)).fetchone()
+    t1 = json.loads(m["team1_ids"] or "[]"); t2 = json.loads(m["team2_ids"] or "[]")
+    if uid in t1 or uid in t2:
+        return m["id"]
+    if len(t1) <= len(t2) and len(t1) < 5:
+        t1.append(uid)
+    elif len(t2) < 5:
+        t2.append(uid)
+    else:
+        db.execute("INSERT INTO matches(mode,status,created_at,team1_ids,team2_ids,queued_at) VALUES(?,?,?,?,?,?)",
+                   (mode, "searching", now, json.dumps([uid]), "[]", json.dumps({str(uid): now})))
+        db.commit()
+        return db.execute("SELECT last_insert_rowid()").fetchone()[0]
+    queued = json.loads(m["queued_at"] or "{}")
+    queued[str(uid)] = now
+    db.execute("UPDATE matches SET team1_ids=?,team2_ids=?,queued_at=? WHERE id=?", (json.dumps(t1), json.dumps(t2), json.dumps(queued), m["id"]))
+    if len(t1) + len(t2) >= cfg_int("queue_size", 10):
+        db.execute("UPDATE matches SET status='found', found_at=? WHERE id=?", (now, m["id"]))
+    db.commit()
+    return m["id"]
+
+
+def _my_match(db, tid):
+    """Текущий активный матч/очередь игрока (источник правды для кнопки «Вернуться в матч»)."""
+    rows = db.execute("SELECT * FROM matches WHERE status NOT IN ('finished','cancelled') ORDER BY id DESC").fetchall()
+    for m in rows:
+        t1 = json.loads(m["team1_ids"] or "[]"); t2 = json.loads(m["team2_ids"] or "[]")
+        if tid in t1 or tid in t2:
+            return {"id": m["id"], "status": m["status"], "mode": m["mode"]}
+    return None
+
+
 # ---- search/match (Step 2) ----
 def _match_to_dict(m, db, viewer_id=None):
     t1 = json.loads(m["team1_ids"] or "[]")
@@ -1254,6 +1302,11 @@ def match_join():
     data = request.get_json(silent=True) or {}
     mode = data.get("mode", "Обычная")
     db = get_db()
+    # кулдаун за неподтверждение прошлого матча
+    if not has_role(role, "admin"):
+        cd = db.execute("SELECT until FROM queue_cooldowns WHERE user_id=?", (tid,)).fetchone()
+        if cd and int(cd["until"] or 0) > int(time.time()):
+            return _json(False, error="queue_cooldown"), 403
     # cannot be in queue and match
     active = db.execute("SELECT 1 FROM matches WHERE status NOT IN ('finished','cancelled') AND (team1_ids LIKE ? OR team2_ids LIKE ?)", (f"%{tid}%", f"%{tid}%")).fetchone()
     if active:
@@ -1324,8 +1377,16 @@ def match_leave():
     queued = json.loads(m["queued_at"] or "{}")
     if str(tid) in queued:
         del queued[str(tid)]
-    db.execute("UPDATE matches SET team1_ids=?,team2_ids=?,queued_at=? WHERE id=?", (json.dumps(t1), json.dumps(t2), json.dumps(queued), mid))
+    # Отмена поиска полностью очищает состояние: пустой searching удаляем,
+    # found откатываем в searching со сбросом подтверждений.
+    if m["status"] == "searching" and not t1 and not t2:
+        db.execute("DELETE FROM matches WHERE id=?", (mid,))
+    elif m["status"] == "found":
+        db.execute("UPDATE matches SET status='searching', found_at=NULL, confirmed_ids='[]', team1_ids=?,team2_ids=?,queued_at=? WHERE id=?", (json.dumps(t1), json.dumps(t2), json.dumps(queued), mid))
+    else:
+        db.execute("UPDATE matches SET team1_ids=?,team2_ids=?,queued_at=? WHERE id=?", (json.dumps(t1), json.dumps(t2), json.dumps(queued), mid))
     db.commit()
+    audit(tid, "match_leave", mid, {"status": m["status"]}, None)
     return _json(True)
 
 
@@ -1342,7 +1403,7 @@ def match_state():
     if mid:
         m = db.execute("SELECT * FROM matches WHERE id=?", (mid,)).fetchone()
     else:
-        m = db.execute("SELECT * FROM matches WHERE (team1_ids LIKE ? OR team2_ids LIKE ?) ORDER BY id DESC LIMIT 1", (f"%{tid}%", f"%{tid}%")).fetchone()
+        m = db.execute("SELECT * FROM matches WHERE status!='cancelled' AND (team1_ids LIKE ? OR team2_ids LIKE ?) ORDER BY id DESC LIMIT 1", (f"%{tid}%", f"%{tid}%")).fetchone()
     if not m:
         return _json(True, match=None)
     return _json(True, match=_match_to_dict(m, db, tid))
@@ -3138,6 +3199,22 @@ def _process_matches():
             host_to = cfg_int("host_code_timeout", 180)
             results_delay = cfg_int("results_open_delay", 600)
             transfer_delay = cfg_int("helper_transfer_delay", 900)
+            # stuck-матчи: промежуточная стадия дольше stuck_minutes → отмена, игроки в очередь, запись в журнал
+            _stuck_limit = cfg_int("stuck_minutes", 15) * 60
+            _stage_start = {"mapvote": m["map_vote_at"], "side": m["side_vote_at"], "host": m["side_vote_at"]}.get(status)
+            if _stage_start and now - int(_stage_start or 0) >= _stuck_limit and status in ("mapvote", "side", "host"):
+                allp = json.loads(m["team1_ids"] or "[]") + json.loads(m["team2_ids"] or "[]")
+                conn.execute("UPDATE matches SET status='cancelled', cancel_reason='stuck' WHERE id=?", (mid,))
+                conn.execute("INSERT INTO audit_log(actor_id,action,target_id,old_value,new_value,ts) VALUES(?,?,?,?,?,?)",
+                             (None, "match_stuck_cancelled", mid, json.dumps({"status": status}), json.dumps({"stuck_minutes": cfg_int("stuck_minutes", 15)}), now))
+                conn.commit()
+                for u in allp:
+                    _return_to_queue(conn, u, m["mode"], now)
+                    try:
+                        notify(u, "match_cancelled", "Матч отменён", "Матч застрял на этапе и был отменён. Вы возвращены в поиск.", {"match_id": mid}, 1)
+                    except Exception:
+                        pass
+                continue
             if status in ("found", "confirming"):
                 found_at = m["found_at"] or m["created_at"] or now
                 if now - found_at >= confirm_to:
@@ -3147,11 +3224,23 @@ def _process_matches():
                     allp = t1 + t2
                     nonconf = [u for u in allp if u not in confirmed]
                     conn.execute("UPDATE matches SET status='cancelled', cancel_reason='no_confirm' WHERE id=?", (mid,))
+                    cd_until = now + cfg_int("noconfirm_cooldown", 300)
+                    for u in nonconf:
+                        conn.execute("INSERT INTO queue_cooldowns(user_id,until,reason,ts) VALUES(?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET until=excluded.until, reason=excluded.reason, ts=excluded.ts",
+                                     (u, cd_until, "no_confirm", now))
+                    conn.execute("INSERT INTO audit_log(actor_id,action,target_id,old_value,new_value,ts) VALUES(?,?,?,?,?,?)",
+                                 (None, "match_no_confirm", mid, None, json.dumps({"confirmed": confirmed, "cooldown_until": cd_until}), now))
                     conn.commit()
-                    # notify
+                    # подтвердившие возвращаются в очередь, неподтвердившие — в кулдаун
+                    for u in confirmed:
+                        if u in allp:
+                            _return_to_queue(conn, u, m["mode"], now)
                     for u in allp:
                         try:
-                            notify(u, "match_cancelled", "Матч отменён", "Не все подтвердили", {"match_id": mid}, 1)
+                            if u in confirmed:
+                                notify(u, "match_cancelled", "Матч отменён", "Не все подтвердили. Вы возвращены в поиск.", {"match_id": mid}, 1)
+                            else:
+                                notify(u, "match_cancelled", "Матч отменён", "Вы не подтвердили участие. Поиск временно недоступен.", {"match_id": mid}, 1)
                         except Exception:
                             pass
             elif status == "mapvote":

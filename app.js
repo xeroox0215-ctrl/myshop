@@ -156,6 +156,7 @@ const ERROR_MESSAGES = {
   invalid_bg: 'Такого фона нет.',
   anim_too_long: 'Анимация длиннее 10 секунд.',
   chsp_blocked: 'Ваш аккаунт внесён в чёрный список проекта. Доступ ограничен.',
+  queue_cooldown: 'Вы не подтвердили прошлый матч. Поиск временно недоступен.',
   chsp_cooldown: 'Повторное обжалование доступно позже (кулдаун ЧСП).',
   reason_too_short: 'Причина должна быть не короче 10 символов.',
   results_not_open: 'Результаты ещё недоступны.',
@@ -342,6 +343,7 @@ async function loadMe() {
       state.activeMute = body.active_mute || null;
       state.activeCheat = body.active_cheat || null;
       state.chsp = body.chsp || null;
+      state.myMatch = body.my_match || null;
       try { const cfg2 = await api('GET', '/api/config'); if (cfg2.body && cfg2.body.ok && cfg2.body.config) state._config = cfg2.body.config; } catch(e){}
       if (state.chsp && state.chsp.active && state.currentScreen !== 'chsp' && state.currentScreen !== 'ticket') showScreen('chsp');
       state.user.is_banned = u.is_banned; state.user.is_muted = u.is_muted;
@@ -359,7 +361,10 @@ async function restoreMatchState() {
     const {body} = await api('GET', '/api/match/state');
     if (!body || !body.ok || !body.match) return;
     const m = body.match;
-    if (m.status === 'searching') {
+    state.myMatch = { id: m.id, status: m.status, mode: m.mode };
+    const stageNext = { mapvote:'mapvote', side:'side', host:'match', running:'match', finished:'results' }[m.status];
+    if (stageNext && state.currentScreen === 'home') { showScreen(stageNext); }
+    else if (m.status === 'searching') {
       if (state.currentScreen === 'home') showScreen('search');
     } else if (m.status === 'found' || m.status === 'confirming') {
       if (state._mfMatchId === m.id && state.currentScreen !== 'matchfound') return;
@@ -439,13 +444,20 @@ SCREEN_RENDERERS.home = function () {
 
   // главная кнопка ИГРАТЬ: при активном бане — серая с замком, клик показывает детали бана
   const isLocked = !DEMO && state.activeBan && state.role !== 'admin' && state.role !== 'developer';
-  const playBtn = el('button', 'btn primary', icon('play',20) + ' ИГРАТЬ');
+  const _mm = state.myMatch;
+  const playBtn = el('button', 'btn primary', icon('play',20) + ' ' + (_mm ? (_mm.status === 'searching' ? 'ВЕРНУТЬСЯ В ПОДБОР' : 'ВЕРНУТЬСЯ В МАТЧ') : 'ИГРАТЬ'));
   playBtn.style.marginTop = '4px';
   if (isLocked) {
     playBtn.className = 'btn play-locked';
     playBtn.innerHTML = icon('lock',20) + ' ЗАБАНЕНЫ';
   }
   playBtn.addEventListener('click', async () => { haptic();
+    if (state.myMatch) {
+      const st = state.myMatch.status;
+      const dest = { searching:'search', found:'matchfound', confirming:'matchfound', mapvote:'mapvote', side:'side', host:'match', running:'match', finished:'results' }[st] || 'search';
+      showScreen(dest);
+      return;
+    }
     if (isLocked) {
       const b = state.activeBan;
       const untilTxt = b.expires_at ? ('до ' + new Date(b.expires_at * 1000).toLocaleString('ru-RU')) : 'навсегда';
