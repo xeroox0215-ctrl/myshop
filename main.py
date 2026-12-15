@@ -1951,6 +1951,11 @@ def api_presence_beat():
 
 @app.route('/api/orders', methods=['GET'])
 def api_orders():
+    # Flare Faceit заказы (премиум/украшения) живут в flare_server.orders_list;
+    # сюда они попадают только с параметром mine — легаси-магазин его не шлёт.
+    if 'mine' in request.args or request.headers.get('X-Test-User'):
+        from flare_server import orders_list as _flare_orders_list
+        return _flare_orders_list()
     return jsonify(active_orders)
 
 
@@ -1993,6 +1998,10 @@ def api_order_receipt(tx_code):
 @app.route('/api/orders', methods=['POST'])
 def api_order_new():
     data = request.get_json(force=True, silent=True) or {}
+    # Flare Faceit заказ оформляется телом {item, price} — делегируем в flare_server.
+    if data.get('item') and not data.get('code'):
+        from flare_server import order_create as _flare_order_create
+        return _flare_order_create()
     order = create_order(data)
     if order is None:
         return jsonify({"ok": False, "error": "no_code"}), 400

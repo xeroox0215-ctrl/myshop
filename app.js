@@ -150,6 +150,7 @@ const ERROR_MESSAGES = {
   demo: 'Демо-режим недоступен.',
   demo_readonly: 'В демо-режиме действия недоступны.',
   test_mode_off: 'Тестовый режим выключен на сервере. Для тестового бота нужен TEST_MODE=1 и перезапуск.',
+  premium_required: 'Нужен активный Flare Premium или купленное украшение.',
   reason_required: 'Обязательно укажите причину.'
 };
 function errText(code) {
@@ -293,7 +294,27 @@ async function loadMe() {
       // re-render current screen
       renderScreen(state.currentScreen);
     }
-  } catch (e) { console.warn('loadMe failed', e); toast('Ошибка: ' + (e && e.message ? e.message : e)); }
+  } catch (e) { console.warn('loadMe failed', e); toast('Ошибка соединения'); }
+}
+
+// Восстановление состояния матча при возврате в приложение (таймеры живут на сервере, в БД).
+async function restoreMatchState() {
+  if (DEMO || !state.user.tgId) return;
+  try {
+    const {body} = await api('GET', '/api/match/state');
+    if (!body || !body.ok || !body.match) return;
+    const m = body.match;
+    if (m.status === 'searching') {
+      if (state.currentScreen === 'home') showScreen('search');
+    } else if (m.status === 'found' || m.status === 'confirming') {
+      if (state._mfMatchId === m.id && state.currentScreen !== 'matchfound') return;
+      state._mfMatchId = m.id;
+      if (state.currentScreen === 'matchfound') return;
+      const left = m.found_at ? Math.max(5, 30 - (Math.floor(Date.now() / 1000) - m.found_at)) : 30;
+      if (state.currentScreen === 'search') { showScreen('matchfound'); }
+      else { showMatchFoundBar(left); }
+    }
+  } catch(e){}
 }
 
 // ---------- экран: Главная ----------
@@ -1126,6 +1147,83 @@ SCREEN_RENDERERS.admin = async function () {
   if (state.adminLastQuery) setTimeout(() => { try { btn.click(); } catch(e){} }, 0);
   promoCard.appendChild(pCode); promoCard.appendChild(pUses); promoCard.appendChild(pPct); promoCard.appendChild(pCreate);
   root.appendChild(promoCard);
+
+  // Заказы: список + «Оплачено» (товар выдаётся один раз на сервере)
+  root.appendChild(makeSection('Заказы'));
+  const ordersBox = el('div', '', '');
+  root.appendChild(ordersBox);
+  try {
+    const {body} = await api('GET', '/api/orders?mine=0');
+    const orders = (body && body.ok) ? (body.items || []) : [];
+    const pending = orders.filter(o => o.status === 'pending');
+    if (!pending.length) ordersBox.appendChild(emptyState(icon('bag',32), 'Заказов в ожидании нет'));
+    pending.forEach(o => {
+      const card = el('div', 'glass admin-card', '');
+      const t1 = el('div',''); t1.style.cssText = 'font-weight:800;font-size:14px;overflow-wrap:anywhere'; t1.textContent = o.item || 'Товар';
+      const t2 = el('div',''); t2.style.cssText = 'font-size:12px;color:var(--muted)'; t2.textContent = 'Заказ #' + o.id + ' · игрок ' + o.user_id + ' · ' + (o.price_stars || 0) + ' Stars';
+      card.appendChild(t1); card.appendChild(t2);
+      const row = el('div', 'admin-row', '');
+      const payBtn = el('button', 'btn primary inline compact', 'ОПЛАЧЕНО');
+      payBtn.addEventListener('click', async () => {
+        payBtn.disabled = true;
+        try { const r = await api('POST', '/api/orders/' + o.id + '/pay', {}); if (r.status === 200 && r.body.ok) { toast('Товар выдан', 'success'); await SCREEN_RENDERERS.admin(); } else { toastError(r.body); payBtn.disabled = false; } } catch(e){ toast('Ошибка соединения'); payBtn.disabled = false; }
+      });
+      const cancelBtn = el('button', 'btn danger inline compact', 'ОТМЕНИТЬ');
+      cancelBtn.addEventListener('click', async () => {
+        cancelBtn.disabled = true;
+        try { const r = await api('POST', '/api/orders/' + o.id + '/cancel', {}); if (r.status === 200 && r.body.ok) { toast('Заказ отменён', 'success'); await SCREEN_RENDERERS.admin(); } else { toastError(r.body); cancelBtn.disabled = false; } } catch(e){ toast('Ошибка соединения'); cancelBtn.disabled = false; }
+      });
+      row.appendChild(payBtn); row.appendChild(cancelBtn);
+      card.appendChild(row);
+      ordersBox.appendChild(card);
+    });
+  } catch(e){}
+
+  // Журнал действий (audit)
+  root.appendChild(makeSection('Журнал действий'));
+  const auditBox = el('div', '', '');
+  root.appendChild(auditBox);
+  try {
+    const {body} = await api('GET', '/api/admin/audit');
+    const rows = (body && body.ok) ? (body.items || body.audit || []) : [];
+    if (!rows.length) auditBox.appendChild(emptyState(icon('clock',32), 'Журнал пуст'));
+    rows.slice(0, 20).forEach(r => {
+      const card = el('div', 'glass', '');
+      card.style.cssText = 'padding:10px 12px;margin-bottom:6px;font-size:12px;color:var(--muted);overflow-wrap:anywhere';
+      const when = r.ts ? new Date(r.ts * 1000).toLocaleString('ru-RU') : '';
+      card.textContent = (r.action || '') + ' · актор ' + (r.actor_id || '—') + ' · цель ' + (r.target_id || '—') + (when ? ' · ' + when : '');
+      auditBox.appendChild(card);
+    });
+  } catch(e){}
+
+  // Настройки (config): сервер — источник правды, значения пишутся через /api/admin/config
+  root.appendChild(makeSection('Настройки'));
+  const cfgCard = el('div', 'glass admin-card', '');
+  const cfgKeys = [['confirm_timeout','Подтверждение матча, сек'],['map_vote_timeout','Голосование карты, сек'],['results_open_delay','Открытие результатов, сек'],['helper_transfer_delay','Передача хелперу, сек'],['cheat_check_time','Проверка читов, сек'],['elo_k','K ELO'],['max_open_tickets','Макс. открытых заявок'],['premium_price_stars','Цена премиума, Stars']];
+  const cfgInputs = {};
+  cfgKeys.forEach(([k, label]) => {
+    const row = el('div', 'admin-row', '');
+    const inp = el('input', 'input compact', ''); inp.placeholder = label; inp.style.cssText = 'flex:1;min-width:0'; inp.dataset.key = k;
+    cfgInputs[k] = inp;
+    row.appendChild(inp);
+    cfgCard.appendChild(row);
+  });
+  const cfgSave = el('button', 'btn primary compact', 'СОХРАНИТЬ НАСТРОЙКИ');
+  cfgSave.addEventListener('click', async () => {
+    cfgSave.disabled = true;
+    try {
+      const values = {}; Object.keys(cfgInputs).forEach(k => { if (cfgInputs[k].value.trim() !== '') values[k] = cfgInputs[k].value.trim(); });
+      const r = await api('POST', '/api/admin/config', values);
+      if (r.status === 200 && r.body.ok) toast('Настройки сохранены', 'success'); else toastError(r.body);
+    } catch(e){ toast('Ошибка соединения'); }
+    cfgSave.disabled = false;
+  });
+  cfgCard.appendChild(cfgSave);
+  root.appendChild(cfgCard);
+  try {
+    const {body} = await api('GET', '/api/config');
+    if (body && body.ok && body.config) cfgKeys.forEach(([k]) => { if (cfgInputs[k] && body.config[k] != null) cfgInputs[k].value = String(body.config[k]); });
+  } catch(e){}
 };
 
 // ---------- экран: Поддержка ----------
@@ -1908,9 +2006,12 @@ async function init() {
   const bellBtn = $('tb-bell'); if (bellBtn) { bellBtn.style.cursor='pointer'; bellBtn.onclick = () => showScreen('notif'); }
   showScreen('home');
   if (!DEMO) loadMe();
-  // polling for notifications every 30s
+  // восстановление матча при возврате в приложение + проверка раз в 30с поллингом /api/me
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) restoreMatchState(); });
+  if (!DEMO) setTimeout(restoreMatchState, 2500);
   if (!DEMO) setInterval(async () => {
-    try { const {body} = await api('GET','/api/me'); if (body && body.ok) { state.searchCount = body.search_count||0; state.notifCount = body.notif_count||0; updateTopbar(); } } catch(e){}
+    try { const {body} = await api('GET','/api/me'); if (body && body.ok) { state.searchCount = body.search_count||0; state.notifCount = body.notif_count||0; state.activeBan = body.active_ban || null; state.activeMute = body.active_mute || null; state.activeCheat = body.active_cheat || null; updateTopbar(); } } catch(e){}
+    restoreMatchState();
   }, 30000);
 }
 

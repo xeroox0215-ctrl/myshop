@@ -727,6 +727,15 @@ def user_update():
             fields[k] = data[k]
     if not fields:
         return _json(True)
+    # Премиум-функции отключаются по сроку: украшения/фон/цвет обводки без активного премиума не ставить.
+    premium_fields = [k for k in ("equipped_deco", "equipped_frame_color", "equipped_bg") if k in fields and fields[k]]
+    if premium_fields and not has_role(role, "admin"):
+        urow = db.execute("SELECT premium_until FROM users WHERE telegram_id=?", (tid,)).fetchone()
+        has_deco = db.execute("SELECT 1 FROM purchases WHERE user_id=? AND type='deco'", (tid,)).fetchone()
+        if not ((urow and urow["premium_until"] > int(time.time())) or has_deco):
+            return _json(False, error="premium_required"), 403
+    if "nick" in fields:
+        fields["nick"] = str(fields["nick"]).strip()[:40] or (row["nick"] if row else "Player")
     sets = ", ".join(f"{k}=?" for k in fields)
     vals = list(fields.values()) + [int(time.time()), tid]
     db.execute(f"UPDATE users SET {sets}, updated_at=? WHERE telegram_id=?", vals)
@@ -839,6 +848,7 @@ def _match_to_dict(m, db):
         "helper_result": m["helper_result"],
         "helper_comment": m["helper_comment"],
         "created_at": m["created_at"],
+        "found_at": m["found_at"] if "found_at" in m.keys() else None,
     }
 
 
