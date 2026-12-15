@@ -240,8 +240,9 @@ function showScreen(name) {
   if (!['matchfound','mapvote','side','match'].includes(name) && typeof _stagePoll !== 'undefined' && _stagePoll) { clearInterval(_stagePoll); _stagePoll = null; }
   if (name !== 'matchadmin' && state._matchAdminPoll) { clearInterval(state._matchAdminPoll); state._matchAdminPoll = null; }
   if (!['matchfound','mapvote','side','match'].includes(name) && state._mcPoll) { clearInterval(state._mcPoll); state._mcPoll = null; }
-  if (['matchfound','mapvote','side','match'].includes(name) && typeof hideMatchFoundBar === 'function') hideMatchFoundBar();
+  if (['matchfound','mapvote','side','match','matchadmin'].includes(name) && typeof hideMatchFoundBar === 'function') hideMatchFoundBar();
   if (name !== 'profile' && name !== 'psettings') state.profileViewId = null;
+  if (name !== 'helper') state.helperMatchId = null;
   document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
   const scr = $('screen-' + name);
   if (scr) scr.classList.add('active');
@@ -368,10 +369,8 @@ async function restoreMatchState() {
     const {body} = await api('GET', '/api/match/state');
     if (!body || !body.ok || !body.match) return;
     const m = body.match;
-    state.myMatch = { id: m.id, status: m.status, mode: m.mode };
-    const stageNext = { mapvote:'mapvote', side:'side', host:'match', running:'match', finished:'results' }[m.status];
-    if (stageNext && state.currentScreen === 'home') { showScreen(stageNext); }
-    else if (m.status === 'searching') {
+    if (m.status !== 'finished' && m.status !== 'cancelled') state.myMatch = { id: m.id, status: m.status, mode: m.mode }; else state.myMatch = null;
+    if (m.status === 'searching') {
       if (state.currentScreen === 'home') showScreen('search');
     } else if (m.status === 'found' || m.status === 'confirming') {
       if (state._mfMatchId === m.id && state.currentScreen !== 'matchfound') return;
@@ -1260,9 +1259,9 @@ SCREEN_RENDERERS.helper = async function () {
   // Вкладки: Жалобы / Баны / Архив
   const tab = state.helperTab || 'complaints';
   const tabsRow = el('div', 'chips', '');
-  [['complaints','Жалобы'],['bans','Баны'],['archive','Архив']].forEach(([v,t]) => {
+  [['complaints','Жалобы'],['bans','Баны'],['archive','История матчей']].forEach(([v,t]) => {
     const c = el('button', 'chip' + (v === tab ? ' active' : ''), t);
-    c.addEventListener('click', () => { state.helperTab = v; SCREEN_RENDERERS.helper(); });
+    c.addEventListener('click', () => { state.helperTab = v; state.helperMatchId = null; SCREEN_RENDERERS.helper(); });
     tabsRow.appendChild(c);
   });
   root.appendChild(tabsRow);
@@ -1397,37 +1396,113 @@ SCREEN_RENDERERS.helper = async function () {
     });
   } catch(e){}
 
-  // Вкладка «Архив»: завершённые матчи, хелпер меняет победителя с откатом ELO (двойной тап = подтверждение)
-  archiveBox.appendChild(makeSection('Завершённые матчи'));
-  try {
-    const {body} = await api('GET', '/api/matches/archive');
-    const matches = (body && body.ok) ? (body.items || []) : [];
-    if (!matches.length) archiveBox.appendChild(emptyState(icon('trophy',32), 'Матчей в архиве нет'));
-    matches.forEach(m => {
-      const card = el('div', 'glass admin-card', '');
-      const ht = el('div',''); ht.style.cssText = 'font-weight:800;font-size:14px;overflow-wrap:anywhere';
-      ht.textContent = 'Матч #' + m.id + (m.is_test ? ' · Тест' : '') + ' · ' + (m.map || 'без карты') + ' · ' + (m.mode || '');
-      const st = el('div',''); st.style.cssText = 'font-size:12px;color:var(--muted);overflow-wrap:anywhere';
-      st.textContent = 'Команда 1: ' + m.team1.map(p => p.nick).join(', ') + ' · Команда 2: ' + m.team2.map(p => p.nick).join(', ') +
-        ' · Победитель: ' + (m.winner_team === 1 ? 'Команда 1' : m.winner_team === 2 ? 'Команда 2' : '—');
-      card.appendChild(ht); card.appendChild(st);
-      const row = el('div', 'admin-row', '');
-      [1, 2].forEach(team => {
-        const isWinner = m.winner_team === team;
-        const btn = el('button', isWinner ? 'btn glass inline compact' : 'btn primary inline compact',
-                       isWinner ? 'ПОБЕДИТЕЛЬ: КОМАНДА ' + team : 'ПОБЕДА КОМАНДЫ ' + team);
-        btn.disabled = isWinner;
-        if (!isWinner) btn.addEventListener('click', async () => {
-          if (!btn._armed) { btn._armed = true; btn.textContent = 'ТОЧНО СМЕНИТЬ?'; btn.style.borderColor = 'var(--red)'; setTimeout(() => { btn._armed = false; btn.textContent = 'ПОБЕДА КОМАНДЫ ' + team; btn.style.borderColor = ''; }, 4000); return; }
-          btn.disabled = true;
-          try { const r = await api('POST', '/api/matches/' + m.id + '/result', {winner_team: team}); if (r.status === 200 && r.body.ok) { toast('Результат изменён, ELO пересчитан', 'success'); SCREEN_RENDERERS.helper(); } else { toastError(r.body); btn.disabled = false; } } catch(e){ toast('Ошибка соединения'); btn.disabled = false; }
-        });
-        row.appendChild(btn);
+  // Вкладка «История матчей»: активные + завершённые, клик открывает деталь матча
+  if (state.helperMatchId) {
+    const midH = state.helperMatchId;
+    let mH = null;
+    try { const {body} = await api('GET', '/api/match/state?match_id=' + midH); if (body && body.ok) mH = body.match; } catch(e){}
+    const backH = el('button','btn glass','НАЗАД К СПИСКУ'); backH.style.marginTop = '8px';
+    backH.addEventListener('click', () => { state.helperMatchId = null; SCREEN_RENDERERS.helper(); });
+    if (!mH) {
+      archiveBox.appendChild(emptyState(icon('trophy',32), 'Матч не найден'));
+      archiveBox.appendChild(backH);
+    } else {
+      const stRu = {searching:'Поиск игроков', found:'Матч найден', confirming:'Подтверждение', mapvote:'Голосование карты', side:'Выбор стороны', host:'Ждёт код хоста', running:'Матч идёт', helper:'На проверке', finished:'Завершён', cancelled:'Отменён'}[mH.status] || mH.status;
+      const infoH = el('div','glass',''); infoH.style.cssText = 'padding:14px;display:flex;flex-direction:column;gap:6px;font-size:13px';
+      const linesH = [
+        'Матч #' + mH.id + (mH.is_test ? ' · Тест' : '') + ' · ' + (mH.mode || '—') + ' · ' + stRu,
+        'Карта: ' + (mH.map || '—') + ' · Сторона (команда 1): ' + (mH.side || '—'),
+        'Подтвердили: ' + (mH.confirmed || []).length + '/10 · Итоги сдали: ' + (mH.submitted_count || 0) + '/10',
+        mH.helper_id ? ('Хелпер ' + (mH.helper_nick || mH.helper_id) + ' работает с этим матчем') : (mH.status === 'helper' ? 'Ожидает проверки хелпером' : ''),
+        mH.status === 'finished' ? ('Победитель: команда ' + (mH.winner_team || '—')) : '',
+      ].filter(Boolean);
+      linesH.forEach((ln) => { const d = el('div',''); d.style.cssText = 'overflow-wrap:anywhere'; d.textContent = ln; infoH.appendChild(d); });
+      archiveBox.appendChild(infoH);
+      const tdH = mH.teams_detail || {team1: [], team2: []};
+      archiveBox.appendChild(teamListEl(tdH.team1, 'Команда 1', mH.host_id));
+      archiveBox.appendChild(teamListEl(tdH.team2, 'Команда 2', mH.host_id));
+      const armedH = (btn, label, fn) => btn.addEventListener('click', async () => {
+        if (!btn._armed) { btn._armed = true; btn.textContent = 'ТОЧНО?'; setTimeout(() => { btn._armed = false; btn.textContent = label; }, 4000); return; }
+        btn.disabled = true;
+        try { await fn(); } catch(e){ toast('Ошибка соединения'); }
+        btn.disabled = false; btn._armed = false; btn.textContent = label;
       });
-      card.appendChild(row);
-      archiveBox.appendChild(card);
-    });
-  } catch(e){}
+      if (mH.status === 'helper' && String(mH.helper_id) !== String(state.user.tgId)) {
+        const takeBtn = el('button','btn primary','Я ВЗЯЛ ЭТОТ МАТЧ'); takeBtn.style.marginTop = '8px';
+        takeBtn.addEventListener('click', async () => {
+          takeBtn.disabled = true;
+          try { const r = await api('POST', '/api/match/' + mH.id + '/helper/take', {}); if (r.status === 200 && r.body.ok) { toast('Матч взят', 'success'); SCREEN_RENDERERS.helper(); } else { toastError(r.body); takeBtn.disabled = false; } } catch(e){ toast('Ошибка соединения'); takeBtn.disabled = false; }
+        });
+        archiveBox.appendChild(takeBtn);
+      }
+      if (mH.status !== 'finished' && mH.status !== 'cancelled') {
+        const rowW = el('div','row',''); rowW.style.marginTop = '8px';
+        [1, 2].forEach(team => {
+          const wb = el('button','btn primary','ПОБЕДА КОМАНДЫ ' + team);
+          wb.style.flex = '1';
+          armedH(wb, 'ПОБЕДА КОМАНДЫ ' + team, async () => {
+            const r = await api('POST', '/api/match/' + mH.id + '/helper', {winner_team: team});
+            if (r.status === 200 && r.body.ok) { toast('Матч завершён хелпером', 'success'); state.helperMatchId = null; SCREEN_RENDERERS.helper(); } else toastError(r.body);
+          });
+          rowW.appendChild(wb);
+        });
+        archiveBox.appendChild(rowW);
+        const cancelBtn = el('button','btn danger','ОТМЕНИТЬ МАТЧ С ПРИЧИНОЙ'); cancelBtn.style.marginTop = '8px';
+        cancelBtn.addEventListener('click', async () => {
+          const reason = prompt('Причина отмены матча *');
+          if (!reason || !reason.trim()) { toast('Укажите причину'); return; }
+          if (!cancelBtn._armed) { cancelBtn._armed = true; cancelBtn.textContent = 'ТОЧНО ОТМЕНИТЬ?'; setTimeout(() => { cancelBtn._armed = false; cancelBtn.textContent = 'ОТМЕНИТЬ МАТЧ С ПРИЧИНОЙ'; }, 5000); return; }
+          cancelBtn.disabled = true;
+          try { const r = await api('POST', '/api/match/' + mH.id + '/cancel', {reason: reason.trim()}); if (r.status === 200 && r.body.ok) { toast('Матч отменён, игрокам +0 ELO', 'success'); state.helperMatchId = null; SCREEN_RENDERERS.helper(); } else { toastError(r.body); cancelBtn.disabled = false; } } catch(e){ toast('Ошибка соединения'); cancelBtn.disabled = false; }
+        });
+        archiveBox.appendChild(cancelBtn);
+      }
+      if (mH.status === 'finished') {
+        const rowW2 = el('div','row',''); rowW2.style.marginTop = '8px';
+        [1, 2].forEach(team => {
+          const isW = mH.winner_team === team;
+          const wb = el('button', isW ? 'btn glass' : 'btn primary', isW ? 'ПОБЕДИТЕЛЬ: КОМАНДА ' + team : 'ПОБЕДА КОМАНДЫ ' + team);
+          wb.style.flex = '1'; wb.disabled = isW;
+          if (!isW) armedH(wb, 'ПОБЕДА КОМАНДЫ ' + team, async () => {
+            const r = await api('POST', '/api/matches/' + mH.id + '/result', {winner_team: team});
+            if (r.status === 200 && r.body.ok) { toast('Результат изменён, ELO пересчитан', 'success'); SCREEN_RENDERERS.helper(); } else toastError(r.body);
+          });
+          rowW2.appendChild(wb);
+        });
+        archiveBox.appendChild(rowW2);
+      }
+      archiveBox.appendChild(backH);
+    }
+  } else {
+    archiveBox.appendChild(makeSection('Активные матчи'));
+    try {
+      const {body} = await api('GET', '/api/matches/history');
+      const itemsH = (body && body.ok) ? (body.items || []) : [];
+      const stRuH = {searching:'Поиск игроков', found:'Матч найден', confirming:'Подтверждение', mapvote:'Голосование карты', side:'Выбор стороны', host:'Ждёт код хоста', running:'Матч идёт', helper:'На проверке ожидает', finished:'Завершён'};
+      const mkRow = (m) => {
+        const card = el('div', 'glass admin-card', '');
+        card.style.cursor = 'pointer';
+        const ht = el('div',''); ht.style.cssText = 'font-weight:800;font-size:14px;overflow-wrap:anywhere';
+        ht.textContent = 'Матч #' + m.id + (m.is_test ? ' · Тест' : '') + ' · ' + (stRuH[m.status] || m.status) + (m.status === 'helper' && m.helper_nick ? ' · взят: ' + m.helper_nick : '');
+        const st2 = el('div',''); st2.style.cssText = 'font-size:12px;color:var(--muted);overflow-wrap:anywhere';
+        const t1n = ((m.teams_detail || {}).team1 || []).map(p => p.nick).join(', ');
+        const t2n = ((m.teams_detail || {}).team2 || []).map(p => p.nick).join(', ');
+        st2.textContent = (m.map || 'без карты') + ' · ' + (m.mode || '') + ' · К1: ' + t1n + ' · К2: ' + t2n +
+          (m.status === 'finished' ? ' · Победитель: команда ' + (m.winner_team || '—') : '') +
+          (m.status === 'running' ? ' · Итоги сдали: ' + (m.submitted_count || 0) + '/10' : '');
+        card.appendChild(ht); card.appendChild(st2);
+        card.addEventListener('click', () => { state.helperMatchId = m.id; SCREEN_RENDERERS.helper(); });
+        archiveBox.appendChild(card);
+      };
+      const activeH = itemsH.filter(m => m.status !== 'finished');
+      if (!activeH.length) archiveBox.appendChild(emptyState(icon('trophy',32), 'Активных матчей нет'));
+      activeH.forEach(mkRow);
+      archiveBox.appendChild(makeSection('Завершённые'));
+      const finH = itemsH.filter(m => m.status === 'finished');
+      if (!finH.length) archiveBox.appendChild(emptyState(icon('trophy',32), 'Завершённых матчей нет'));
+      finH.forEach(mkRow);
+    } catch(e){}
+  }
 };
 
 // ---------- экран: Админ ----------
@@ -2458,11 +2533,25 @@ function supportBannerEl(m) {
   });
   return b;
 }
-function stageFooter(m) {
+function stageFooter(m, opts) {
+  opts = opts || {};
   const wrap = el('div','');
+  const myT = myTeamOf(m);
+  if (myT && m.side) {
+    const mySide = myT === 1 ? (m.side === 'КТ' ? 'Т' : 'КТ') : m.side;
+    const sb = el('div',''); sb.style.cssText = 'text-align:center;font-weight:900;font-size:15px;margin-top:4px';
+    sb.textContent = 'Ваша сторона: ' + mySide + ' · Команда ' + myT;
+    wrap.appendChild(sb);
+  } else if (myT) {
+    const sb = el('div',''); sb.style.cssText = 'text-align:center;font-weight:800;font-size:14px;margin-top:4px;color:var(--accent)';
+    sb.textContent = 'Ваша команда: Команда ' + myT;
+    wrap.appendChild(sb);
+  }
   const td = m.teams_detail || {team1: [], team2: []};
-  wrap.appendChild(teamListEl(td.team1, 'Команда 1', m.host_id));
-  wrap.appendChild(teamListEl(td.team2, 'Команда 2', m.host_id));
+  if (!opts.skipTeams) {
+    wrap.appendChild(teamListEl(td.team1, 'Команда 1', m.host_id));
+    wrap.appendChild(teamListEl(td.team2, 'Команда 2', m.host_id));
+  }
   wrap.appendChild(matchChatEl(m));
   wrap.appendChild(supportBannerEl(m));
   return wrap;
@@ -2477,11 +2566,26 @@ function voteAvatarsEl(playersDetail, votes, choice) {
   });
   return d;
 }
+function startStageCountdown(elmId, deadline, serverNowAtRender, screenName) {
+  const key = '_cd_' + screenName;
+  if (state[key]) { clearInterval(state[key]); state[key] = null; }
+  if (!deadline) return;
+  const off = serverNowAtRender ? (serverNowAtRender - Math.floor(Date.now() / 1000)) : 0;
+  const tick = () => {
+    if (state.currentScreen !== screenName) { clearInterval(state[key]); state[key] = null; return; }
+    const elm = $(elmId);
+    const left = Math.max(0, deadline - (Math.floor(Date.now() / 1000) + off));
+    if (elm) elm.textContent = 'Осталось: ' + left + ' с';
+    if (left <= 0) { clearInterval(state[key]); state[key] = null; }
+  };
+  tick();
+  state[key] = setInterval(() => { if (!document.hidden) tick(); }, 1000);
+}
 function stageSig(m) {
   if (!m) return '';
   const vc = {}; Object.values(m.map_votes || {}).forEach(v => { vc[v] = (vc[v] || 0) + 1; });
   const sc = {}; Object.values(m.side_votes || {}).forEach(v => { sc[v] = (sc[v] || 0) + 1; });
-  return [m.status, (m.confirmed || []).length, JSON.stringify(vc), JSON.stringify(sc), m.map || '', m.side || '', m.room_code || '', m.host_id || '', m.winner_team || ''].join('|');
+  return [m.status, (m.confirmed || []).length, JSON.stringify(vc), JSON.stringify(sc), m.map || '', m.side || '', m.room_code || '', m.host_id || '', m.winner_team || '', m.submitted_count || 0, m.started_at || '', m.helper_id || ''].join('|');
 }
 let _stagePoll = null;
 // Сохранение вида при перерисовке: скролл, фокус, введённый текст (A1: обновление без мигания)
@@ -2542,6 +2646,7 @@ function patchStageScreen(screenName, m) {
   }
   if (screenName === 'match') {
     setText('match-code-val', m.room_code || '—');
+    { const _sc = $('res-count-text'); if (_sc) _sc.textContent = 'Итоги подтвердили ' + (m.submitted_count || 0) + '/10'; const _sf = $('res-progress-fill'); if (_sf) _sf.style.width = Math.min(100, (m.submitted_count || 0) * 10) + '%'; }
     const hostPlayers = (((m.teams_detail || {}).team1 || []).concat((m.teams_detail || {}).team2 || []));
     const hostP = hostPlayers.find(p => String(p.telegram_id) === String(m.host_id));
     setText('match-host-nick', 'Хост: ' + (hostP ? hostP.nick : '—') + (hostP && String(m.host_id) === String(state.user.tgId) ? ' (это вы)' : ''));
@@ -2551,7 +2656,7 @@ function patchStageScreen(screenName, m) {
 }
 function startStagePoll(screenName) {
   if (_stagePoll) clearInterval(_stagePoll);
-  state._stageSig = null;
+  // НЕ сбрасываем state._stageSig: иначе первый же тик после каждого рендера рендерит снова (цикл мигания)
   _stagePoll = setInterval(async () => {
     if (state.currentScreen !== screenName) { clearInterval(_stagePoll); _stagePoll = null; return; }
     if (document.hidden) return; // опрос только на открытом экране
@@ -2563,10 +2668,10 @@ function startStagePoll(screenName) {
       const nxt = matchNextScreen(m);
       if (nxt && nxt !== screenName) { showScreen(nxt); return; }
       const sig = stageSig(m);
+      if (state._stageSig === null) { state._stageSig = sig; return; } // первый ответ только запоминаем: рендер уже сделал экран
       if (sig !== state._stageSig) {
-        const first = state._stageSig === null;
         state._stageSig = sig;
-        if (!first && patchStageScreen(screenName, m)) return; // изменились только тексты/классы — без перерисовки
+        if (patchStageScreen(screenName, m)) return; // изменились только тексты/классы — без перерисовки
         const saved = captureViewState();
         await (SCREEN_RENDERERS[screenName] && SCREEN_RENDERERS[screenName]());
         restoreViewState(saved);
@@ -2690,7 +2795,36 @@ SCREEN_RENDERERS.matchfound = async function () {
     try { const r = await api('POST', '/api/match/confirm', {match_id: m.id}); if (r.status === 200 && r.body.ok) { toast('Участие подтверждено', 'success'); SCREEN_RENDERERS.matchfound(); } else { toastError(r.body); sticky.disabled = false; } } catch(e){ toast('Ошибка соединения'); sticky.disabled = false; }
   });
   root.appendChild(sticky);
-  root.appendChild(stageFooter(m));
+  {
+    const leaveBtn = el('button', 'btn glass', 'ПОКИНУТЬ МАТЧ');
+    leaveBtn.style.marginTop = '8px';
+    leaveBtn.addEventListener('click', async () => {
+      leaveBtn.disabled = true;
+      try {
+        const r = await api('POST', '/api/match/leave', {match_id: m.id});
+        state.myMatch = null; state.currentMatchId = null;
+        if (r.status === 200 && r.body.ok) { toast('Вы вышли из матча'); showScreen('home'); }
+        else { toastError(r.body); leaveBtn.disabled = false; }
+      } catch(e){ toast('Ошибка соединения'); leaveBtn.disabled = false; }
+    });
+    root.appendChild(leaveBtn);
+  }
+  {
+    // Своя команда — в подвале сверху; соперник скрыт до стадии голосования карты
+    const myT = myTeamOf(m);
+    if (myT) {
+      const td0 = m.teams_detail || {team1: [], team2: []};
+      const mine = myT === 1 ? td0.team1 : td0.team2;
+      const opp = myT === 1 ? td0.team2 : td0.team1;
+      const wrapOwn = el('div','');
+      wrapOwn.appendChild(teamListEl(mine, myT === 1 ? 'Ваша команда · Команда 1' : 'Ваша команда · Команда 2', m.host_id));
+      const oppBox = el('div','glass',''); oppBox.style.cssText = 'padding:12px;text-align:center;color:var(--muted);font-weight:700';
+      oppBox.textContent = 'Команда соперника откроется на выборе карты';
+      wrapOwn.appendChild(oppBox);
+      root.appendChild(wrapOwn);
+    }
+  }
+  root.appendChild(stageFooter(m, { skipTeams: true }));
   // Живой обратный отсчёт по месту (без перерисовки); на нуле — переспросить сервер и уйти со стадии
   if (state._mfTick) { clearInterval(state._mfTick); state._mfTick = null; }
   state._mfTick = setInterval(async () => {
@@ -2732,6 +2866,8 @@ SCREEN_RENDERERS.mapvote = async function () {
   const sub = el('div', ''); sub.style.cssText = 'font-size:13px;color:var(--muted);text-align:center';
   sub.textContent = (m.mode || 'Премьер') + ' · Премьер · команда 1 выбирает карту · матч до 13 раундов';
   root.appendChild(sub);
+  const mvLeft = el('div',''); mvLeft.id = 'mv-left'; mvLeft.style.cssText = 'text-align:center;font-weight:900;font-size:20px;font-variant-numeric:tabular-nums'; root.appendChild(mvLeft);
+  startStageCountdown('mv-left', m.map_vote_at ? m.map_vote_at + ((state._config && parseInt(state._config.map_vote_timeout, 10)) || 30) : null, m.server_now, 'mapvote');
   const grid = el('div', 'grid2', '');
   pool.forEach(mn => {
     const c = el('div', 'glass stage-card' + (myVote === mn ? ' picked' : ''), '');
@@ -2783,6 +2919,8 @@ SCREEN_RENDERERS.side = async function () {
   const info = el('div', ''); info.style.cssText = 'font-size:13px;color:var(--muted);text-align:center';
   info.textContent = 'Карта: ' + (m.map || '—') + ' · ' + (m.mode || 'Премьер') + ' · Премьер · до 13 раундов · сторону выбирает команда 2';
   root.appendChild(info);
+  const sideLeft = el('div',''); sideLeft.id = 'side-left'; sideLeft.style.cssText = 'text-align:center;font-weight:900;font-size:20px;font-variant-numeric:tabular-nums'; root.appendChild(sideLeft);
+  startStageCountdown('side-left', m.side_vote_at ? m.side_vote_at + ((state._config && parseInt(state._config.side_vote_timeout, 10)) || 30) : null, m.server_now, 'side');
   const wrap = el('div', 'row', '');
   ['КТ','Т'].forEach(side => {
     const c = el('div', 'glass stage-card' + (myVote === side ? ' picked' : ''), '');
@@ -2897,6 +3035,12 @@ SCREEN_RENDERERS.match = async function () {
     const durVal = el('div',''); durVal.id = 'match-duration-val'; durVal.style.cssText = 'font-weight:900;font-size:22px;font-variant-numeric:tabular-nums';
     const resIn = el('div',''); resIn.id = 'match-results-in'; resIn.style.cssText = 'font-size:12px;color:var(--muted)';
     durCard.appendChild(durVal); durCard.appendChild(resIn);
+    const progWrap = el('div',''); progWrap.style.cssText = 'margin-top:8px';
+    const progText = el('div',''); progText.id = 'res-count-text'; progText.style.cssText = 'font-size:13px;font-weight:700;margin-bottom:4px'; progText.textContent = 'Итоги подтвердили ' + (m.submitted_count || 0) + '/10';
+    const progBar = el('div',''); progBar.style.cssText = 'height:8px;border-radius:4px;background:rgba(255,255,255,.1);overflow:hidden';
+    const progFill = el('span',''); progFill.id = 'res-progress-fill'; progFill.style.cssText = 'display:block;height:100%;width:' + Math.min(100, (m.submitted_count || 0) * 10) + '%;background:linear-gradient(90deg,var(--accent),var(--amber));transition:width .6s';
+    progBar.appendChild(progFill); progWrap.appendChild(progText); progWrap.appendChild(progBar);
+    durCard.appendChild(progWrap);
     root.appendChild(durCard);
     if (state._matchTick) clearInterval(state._matchTick);
     const fmtDur = (sec) => Math.floor(sec / 3600) + ':' + String(Math.floor((sec % 3600) / 60)).padStart(2, '0') + ':' + String(Math.max(0, sec % 60)).padStart(2, '0');
@@ -2905,6 +3049,8 @@ SCREEN_RENDERERS.match = async function () {
       if (durVal) durVal.textContent = m.started_at ? fmtDur(Math.max(0, now - m.started_at)) : '0:00:00';
       const rl = m.results_open_at ? Math.max(0, m.results_open_at - now) : 0;
       if (resIn) resIn.textContent = rl > 0 ? ('Итоги откроются через ' + Math.floor(rl / 60) + ':' + String(rl % 60).padStart(2, '0')) : 'Итоги уже можно отправить';
+      const _sc = document.querySelector('#res-count-text'); if (_sc) _sc.textContent = 'Итоги подтвердили ' + (m.submitted_count || 0) + '/10';
+      const _sf = document.querySelector('#res-progress-fill'); if (_sf) _sf.style.width = Math.min(100, (m.submitted_count || 0) * 10) + '%';
       return rl;
     };
     tickDur();

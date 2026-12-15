@@ -365,8 +365,8 @@ body { font-weight: 500; }
 /* ---------- уведомление матч найден ---------- */
 #screen-matchfound { padding-bottom: calc(var(--nav-h, 0px) + 96px); }
 .match-found-bar {
-  position: fixed; top: 12px; left: 50%; transform: translateX(-50%);
-  width: calc(100% - 24px); max-width: min(446px, calc(100vw - 24px)); box-sizing: border-box; overflow-wrap: anywhere; z-index: 150;
+  position: fixed; top: 12px; left: 12px; right: 12px;
+  max-width: 446px; margin: 0 auto; box-sizing: border-box; overflow-wrap: anywhere; z-index: 150;
   padding: 14px 16px; border-radius: 26px;
   background: linear-gradient(135deg, rgba(52,211,153,.16), rgba(255,122,26,.10));
   border: 1.5px solid rgba(52,211,153,.55);
