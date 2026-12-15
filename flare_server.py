@@ -373,6 +373,16 @@ CREATE TABLE IF NOT EXISTS config (
   key TEXT PRIMARY KEY,
   value TEXT
 );
+CREATE TABLE IF NOT EXISTS match_chat (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  match_id INTEGER,
+  sender_id INTEGER,
+  role TEXT,
+  text TEXT,
+  system INTEGER DEFAULT 0,
+  ts INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_match_chat ON match_chat(match_id, id);
 CREATE TABLE IF NOT EXISTS queue_cooldowns (
   user_id INTEGER PRIMARY KEY,
   until INTEGER,
@@ -1448,10 +1458,87 @@ def match_confirm():
             candidates = [u for c, u in counts if c == maxc]
             host = random.choice(candidates)
             db.execute("UPDATE matches SET host_id=? WHERE id=?", (host, mid))
+            _hnick = db.execute("SELECT nick FROM users WHERE telegram_id=?", (host,)).fetchone()
+            _match_chat_system(db, mid, "Хост выбран: " + ((_hnick["nick"] if _hnick else "?") or "?"))
     db.execute("UPDATE matches SET status=?, confirmed_ids=? WHERE id=?", (new_status, json.dumps(confirmed), mid))
     db.commit()
     m = db.execute("SELECT * FROM matches WHERE id=?", (mid,)).fetchone()
     return _json(True, match=_match_to_dict(m, db, tid))
+
+
+def _match_chat_system(db, mid, text):
+    try:
+        db.execute("INSERT INTO match_chat(match_id,sender_id,role,text,system,ts) VALUES(?,?,?, ?,1,?)",
+                   (mid, 0, "system", text, int(time.time())))
+        db.commit()
+    except Exception:
+        pass
+
+
+def _match_access(db, m, tid, role):
+    if has_role(role, "helper"):
+        return True
+    t1 = json.loads(m["team1_ids"] or "[]"); t2 = json.loads(m["team2_ids"] or "[]")
+    return tid in t1 or tid in t2
+
+
+@bp.route("/api/match/<int:mid>/chat", methods=["GET"])
+def match_chat_list(mid):
+    auth = _require_auth()
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True, items=[])
+    db = get_db()
+    m = db.execute("SELECT * FROM matches WHERE id=?", (mid,)).fetchone()
+    if not m:
+        return _json(False, error="not_found"), 404
+    if not _match_access(db, m, tid, role):
+        return _json(False, error="forbidden"), 403
+    try:
+        since = int(request.args.get("since") or 0)
+    except Exception:
+        since = 0
+    rows = db.execute("SELECT * FROM match_chat WHERE match_id=? AND id>? ORDER BY id ASC LIMIT 200", (mid, since)).fetchall()
+    items = []
+    for r in rows:
+        nick = "Система"
+        if r["sender_id"]:
+            u = db.execute("SELECT nick,avatar FROM users WHERE telegram_id=?", (r["sender_id"],)).fetchone()
+            nick = u["nick"] if u else "?"
+        items.append({"id": r["id"], "sender_id": r["sender_id"], "role": r["role"], "nick": nick, "text": r["text"], "system": int(r["system"] or 0), "ts": r["ts"]})
+    return _json(True, items=items)
+
+
+@bp.route("/api/match/<int:mid>/chat", methods=["POST"])
+def match_chat_send(mid):
+    auth = _require_auth()
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True)
+    if not has_role(role, "admin") and is_muted(tid):
+        return _json(False, error="banned_or_muted"), 403
+    data = request.get_json(silent=True) or {}
+    text = str(data.get("text") or "")
+    if not text.strip():
+        return _json(False, error="empty"), 400
+    if len(text) > 500:
+        return _json(False, error="too_long"), 400
+    if not rate_limit(f"msgsec:{tid}", 1, 1):
+        return _json(False, error="rate_limit"), 429
+    db = get_db()
+    m = db.execute("SELECT * FROM matches WHERE id=?", (mid,)).fetchone()
+    if not m:
+        return _json(False, error="not_found"), 404
+    if not _match_access(db, m, tid, role):
+        return _json(False, error="forbidden"), 403
+    db.execute("INSERT INTO match_chat(match_id,sender_id,role,text,system,ts) VALUES(?,?,?,?,0,?)",
+               (mid, tid, role, text.strip(), int(time.time())))
+    db.commit()
+    return _json(True)
 
 
 @bp.route("/api/match/vote_map", methods=["POST"])
@@ -1470,6 +1557,8 @@ def match_vote_map():
         return _json(False, error="bad_state"), 409
     if vote not in get_map_pool():
         return _json(False, error="invalid_map"), 400
+    if tid not in json.loads(m["team1_ids"] or "[]"):
+        return _json(False, error="forbidden"), 403
     votes = json.loads(m["map_votes"] or "{}")
     votes[str(tid)] = vote
     db.execute("UPDATE matches SET map_votes=? WHERE id=?", (json.dumps(votes), mid))
@@ -1509,6 +1598,10 @@ def match_vote_side():
     m = db.execute("SELECT * FROM matches WHERE id=?", (mid,)).fetchone()
     if not m or m["status"] != "side":
         return _json(False, error="bad_state"), 409
+    if vote not in ("КТ", "Т"):
+        return _json(False, error="invalid_side"), 400
+    if tid not in json.loads(m["team2_ids"] or "[]"):
+        return _json(False, error="forbidden"), 403
     votes = json.loads(m["side_votes"] or "{}")
     votes[str(tid)] = vote
     db.execute("UPDATE matches SET side_votes=? WHERE id=?", (json.dumps(votes), mid))
@@ -1559,6 +1652,7 @@ def match_submit_code():
     # notify players
     for uid in json.loads(m["team1_ids"]) + json.loads(m["team2_ids"]):
         notify(uid, "match_code", "Код комнаты", code, {"match_id": mid}, 0)
+    _match_chat_system(db, mid, "Код введён")
     return _json(True)
 
 
@@ -2945,6 +3039,7 @@ def admin_match_test():
                (mode, "found", now, now, json.dumps(t1), json.dumps(t2), host, json.dumps(queued)))
     db.commit()
     m = db.execute("SELECT * FROM matches WHERE is_test=1 ORDER BY id DESC LIMIT 1").fetchone()
+    _match_chat_system(db, m["id"], "Хост выбран: " + (BOT_NICKS[BOT_IDS.index(host)] if host in BOT_IDS else "бот"))
     audit(tid, "match_test_create", None, {"match_id": m["id"]}, {"with_admin": with_admin, "mode": mode, "match_id": m["id"]})
     return _json(True, match=_match_to_dict(m, db, tid))
 
