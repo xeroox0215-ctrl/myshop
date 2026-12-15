@@ -24,6 +24,9 @@ try:
     c.execute("INSERT INTO mutes(user_id,reason,expires_at,issued_by,ts) VALUES(?,?,?,?,?)",
               (MUTED, "sim mute", now + 86400, HELPER, now))
     c.execute("UPDATE users SET is_muted=1 WHERE telegram_id=?", (MUTED,))
+    # hygiene for repeated local runs: close leftover test tickets, drop old bypass complaint
+    c.execute("UPDATE tickets SET status='closed' WHERE user_id IN (999001,999002) AND status IN ('open','in_progress')")
+    c.execute("DELETE FROM complaints WHERE reporter_id=302")
     # banned admin fixture for bypass checks
     c.execute("DELETE FROM bans WHERE user_id=? AND status='active'", (ADMIN_BANNED,))
     c.execute("INSERT INTO bans(user_id,reason,duration,expires_at,issued_by,status,ts) VALUES(?,?,?,?,?,?,?)",

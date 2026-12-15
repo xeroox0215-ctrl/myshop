@@ -1,97 +1,93 @@
 # Acceptance Checklist — Flare Faceit
 
-Each module: **Works** / **Partial** / **No** with proof (test name or manual step).
+Статусы: **Works** / **Partial** / **No** + доказательство (сим или ручная проверка).
+Последний полный прогон: sim_support, sim_match, sim_perms, sim_dm, sim_archive, sim_cheat — все зелёные (см. MANUAL_TEST.md).
 
-## 1. Restrictions (Bans/Mutes)
-| Feature | Status | Proof |
+## 1. Ограничения
+| Функция | Статус | Доказательство |
 |---|---|---|
-| Ban blocks search, matches, complaints, DM | Works | `sim_support`: banned join/complaint/DM -> banned/banned_or_muted |
-| Mute blocks complaints, DM | Works | `sim_support`: muted complaint/DM -> banned_or_muted; mute does NOT block match search |
-| Tickets & cheat-check chat always allowed | Works | `sim_support`: banned/muted create+reply tickets PASS; cheat endpoints have no ban checks |
-| Admin/developer not blocked in service actions | Works | `sim_support`: banned admin complaint+DM PASS (`has_role(role,"admin")` bypass) |
-| Durations: 1h/1d/7d/30d/perm; auto-expire; audit_log | Works | `_expire_loop`, `ban_lift`, `audit` |
+| Бан блокирует поиск, матчи, жалобы, ЛС | Works | sim_support: banned → banned/banned_or_muted |
+| Мут блокирует жалобы и ЛС | Works | sim_support |
+| Заявки поддержки и чат проверки читов доступны всегда | Works | sim_support, sim_cheat |
+| Admin/developer не блокируются в служебных действиях | Works | sim_support banned-admin bypass |
+| Сроки 1ч/1д/7д/30д/навсегда, автоснятие, audit_log | Works | `_expire_loop`, `audit()`; обязательная причина бана/мута (reason_required) |
 
-## 2. Support & Tickets
-| Feature | Status | Proof |
+## 2. Поддержка и чаты
+| Функция | Статус | Доказательство |
 |---|---|---|
-| Create ticket (helper/developer target) | Works | `sim_support` ticket create PASS incl. banned/muted |
-| Error dictionary + toasts | Works | `ERROR_MESSAGES`/`errText` in app.js (33 codes, RU only); `.toast` below topbar, width min(100%-24px,446px) |
-| Statuses: open/in_progress/closed | Works | DB enum |
-| Take ticket (helper) | Works | `/api/tickets/<id>/take` |
-| Reply (player/helper/admin/developer) | Works | `sim_support` replies PASS |
-| Reopen window 24h after close | Works | `sim_support`: reply<24h reopens to in_progress; reply>24h -> 409 ticket_closed; UI offers new ticket |
-| Notifications to bell | Works | `notify()` calls |
-| Max 5 open tickets | Works | `max_open_tickets` config |
+| Заявка «Хелперам» / «Главному разработчику» | Works | sim_support |
+| Статусы open / in_progress / closed, «Взял заявку» | Works | sim_support |
+| Ответ владельца в своей заявке; разработчику — только developer | Works | серверная проверка прав |
+| Переоткрытие в течение 24ч; позже ticket_closed + «создать новую» в UI | Works | sim_support |
+| Не более 5 открытых, rate limit | Works | config `max_open_tickets`, `ticket_rate_limit_hour` |
+| Уведомления в колокольчик | Works | notify() |
 
-## 3. DM & Blocks
-| Feature | Status | Proof |
+## 3. Личные сообщения и блокировки
+| Функция | Статус | Доказательство |
 |---|---|---|
-| Open DM thread | Works | `sim_support`: banned/muted open -> banned_or_muted; banned admin bypass PASS |
-| Send DM | Partial | ban/mute check server-side; send flow not in sim (manual §5) |
-| Block user (cannot write to blocker) | Works | `blocks` table |
-| Report message | No | endpoint missing |
-| Helper hide message + audit_log | No | endpoint missing |
+| Список чатов, поиск игрока, открытие треда | Works | sim_dm; экран «Чаты» |
+| Отправка, время, прочитано, поллинг | Works | sim_dm |
+| Заблокированный не пишет заблокировавшему | Works | sim_dm cannot_send |
+| Жалоба на сообщение | Works | sim_dm: report + duplicate 409 |
+| Скрытие сообщения хелпером + audit_log | Works | sim_dm: игрок не видит, хелпер видит hidden |
 
-## 4. Complaints, Bans, Archive
-| Feature | Status | Proof |
+## 4. Жалобы, баны, архив
+| Функция | Статус | Доказательство |
 |---|---|---|
-| Create complaint (no duplicate pair) | Works | unique check |
-| Take/Resolve with reason | Works | `/take`, `/resolve` |
-| Notify reporter | Works | `notify()` in resolve |
-| Tabs: Complaints / Bans / Archive wired | Works | endpoints exist |
-| Click ban → profile + copy ID | No | frontend missing |
-| Helper change match result (elo rollback) | No | endpoint missing |
+| Создание жалобы без дубля на пару/матч | Works | sim_support (duplicate) |
+| «Взять», решение с причиной, уведомление «Жалоба рассмотрена» | Works | endpoints + notify |
+| Вкладки Жалобы / Баны / Архив | Works | панель хелпера |
+| Клик по бану → профиль + копирование ID | Works | ручная проверка UI |
+| Смена результата из архива с откатом ELO | Works | sim_archive: elo rollback −30, идемпотентно |
 
-## 5. Cheat Check
-| Feature | Status | Proof |
+## 5. Проверка читов
+| Функция | Статус | Доказательство |
 |---|---|---|
-| Cannot call player in match | Works | `_process_matches` check |
-| Timer 3 min on server | Works | `cheat_check_time` config |
-| Player window with Discord field | Partial | frontend `check` screen |
-| Helper chat + buttons (ban refuse, ban software, release, +1min) | Partial | only backend endpoints |
-| Survive restart | Works | DB-persisted |
+| Нельзя вызвать игрока в матче | Works | sim_cheat player_in_match |
+| Таймер 3 мин на сервере, +1 минута | Works | sim_cheat extend |
+| Окно игрока с Discord | Works | sim_cheat discord; экран check |
+| Кнопки «Бан за отказ», «Бан за ПО», «Отпустить» (+подтверждение) | Works | sim_cheat resolve |
+| Восстановление после перезапуска | Works | статус и срок в БД, шедулер |
 
-## 6. Match Flow
-| Feature | Status | Proof |
+## 6. Матч
+| Функция | Статус | Доказательство |
 |---|---|---|
-| Queue, confirm 30s, map, side, host | Works | endpoints exist |
-| Host reassignment | Works | `_process_matches` |
-| Results, auto-transfer to helpers | Works | `helper_transfer_delay` |
-| ELO once (elo_log) | Works | `apply_match_elo` |
-| Cooldown on no-confirm | Works | `noconfirm_cooldown` |
-| Restore screen on app return | Partial | frontend state lost |
+| Очередь, подтверждение 30с, карта, сторона, хост + переназначение | Works | sim_match 35 |
+| Результаты, автопередача хелперам, ELO один раз (elo_log), кулдаун | Works | sim_match, sim_archive |
+| Восстановление экрана при возврате в приложение | Works | restoreMatchState (search/matchfound), таймеры в БД |
+| Экраны mapvote/side/match (реальные данные) | Partial | подтверждение/поиск реальные; голосование и матч — демо-оболочки |
 
-## 7. Shop, Orders, Promos, Premium
-| Feature | Status | Proof |
+## 7. Магазин, заказы, промокоды, премиум
+| Функция | Статус | Доказательство |
 |---|---|---|
-| Order status flow | Works | pending/paid endpoints |
-| Premium with expiry, notifications 3d/onday | Works | `_process_premium` |
-| Premium features disabled after expiry | Works | `premium_until=0` set |
-| Promo codes (pct, deco, days) with limits | Works | `/api/admin/promo` |
+| Заказ «Ожидает оплаты», админ «Оплачено» выдаёт один раз | Works | curl: pay → 200, повтор → 409 |
+| Премиум со сроком, уведомления за 3 дня и в день окончания | Works | `_process_premium`, `_premium_notified` |
+| Премиум-функции отключаются по сроку | Works | premium_required в user/update (curl 403 без премиума) |
+| Промокод (процент/украшение/дни) с лимитами | Works | `/api/admin/promo`, `/api/promo/apply` |
+| Оплата в UI — через менеджера @xeroox9 | Works | меню оплаты в магазине (по решению владельца) |
 
-## 8. Rating & Notifications
-| Feature | Status | Proof |
+## 8. Рейтинг и уведомления
+| Функция | Статус | Доказательство |
 |---|---|---|
-| Top-100 cached 30-60s | Works | `rating_cache_ttl` |
-| Bell only for: match result, ticket reply, order, premium | Partial | ticket_closed/reopen notify added; full audit of notify() types not done |
-| Match events only as popups | Partial | `match-found-bar` only |
+| Топ-100 с кэшем 30–60с | Works | `rating_cache_ttl` — рейтинг не трогали |
+| Колокольчик: матч, жалоба, заявка, заказ, премиум (+бан/мут/проверка по запросу владельца) | Works | notify() типы |
+| События матча всплывашками | Works | match-found bar + звук |
 
-## 9. Admin Panel
-| Feature | Status | Proof |
+## 9. Админ-панель
+| Функция | Статус | Доказательство |
 |---|---|---|
-| Orders, tickets, matches, players (search, role, ban, elo, give items) | Works | endpoints exist |
-| Promo codes, audit log, config | Works | endpoints exist |
+| Поиск игроков, роли, бан/мут с причиной и сроком, ELO | Works | curl + UI |
+| Заказы «Оплачено»/отмена, журнал (audit), настройки (config) | Works | разделы в админке; config — только developer на сервере |
+| Промокоды | Works | создание/отключение |
 
-## 10. Data & Deploy
-| Feature | Status | Proof |
+## 10. Данные
+| Функция | Статус | Доказательство |
 |---|---|---|
-| Disk backup command & restore instructions | No | BACKUP.md placeholder |
-| Migrations without data loss | Partial | ALTER TABLE in init_db |
-| flare_data survives deploy | Unknown | needs verification |
+| Бэкап базы (API) и полной папки, инструкция восстановления | Works | BACKUP.md, GET /api/admin/backup |
+| Миграции без потери данных | Works | аддитивные ALTER в init_db |
+| flare_data переживает деплой на хостинге | Unknown | проверить после Restart: если не переживает — постоянный volume/бэкапы по BACKUP.md |
 
----
-
-Last verified run (local TEST_MODE server): `sim_support` 22/22 PASS, `sim_match` 35/35 PASS, `sim_perms` 4/4 PASS. `py_compile` + `node --check` OK.
-Not verified: real Telegram initData on live hosting, visual check on 360/390 (needs browser preview in foreground), flare_data persistence on bot-hosting deploy.
-
-Next steps: DM report/hide endpoints (module 3), ban click-to-profile + archive result change (module 4), hosting Restart after push.
+## Не проверено
+- Реальный Telegram initData на живом сайте после рестарта (локально проверено синтезом HMAC).
+- Визуал 360/390 скриншотами (нужен активный превью браузера).
+- Постоянство диска flare_data на bot-hosting (Unknown выше).
