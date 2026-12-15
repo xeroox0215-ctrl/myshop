@@ -2845,7 +2845,7 @@ SCREEN_RENDERERS.match = async function () {
   root.appendChild(hostNick);
 
   if (m.status === 'host') {
-    if (String(m.host_id) === String(state.user.tgId) || state.role === 'admin' || state.role === 'developer') {
+    if (String(m.host_id) === String(state.user.tgId)) {
       const codeInp = el('input', 'input', ''); codeInp.id = 'match-code-input'; codeInp.placeholder = 'Код комнаты CS2'; codeInp.style.marginTop = '4px';
       codeInp.style.textTransform = 'uppercase';
       root.appendChild(codeInp);
@@ -2991,10 +2991,10 @@ SCREEN_RENDERERS.matchadmin = async function () {
   });
   root.appendChild(info);
   const td = m.teams_detail || {team1: [], team2: []};
-  root.appendChild(teamListEl(td.team1, 'Команда 1' + (m.winner_team === 1 ? ' · победитель' : '')));
-  root.appendChild(teamListEl(td.team2, 'Команда 2' + (m.winner_team === 2 ? ' · победитель' : '')));
+  root.appendChild(teamListEl(td.team1, 'Команда 1' + (m.winner_team === 1 ? ' · победитель' : ''), m.host_id));
+  root.appendChild(teamListEl(td.team2, 'Команда 2' + (m.winner_team === 2 ? ' · победитель' : ''), m.host_id));
 
-  if (m.status === 'host' && (String(m.host_id) === String(state.user.tgId) || state.role === 'admin' || state.role === 'developer')) {
+  if (m.status === 'host' && String(m.host_id) === String(state.user.tgId)) {
     const codeInp = el('input', 'input', ''); codeInp.placeholder = 'Код комнаты CS2'; codeInp.style.marginTop = '4px';
     root.appendChild(codeInp);
     const submit = el('button', 'btn primary', 'ВСТАВИТЬ КОД'); submit.style.marginTop = '8px';

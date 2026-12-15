@@ -1639,8 +1639,8 @@ def match_submit_code():
     m = db.execute("SELECT * FROM matches WHERE id=?", (mid,)).fetchone()
     if not m:
         return _json(False, error="not_found"), 404
-    # Код вводит хост ИЛИ админ/разработчик (ручной запуск матча из админки).
-    if tid != m["host_id"] and not has_role(role, "admin"):
+    # Код вводит только хост матча (A5). Админ-хост своих матчей — тоже хост, ему можно.
+    if tid != m["host_id"]:
         return _json(False, error="not_host"), 403
     code = (str(code or "")).strip()
     if not code:
@@ -3382,6 +3382,8 @@ def _process_matches():
                     nxt = allp[(idx + 1) % len(allp)] if allp else cur_host
                     conn.execute("UPDATE matches SET host_id=?, host_deadline_at=? WHERE id=?", (nxt, now + host_to, mid))
                     conn.commit()
+                    _nn = conn.execute("SELECT nick FROM users WHERE telegram_id=?", (nxt,)).fetchone()
+                    _match_chat_system(conn, mid, "Новый хост: " + ((_nn["nick"] if _nn else "?") or "?") + " (предыдущий не ввёл код вовремя)")
                     for u in allp:
                         try:
                             notify(u, "host_changed", "Смена хоста", "Новый хост назначен", {"match_id": mid}, 0)
