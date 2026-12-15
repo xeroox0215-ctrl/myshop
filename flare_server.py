@@ -1864,7 +1864,7 @@ def matches_archive():
     if tid == "demo":
         return _json(True, items=[])
     db = get_db()
-    rows = db.execute("SELECT * FROM matches WHERE status='finished' ORDER BY id DESC LIMIT 50").fetchall()
+    rows = db.execute("SELECT * FROM matches WHERE status='finished' AND COALESCE(is_test,0)=0 ORDER BY id DESC LIMIT 50").fetchall()
     items = []
     for m in rows:
         def players(ids_json):
