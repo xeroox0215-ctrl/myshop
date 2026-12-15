@@ -877,6 +877,61 @@ function shopItem(name, price) {
   d.appendChild(buy);
   return d;
 }
+// Единый компонент «Прикрепить файл»: скрытый нативный input, превью, крестик, лимит/тип с русской ошибкой
+function attachFileEl(opts) {
+  opts = opts || {};
+  const accept = opts.accept || 'image/*';
+  const maxMB = opts.maxMB || 10;
+  let curFile = null;
+  const root = el('div','glass','');
+  root.style.cssText = 'padding:10px 12px;display:flex;flex-direction:column;gap:8px';
+  const inp = el('input','','');
+  inp.type = 'file'; inp.accept = accept; inp.style.display = 'none';
+  if (opts.id) inp.id = opts.id;
+  const row = el('div',''); row.style.cssText = 'display:flex;align-items:center;gap:8px';
+  const btn = el('button','btn glass inline compact', icon('upload',16) + ' ' + (opts.label || 'Прикрепить файл'));
+  btn.type = 'button';
+  const nameEl = el('div',''); nameEl.style.cssText = 'flex:1;min-width:0;font-size:13px;color:var(--muted);overflow-wrap:anywhere';
+  nameEl.textContent = opts.placeholder || 'Файл не выбран';
+  const xBtn = el('button','btn glass inline compact','✕');
+  xBtn.style.display = 'none'; xBtn.setAttribute('aria-label', 'Убрать файл');
+  const prev = el('img',''); prev.alt = '';
+  prev.style.cssText = 'display:none;width:100%;max-height:160px;object-fit:contain;border-radius:12px;background:rgba(0,0,0,.3)';
+  const hint = el('div',''); hint.style.cssText = 'font-size:11px;color:var(--muted)';
+  hint.textContent = opts.hint || ('До ' + maxMB + ' МБ');
+  const typeOk = (f) => {
+    if (!f) return true;
+    return accept.split(',').map(s => s.trim()).some(tok => {
+      if (tok.endsWith('/*')) return (f.type || '').startsWith(tok.slice(0, -1));
+      if (tok.startsWith('.')) return f.name.toLowerCase().endsWith(tok);
+      return f.type === tok || f.name.toLowerCase().endsWith('.mp4') && tok === 'video/mp4';
+    });
+  };
+  const clear = () => {
+    curFile = null; inp.value = '';
+    nameEl.textContent = opts.placeholder || 'Файл не выбран';
+    prev.style.display = 'none'; prev.removeAttribute('src'); xBtn.style.display = 'none';
+  };
+  btn.addEventListener('click', () => inp.click());
+  xBtn.addEventListener('click', clear);
+  inp.addEventListener('change', () => {
+    const f = inp.files && inp.files[0];
+    if (!f) return;
+    if (f.size > maxMB * 1024 * 1024) { toast(errText('too_large')); inp.value = ''; return; }
+    if (!typeOk(f)) { toast(errText('bad_type')); inp.value = ''; return; }
+    curFile = f;
+    nameEl.textContent = f.name;
+    xBtn.style.display = '';
+    if ((f.type || '').startsWith('image/')) {
+      prev.src = URL.createObjectURL(f);
+      prev.style.display = '';
+    } else prev.style.display = 'none';
+  });
+  row.appendChild(btn); row.appendChild(nameEl); row.appendChild(xBtn);
+  root.appendChild(inp); root.appendChild(row); root.appendChild(prev); root.appendChild(hint);
+  return { root, input: inp, getFile: () => curFile, clear };
+}
+
 // Стильная модалка подтверждения/информации в общем стиле (стеклянная карточка, крестик)
 function showSheet(opts) {
   const old = $('app-sheet'); if (old) old.remove();
@@ -1108,7 +1163,7 @@ SCREEN_RENDERERS.profile = async function () {
     const reportForm = el('div',''); reportForm.style.cssText = 'display:none;flex-direction:column;gap:8px';
     const repReason = el('input','input',''); repReason.placeholder = 'Причина жалобы *';
     const repComment = el('textarea','input',''); repComment.placeholder = 'Комментарий (необязательно)'; repComment.style.cssText = 'min-height:64px;resize:none';
-    const repFile = el('input','input',''); repFile.type = 'file'; repFile.accept = 'image/*';
+    const repAttach = attachFileEl({accept:'image/*', label:'Прикрепить скриншот', maxMB:10});
     const repSubmit = el('button','btn primary','ОТПРАВИТЬ ЖАЛОБУ');
     repSubmit.addEventListener('click', async () => {
       const reason = repReason.value.trim();
@@ -1116,8 +1171,8 @@ SCREEN_RENDERERS.profile = async function () {
       repSubmit.disabled = true;
       try {
         let shot = null;
-        if (repFile.files && repFile.files[0]) {
-          const up = await uploadImageFile(repFile.files[0]);
+        if (repAttach.getFile()) {
+          const up = await uploadImageFile(repAttach.getFile());
           if (up.status === 200 && up.body.ok) shot = up.body.url; else { toastError(up.body); repSubmit.disabled = false; return; }
         }
         const r = await api('POST','/api/complaints',{target_id: u.tgId, reason, comment: repComment.value.trim() || null, screenshot: shot});
@@ -1126,7 +1181,7 @@ SCREEN_RENDERERS.profile = async function () {
       } catch(e){ toast('Ошибка соединения'); }
       repSubmit.disabled = false;
     });
-    reportForm.appendChild(repReason); reportForm.appendChild(repComment); reportForm.appendChild(repFile); reportForm.appendChild(repSubmit);
+    reportForm.appendChild(repReason); reportForm.appendChild(repComment); reportForm.appendChild(repAttach.root); reportForm.appendChild(repSubmit);
     mkAct('ПОЖАЛОВАТЬСЯ НА ИГРОКА','glass', () => { reportForm.style.display = reportForm.style.display === 'none' ? 'flex' : 'none'; });
     actBox.appendChild(reportForm);
     if (!isBannedView) mkAct('НАПИСАТЬ В ЛИЧНЫЕ СООБЩЕНИЯ','primary', async () => {
@@ -1318,10 +1373,10 @@ SCREEN_RENDERERS.psettings = async function () {
     const hint = el('div',''); hint.style.cssText = 'font-size:12px;color:var(--muted);text-align:center;line-height:1.5';
     hint.textContent = 'Картинка — всем. Анимированный аватар (GIF/видео до 10 сек и 15 МБ) — только с премиумом.';
     prev.appendChild(hint);
-    const inp = el('input','input',''); inp.type = 'file'; inp.accept = 'image/*,video/mp4';
+    const avAttach = attachFileEl({accept:'image/*,video/mp4', label:'Прикрепить аватар', maxMB:15, hint:'Картинка до 10 МБ · GIF/MP4 до 15 МБ и 10 сек (премиум)'});
     const btn = el('button','btn primary','ЗАГРУЗИТЬ АВАТАР');
     btn.addEventListener('click', async () => {
-      const f = inp.files && inp.files[0]; if (!f) { toast('Выберите файл'); return; }
+      const f = avAttach.getFile(); if (!f) { toast('Выберите файл'); return; }
       btn.disabled = true;
       try {
         const up = await uploadMediaFile(f, '/api/avatar/upload');
@@ -1330,7 +1385,7 @@ SCREEN_RENDERERS.psettings = async function () {
       } catch(e){ toast('Ошибка соединения'); }
       btn.disabled = false;
     });
-    prev.appendChild(inp); prev.appendChild(btn);
+    prev.appendChild(avAttach.root); prev.appendChild(btn);
     root.appendChild(prev);
   } else if (mode === 'deco') {
     const decos = (catalog && catalog.decos) || [];
@@ -1408,10 +1463,10 @@ SCREEN_RENDERERS.psettings = async function () {
     const hint = el('div',''); hint.style.cssText = 'font-size:12px;color:var(--muted);line-height:1.5';
     hint.textContent = 'GIF или MP4 до 10 секунд и 15 МБ — только с Flare Premium.';
     upCard.appendChild(hint);
-    const inp = el('input','input',''); inp.type = 'file'; inp.accept = 'image/gif,video/mp4';
+    const bgAttach = attachFileEl({accept:'image/gif,video/mp4', label:'Прикрепить фон', maxMB:15, hint:'GIF или MP4 до 10 секунд и 15 МБ — только с премиумом'});
     const btn = el('button','btn primary','ЗАГРУЗИТЬ СВОЙ ФОН');
     btn.addEventListener('click', async () => {
-      const f = inp.files && inp.files[0]; if (!f) { toast('Выберите файл'); return; }
+      const f = bgAttach.getFile(); if (!f) { toast('Выберите файл'); return; }
       btn.disabled = true;
       try {
         const up = await uploadMediaFile(f, '/api/bg/upload');
@@ -1420,7 +1475,7 @@ SCREEN_RENDERERS.psettings = async function () {
       } catch(e){ toast('Ошибка соединения'); }
       btn.disabled = false;
     });
-    upCard.appendChild(inp); upCard.appendChild(btn);
+    upCard.appendChild(bgAttach.root); upCard.appendChild(btn);
     root.appendChild(upCard);
   }
   finish();
@@ -2810,7 +2865,7 @@ SCREEN_RENDERERS.complaint = async function () {
   setTimeout(() => { list.scrollTop = list.scrollHeight; }, 50);
   if (cp.status === 'active' && (isAuthor || isStaff)) {
     const inp = el('textarea','input',''); inp.id = 'cp-input'; inp.placeholder = 'Сообщение'; inp.style.cssText = 'min-height:52px;margin-top:8px;resize:none';
-    const fileInp = el('input','input',''); fileInp.type = 'file'; fileInp.accept = 'image/*'; fileInp.style.marginTop = '6px';
+    const fileAttach = attachFileEl({accept:'image/*', label:'Прикрепить фото', maxMB:10}); fileAttach.root.style.marginTop = '6px';
     const sendBtn = el('button','btn primary','ОТПРАВИТЬ'); sendBtn.style.marginTop = '8px';
     const pollOnceCp = async () => {
       try {
@@ -2828,7 +2883,7 @@ SCREEN_RENDERERS.complaint = async function () {
     };
     sendBtn.addEventListener('click', async () => {
       const text = inp.value.trim();
-      const f = fileInp.files && fileInp.files[0];
+      const f = fileAttach.getFile();
       if (!text && !f) return;
       sendBtn.disabled = true;
       try {
@@ -2839,12 +2894,12 @@ SCREEN_RENDERERS.complaint = async function () {
           else { toastError(up.body); sendBtn.disabled = false; return; }
         }
         const r = await api('POST', '/api/complaints/' + cid + '/messages', {text, attachment: att});
-        if (r.status === 200 && r.body.ok) { inp.value = ''; fileInp.value = ''; await pollOnceCp(); list.scrollTop = list.scrollHeight; }
+        if (r.status === 200 && r.body.ok) { inp.value = ''; fileAttach.clear(); await pollOnceCp(); list.scrollTop = list.scrollHeight; }
         else toastError(r.body);
       } catch(e){ toast('Ошибка соединения'); }
       sendBtn.disabled = false;
     });
-    root.appendChild(inp); root.appendChild(fileInp); root.appendChild(sendBtn);
+    root.appendChild(inp); root.appendChild(fileAttach.root); root.appendChild(sendBtn);
     if (state._cpPoll) clearInterval(state._cpPoll);
     state._cpPoll = setInterval(() => {
       if (state.currentScreen !== 'complaint' || state.currentComplaint !== cid || document.hidden) return;
@@ -3819,16 +3874,16 @@ SCREEN_RENDERERS.match = async function () {
       const kdHelp = el('div',''); kdHelp.style.cssText = 'font-size:12px;color:var(--muted);line-height:1.45;margin-top:6px';
       kdHelp.textContent = 'Убийства (K) — сколько противников вы убили. Смерти (D) — сколько раз вы погибли. Возьмите значения из таблицы по клавише Tab в конце матча. Они сверяются со скриншотом.';
       formWrap.appendChild(kdHelp);
-      const shotInp = el('input', 'input', ''); shotInp.id = 'res-shot'; shotInp.type = 'file'; shotInp.accept = 'image/*'; shotInp.style.marginTop = '8px';
+      const shotAttach = attachFileEl({accept:'image/*', label:'Прикрепить скриншот', maxMB:10, id:'res-shot'}); shotAttach.root.style.marginTop = '8px';
       const shotLab = el('div',''); shotLab.style.cssText = 'font-size:12px;color:var(--muted);margin-top:4px'; shotLab.textContent = m.is_test ? 'Скриншот (необязательно в тестовом матче)' : 'Скриншот таблицы матча (обязательно)';
-      formWrap.appendChild(shotInp); formWrap.appendChild(shotLab);
+      formWrap.appendChild(shotAttach.root); formWrap.appendChild(shotLab);
       const sendRes = el('button', 'btn primary', 'ОТПРАВИТЬ РЕЗУЛЬТАТ');
       sendRes.style.marginTop = '8px';
       sendRes.addEventListener('click', async () => {
         if (!picked) { toast('Выберите итог матча'); return; }
         const kv = killsInp.value.trim(), dv = deathsInp.value.trim();
         if (!/^\d{1,2}$/.test(kv) || !/^\d{1,2}$/.test(dv)) { toast('Укажите K и D целыми числами от 0 до 99'); return; }
-        const shotFile = shotInp.files && shotInp.files[0];
+        const shotFile = shotAttach.getFile();
         if (!m.is_test && !shotFile) { toast('Приложите скриншот таблицы матча'); return; }
         sendRes.disabled = true;
         try {
