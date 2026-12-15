@@ -117,6 +117,10 @@ def init_db():
     # config defaults
     for k, v in CONFIG_DEFAULTS.items():
         conn.execute("INSERT OR IGNORE INTO config(key,value) VALUES(?,?)", (k, v))
+    # developer_ids не должен быть пустым: главный разработчик всегда в списке по умолчанию
+    _dv = conn.execute("SELECT value FROM config WHERE key='developer_ids'").fetchone()
+    if not _dv or not str(_dv[0] or "").strip():
+        conn.execute("INSERT INTO config(key,value) VALUES('developer_ids','1494459013') ON CONFLICT(key) DO UPDATE SET value='1494459013'")
     conn.commit()
     conn.close()
 
@@ -904,6 +908,7 @@ def get_config():
     cfg = {r["key"]: r["value"] for r in rows}
     cfg["map_pool"] = get_map_pool()
     cfg["chsp_roles"] = _chsp_roles()
+    cfg["developer_ids"] = sorted(_developer_ids())
     return _json(True, config=cfg)
 
 
@@ -928,7 +933,7 @@ def me():
     active_mute = {"reason": mute_row["reason"], "expires_at": mute_row["expires_at"]} if mute_row else None
     cheat_row = db.execute("SELECT id,expires_at,discord,helper_id FROM cheat_checks WHERE target_id=? AND status='active' ORDER BY started_at DESC LIMIT 1", (tid,)).fetchone()
     active_cheat = {"id": cheat_row["id"], "expires_at": cheat_row["expires_at"], "discord": cheat_row["discord"] or "", "helper_id": cheat_row["helper_id"]} if cheat_row else None
-    return _json(True, user=_user_to_dict(row, st, ms), notif_count=notif_count, search_count=search_count, role=role, active_ban=active_ban, active_mute=active_mute, active_cheat=active_cheat, chsp=_chsp_info(db, tid), my_match=_my_match(db, tid))
+    return _json(True, user=_user_to_dict(row, st, ms), notif_count=notif_count, search_count=search_count, role=role, is_developer=is_developer_id(tid, role), active_ban=active_ban, active_mute=active_mute, active_cheat=active_cheat, chsp=_chsp_info(db, tid), my_match=_my_match(db, tid))
 
 
 def _user_to_dict(row, st=None, ms=None):

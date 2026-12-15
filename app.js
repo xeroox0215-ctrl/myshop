@@ -357,6 +357,7 @@ async function loadMe() {
       state.activeMute = body.active_mute || null;
       state.activeCheat = body.active_cheat || null;
       state.chsp = body.chsp || null;
+      state.isDeveloper = body.is_developer === true;
       state.myMatch = body.my_match || null;
       try { const cfg2 = await api('GET', '/api/config'); if (cfg2.body && cfg2.body.ok && cfg2.body.config) state._config = cfg2.body.config; } catch(e){}
       if (state.chsp && state.chsp.active && state.currentScreen !== 'chsp' && state.currentScreen !== 'ticket') showScreen('chsp');
@@ -564,9 +565,11 @@ function ticketStatusColor(s) {
   return 'var(--muted)';
 }
 function isDevClient() {
+  if (state.isDeveloper === true) return true;
   if (state.role === 'developer') return true;
   const raw = (state._config && state._config.developer_ids) || '';
-  return String(raw).split(/[;,]/).map(x => x.trim()).filter(Boolean).includes(String(state.user.tgId || ''));
+  const list = Array.isArray(raw) ? raw.map(String) : String(raw).split(/[;,]/).map(x => x.trim()).filter(Boolean);
+  return list.includes(String(state.user.tgId || ''));
 }
 function openUserProfile(uid) {
   if (!uid || DEMO) return;
@@ -2128,6 +2131,7 @@ SCREEN_RENDERERS.ticket = async function () {
   const closed = st === 'closed';
   const archived = st === 'archived';
   const closedPast = closed && (!ticket || !ticket.reopened_until || Math.floor(Date.now()/1000) > ticket.reopened_until);
+  if (closedPast) row.style.display = 'none';
   if (archived) {
     inp.disabled = true; inp.placeholder = 'Заявка в архиве — только чтение'; sendBtn.disabled = true;
   } else if (closedPast) {
@@ -3969,6 +3973,7 @@ async function init() {
       const sig = JSON.stringify({ ban: body.active_ban, mute: body.active_mute, cheat: body.active_cheat ? body.active_cheat.id : null, role: body.role, mm: body.my_match, chsp: body.chsp ? body.chsp.active : false, notif: body.notif_count });
       const prevBan = state.activeBan, prevMute = state.activeMute, prevRole = state.role;
       state.chsp = body.chsp || null;
+      state.isDeveloper = body.is_developer === true;
       state.activeBan = body.active_ban || null;
       state.activeMute = body.active_mute || null;
       state.activeCheat = body.active_cheat || null;
