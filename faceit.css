@@ -129,15 +129,20 @@ input[type="file"]::-webkit-file-upload-button {
 
 /* ---------- верхняя плашка профиля ---------- */
 .topbar {
-  display: flex; align-items: center; gap: 10px;
-  padding: 10px 12px; border-radius: var(--radius-banner);
+  display: flex; align-items: center; gap: 12px; position: relative; overflow: hidden;
+  min-height: 84px; box-sizing: border-box;
+  padding: 10px 14px; border-radius: var(--radius-banner);
 }
+.topbar>* { position: relative; z-index: 1; }
+.topbar .card-bg-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .45; z-index: 0; pointer-events: none; }
 .topbar .avatar {
-  width: 40px; height: 40px; border-radius: 12px;
+  width: 60px; height: 60px; border-radius: 12px;
   object-fit: cover; border: 2px solid rgba(255,122,26,.4);
 }
 .topbar .info { flex: 1; min-width: 0; }
-.topbar .name { font-weight: 700; font-size: 15px; line-height: 1.2; overflow-wrap: anywhere; }
+.topbar .name { font-weight: 800; font-size: 18px; line-height: 1.2; overflow-wrap: anywhere; }
+.topbar .elorow { display: flex; align-items: center; gap: 6px; margin-top: 2px; }
+.topbar .elorow .elo { font-size: 17px; }
 .topbar .sub { font-size: 12px; font-weight: 500; color: var(--muted); line-height: 1.3; overflow-wrap: anywhere; }
 .topbar .elo { font-weight: 800; color: var(--accent); font-size: 14px; }
 .topbar .actions { display: flex; gap: 8px; }
@@ -434,7 +439,14 @@ input[type="file"]::-webkit-file-upload-button {
 
 /* ---------- обводка аватара (frames) ---------- */
 .framed-avatar { padding: 2.5px; border-radius: 30%; box-sizing: border-box; overflow: hidden; background: #ff7a1a; }
-.framed-avatar .framed-media { width: 100%; height: 100%; object-fit: cover; border-radius: 26%; display: block; background: rgba(0,0,0,.3); }
+.framed-avatar[data-loading="1"] { animation: avatarPulse 1.2s ease-in-out infinite alternate; }
+@keyframes avatarPulse { from { opacity: .65; } to { opacity: 1; } }
+.framed-avatar .framed-media { width: 100%; height: 100%; object-fit: cover; border-radius: 26%; display: block; background: rgba(0,0,0,.3); opacity: 0; transition: opacity .25s ease; }
+.framed-avatar .framed-media.loaded { opacity: 1; }
+.player-avatar { aspect-ratio: 1; position: relative; }
+.player-avatar .decor-layer { position: absolute; inset: -12%; width: 124%; height: 124%; object-fit: contain; pointer-events: none; mix-blend-mode: screen; }
+.card-bg-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .45; pointer-events: none; z-index: 0; }
+.player-card>*:not(.card-bg-video), .top1-card>*:not(.card-bg-video):not(.shimmer) { position: relative; z-index: 1; }
 .fr-orange { background: #ff7a1a; } .fr-white { background: #f5f5f5; } .fr-gray { background: #9aa0a6; }
 .fr-green { background: #34d399; } .fr-blue { background: #3b82f6; } .fr-red { background: #ef4444; }
 .fr-aurora { background: linear-gradient(135deg,#22d3ee,#a78bfa,#34d399,#22d3ee); background-size: 220% 220%; animation: frShift 4s ease-in-out infinite alternate; }

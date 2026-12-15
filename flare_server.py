@@ -1207,6 +1207,7 @@ def rating():
             "elo": r["elo"],
             "equipped_frame_color": r["equipped_frame_color"],
             "equipped_deco": r["equipped_deco"],
+            "equipped_bg": r["equipped_bg"],
             "matches": st["matches"] if st else 0,
             "wins": st["wins"] if st else 0,
             "kd": round((st["kills"] or 0) / max(st["deaths"] or 1, 1), 2) if st else 0,
