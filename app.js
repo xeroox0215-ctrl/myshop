@@ -1012,7 +1012,7 @@ SCREEN_RENDERERS.helper = async function () {
     matches.forEach(m => {
       const card = el('div', 'glass admin-card', '');
       const ht = el('div',''); ht.style.cssText = 'font-weight:800;font-size:14px;overflow-wrap:anywhere';
-      ht.textContent = 'Матч #' + m.id + ' · ' + (m.map || 'без карты') + ' · ' + (m.mode || '');
+      ht.textContent = 'Матч #' + m.id + (m.is_test ? ' · Тест' : '') + ' · ' + (m.map || 'без карты') + ' · ' + (m.mode || '');
       const st = el('div',''); st.style.cssText = 'font-size:12px;color:var(--muted);overflow-wrap:anywhere';
       st.textContent = 'Команда 1: ' + m.team1.map(p => p.nick).join(', ') + ' · Команда 2: ' + m.team2.map(p => p.nick).join(', ') +
         ' · Победитель: ' + (m.winner_team === 1 ? 'Команда 1' : m.winner_team === 2 ? 'Команда 2' : '—');
@@ -1072,6 +1072,37 @@ SCREEN_RENDERERS.admin = async function () {
       } catch(e){ toast('Ошибка соединения'); startBtn.disabled = false; }
     });
     startCard.appendChild(startBtn);
+    // Тестовый матч с ботами: «Создать матч» (вы + 9 ботов) или 10 ботов (наблюдение).
+    const testInfo = el('div',''); testInfo.style.cssText = 'font-size:12px;color:var(--muted);line-height:1.45';
+    testInfo.textContent = 'Тестовый матч: боты сами подтверждают, голосуют и вводят код. Эло и рейтинг не меняются.';
+    startCard.appendChild(testInfo);
+    const testRow = el('div',''); testRow.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap';
+    let testMode = 'Обычная';
+    ['Обычная','Премьер'].forEach(mn => {
+      const mb = el('button','btn glass inline compact', mn.toUpperCase());
+      mb.addEventListener('click', () => { testMode = mn; testRow.querySelectorAll('button').forEach(x => x.classList.remove('primary')); mb.classList.add('primary'); });
+      if (mn === 'Обычная') mb.classList.add('primary');
+      testRow.appendChild(mb);
+    });
+    startCard.appendChild(testRow);
+    const mkTest = (withAdmin, label) => {
+      const b = el('button','btn glass inline', label);
+      b.addEventListener('click', async () => {
+        b.disabled = true;
+        try {
+          const r = await api('POST','/api/admin/match/test',{mode:testMode, with_admin:withAdmin});
+          if (r.status === 200 && r.body.ok && r.body.match) {
+            state.adminMatchId = r.body.match.id;
+            if (!withAdmin) state.currentMatchId = r.body.match.id;
+            toast('Тестовый матч #' + r.body.match.id + ' создан', 'success');
+            showScreen('matchadmin');
+          } else { toastError(r.body); b.disabled = false; }
+        } catch(e){ toast('Ошибка соединения'); b.disabled = false; }
+      });
+      return b;
+    };
+    startCard.appendChild(mkTest(true, 'СОЗДАТЬ МАТЧ (Я + 9 БОТОВ)'));
+    startCard.appendChild(mkTest(false, 'СОЗДАТЬ МАТЧ (10 БОТОВ)'));
     root.appendChild(startCard);
   }
   // Тестовый бот: создать игрока и переключаться аккаунтами для проверки бана/мута/проверки читов.
@@ -1317,7 +1348,7 @@ SCREEN_RENDERERS.admin = async function () {
       const card = el('div', 'glass admin-card', '');
       const t1 = el('div',''); t1.style.cssText = 'font-weight:800;font-size:14px;overflow-wrap:anywhere';
       const statusRu = {'searching':'Поиск игроков','found':'Матч найден','confirming':'Подтверждение','mapvote':'Голосование карты','side':'Выбор стороны','host':'Ждём код хоста','running':'Матч идёт','helper':'Проверка хелпером'}[m.status] || m.status;
-      t1.textContent = 'Матч #' + m.id + ' · ' + statusRu + (m.map ? ' · ' + m.map : '');
+      t1.textContent = 'Матч #' + m.id + (m.is_test ? ' · Тест' : '') + ' · ' + statusRu + (m.map ? ' · ' + m.map : '');
       const t2 = el('div',''); t2.style.cssText = 'font-size:12px;color:var(--muted);overflow-wrap:anywhere';
       const c1 = (m.teams_detail && m.teams_detail.team1 || []).length, c2 = (m.teams_detail && m.teams_detail.team2 || []).length;
       t2.textContent = (m.mode || '') + ' · команды ' + c1 + ' на ' + c2;
@@ -2260,7 +2291,7 @@ SCREEN_RENDERERS.matchadmin = async function () {
   const info = el('div', 'glass', '');
   info.style.cssText = 'padding:14px;display:flex;flex-direction:column;gap:6px;font-size:13px';
   const lines = [];
-  lines.push('Матч #' + m.id + ' · ' + (m.mode || '—') + ' · ' + statusRu);
+  lines.push('Матч #' + m.id + (m.is_test ? ' · Тест' : '') + ' · ' + (m.mode || '—') + ' · ' + statusRu);
   lines.push('Подтвердили: ' + (m.confirmed || []).length + '/10');
   const mv = {}; Object.values(m.map_votes || {}).forEach(v => { mv[v] = (mv[v] || 0) + 1; });
   lines.push('Карта: ' + (m.map || 'голосование (' + Object.entries(mv).map(([k,v]) => k + ': ' + v).join(', ') + ')'));
