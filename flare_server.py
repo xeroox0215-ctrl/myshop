@@ -269,6 +269,16 @@ CREATE TABLE IF NOT EXISTS ticket_reads (
   last_read_ts INTEGER DEFAULT 0,
   PRIMARY KEY (ticket_id, user_id)
 );
+CREATE TABLE IF NOT EXISTS complaint_messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  complaint_id INTEGER,
+  sender_id INTEGER,
+  role TEXT,
+  text TEXT,
+  attachment TEXT,
+  ts INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_complaint_messages ON complaint_messages(complaint_id, id);
 CREATE TABLE IF NOT EXISTS complaints (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   reporter_id INTEGER,
@@ -1946,6 +1956,16 @@ def matches_history():
     return _json(True, items=items)
 
 
+def _elo_delta(before_elo, won):
+    """ELO по уровню игрока (независимо от K/D): ур. 1-7 победа +45..60 / поражение -20..30;
+    ур. 8-10 победа +15..30 / поражение -20..35. Значение внутри диапазона случайно."""
+    import random as _rnd
+    lvl = elo_to_level(before_elo)
+    if lvl <= 7:
+        return _rnd.randint(45, 60) if won else -_rnd.randint(20, 30)
+    return _rnd.randint(15, 30) if won else -_rnd.randint(20, 35)
+
+
 def _apply_match_elo(db, m, winner_team, changed_by, reason):
     # Тестовые матчи (is_test) эло/статистику не меняют.
     if "is_test" in m.keys() and m["is_test"]:
@@ -1953,23 +1973,9 @@ def _apply_match_elo(db, m, winner_team, changed_by, reason):
         db.commit()
         return
     t1 = json.loads(m["team1_ids"]); t2 = json.loads(m["team2_ids"])
-    # gather elo
-    def avg(ids):
-        if not ids: return 1000
-        vals = [db.execute("SELECT elo FROM users WHERE telegram_id=?", (u,)).fetchone()["elo"] for u in ids]
-        return sum(vals)/len(vals)
-    a1 = avg(t1); a2 = avg(t2)
-    # expected
-    import math
-    ea1 = 1 / (1 + 10 ** ((a2 - a1) / 400))
-    ea2 = 1 - ea1
-    k = cfg_int("elo_k", 30)
-    # calibration: if any player has <10 calibrated matches, still k=30 (simplified)
     for uid in t1:
         before = db.execute("SELECT elo FROM users WHERE telegram_id=?", (uid,)).fetchone()["elo"]
-        score = 1 if winner_team == 1 else 0
-        expected = ea1
-        delta = round(k * (score - expected))
+        delta = _elo_delta(before, winner_team == 1)
         after = before + delta
         db.execute("UPDATE users SET elo=?, level=? WHERE telegram_id=?", (after, elo_to_level(after), uid))
         db.execute("INSERT INTO elo_log(match_id,user_id,before_elo,after_elo,delta,reason,changed_by,ts) VALUES(?,?,?,?,?,?,?,?)",
@@ -1979,9 +1985,7 @@ def _apply_match_elo(db, m, winner_team, changed_by, reason):
         db.execute("UPDATE user_stats SET matches=matches+1, wins=wins+? WHERE user_id=?", (1 if winner_team==1 else 0, uid))
     for uid in t2:
         before = db.execute("SELECT elo FROM users WHERE telegram_id=?", (uid,)).fetchone()["elo"]
-        score = 1 if winner_team == 2 else 0
-        expected = ea2
-        delta = round(k * (score - expected))
+        delta = _elo_delta(before, winner_team == 2)
         after = before + delta
         db.execute("UPDATE users SET elo=?, level=? WHERE telegram_id=?", (after, elo_to_level(after), uid))
         db.execute("INSERT INTO elo_log(match_id,user_id,before_elo,after_elo,delta,reason,changed_by,ts) VALUES(?,?,?,?,?,?,?,?)",
@@ -2159,13 +2163,97 @@ def complaint_take(cid):
     if tid == "demo":
         return _json(True)
     db = get_db()
+    c = db.execute("SELECT * FROM complaints WHERE id=?", (cid,)).fetchone()
+    if not c:
+        return _json(False, error="not_found"), 404
+    if c["taken_by"] and c["taken_by"] != tid and not has_role(role, "admin"):
+        return _json(False, error="already_taken"), 409
+    if c["status"] != "active":
+        return _json(False, error="bad_state"), 409
     db.execute("UPDATE complaints SET taken_by=? WHERE id=?", (tid, cid))
     db.commit()
+    audit(tid, "complaint_take", cid, None, None)
+    return _json(True)
+
+
+def _complaint_access(db, c, tid, role):
+    return c["reporter_id"] == tid or has_role(role, "helper")
+
+
+@bp.route("/api/complaints/<int:cid>/messages", methods=["GET"])
+def complaint_messages(cid):
+    auth = _require_auth()
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True, items=[], complaint=None)
+    db = get_db()
+    c = db.execute("SELECT * FROM complaints WHERE id=?", (cid,)).fetchone()
+    if not c:
+        return _json(False, error="not_found"), 404
+    if not _complaint_access(db, c, tid, role):
+        return _json(False, error="forbidden"), 403
+    rep = db.execute("SELECT nick,avatar,equipped_frame_color FROM users WHERE telegram_id=?", (c["reporter_id"],)).fetchone()
+    tgt = db.execute("SELECT nick,avatar,equipped_frame_color FROM users WHERE telegram_id=?", (c["target_id"],)).fetchone()
+    rows = db.execute("SELECT * FROM complaint_messages WHERE complaint_id=? ORDER BY id ASC LIMIT 300", (cid,)).fetchall()
+    items = []
+    for r in rows:
+        u = db.execute("SELECT nick,avatar,equipped_frame_color FROM users WHERE telegram_id=?", (r["sender_id"],)).fetchone()
+        items.append({"id": r["id"], "sender_id": r["sender_id"], "role": r["role"], "text": r["text"], "attachment": r["attachment"], "ts": r["ts"],
+                      "sender": {"id": r["sender_id"], "nick": (u["nick"] if u else "?"), "avatar": (u["avatar"] if u else "") or "", "equipped_frame_color": (u["equipped_frame_color"] if u else "") or "", "role": r["role"]}})
+    complaint = {"id": c["id"], "reporter_id": c["reporter_id"], "target_id": c["target_id"], "match_id": c["match_id"],
+                 "reason": c["reason"], "comment": c["comment"], "screenshot": c["screenshot"], "status": c["status"],
+                 "taken_by": c["taken_by"], "taken_nick": helper_nick_of(db, c["taken_by"]), "resolution": c["resolution"],
+                 "resolver_id": c["resolver_id"], "ts": c["ts"], "resolved_at": c["resolved_at"],
+                 "reporter": {"id": c["reporter_id"], "nick": rep["nick"] if rep else "?", "avatar": (rep["avatar"] if rep else "") or "", "equipped_frame_color": (rep["equipped_frame_color"] if rep else "") or ""},
+                 "target": {"id": c["target_id"], "nick": tgt["nick"] if tgt else "?", "avatar": (tgt["avatar"] if tgt else "") or "", "equipped_frame_color": (tgt["equipped_frame_color"] if tgt else "") or ""}}
+    return _json(True, items=items, complaint=complaint)
+
+
+@bp.route("/api/complaints/<int:cid>/messages", methods=["POST"])
+def complaint_message_send(cid):
+    auth = _require_auth()
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True)
+    db = get_db()
+    c = db.execute("SELECT * FROM complaints WHERE id=?", (cid,)).fetchone()
+    if not c:
+        return _json(False, error="not_found"), 404
+    if not _complaint_access(db, c, tid, role):
+        return _json(False, error="forbidden"), 403
+    if c["status"] != "active":
+        return _json(False, error="bad_state"), 409
+    # автору сообщения блокируют бан/мут (как в жалобах); хелперу — нет
+    if c["reporter_id"] == tid and not has_role(role, "admin") and (is_banned(tid) or is_muted(tid)):
+        return _json(False, error="banned_or_muted"), 403
+    data = request.get_json(silent=True) or {}
+    text = str(data.get("text") or "")
+    if not text.strip() and not data.get("attachment"):
+        return _json(False, error="empty"), 400
+    if len(text) > 2000:
+        return _json(False, error="too_long"), 400
+    if not rate_limit(f"msgsec:{tid}", 1, 1):
+        return _json(False, error="rate_limit"), 429
+    att = data.get("attachment")
+    if att and not str(att).startswith("/uploads/"):
+        return _json(False, error="bad_type"), 400
+    db.execute("INSERT INTO complaint_messages(complaint_id,sender_id,role,text,attachment,ts) VALUES(?,?,?,?,?,?)",
+               (cid, tid, role, text.strip(), att, int(time.time())))
+    db.commit()
+    # уведомляем вторую сторону
+    other = c["reporter_id"] if tid != c["reporter_id"] else None
+    if other:
+        notify(other, "complaint_message", "Жалоба #" + str(cid), "Новое сообщение по вашей жалобе.", {"complaint_id": cid}, 1)
     return _json(True)
 
 
 @bp.route("/api/complaints/<int:cid>/resolve", methods=["POST"])
 def complaint_resolve(cid):
+    """Решения: Одобрить (наказание+срок+причина), Отклонить (причина), Закрыть. Берёт/закрывает хелпер или admin."""
     auth = _require_role("helper")
     if isinstance(auth[1], tuple):
         return auth[1]
@@ -2177,13 +2265,66 @@ def complaint_resolve(cid):
     c = db.execute("SELECT * FROM complaints WHERE id=?", (cid,)).fetchone()
     if not c:
         return _json(False, error="not_found"), 404
-    resolution = data.get("resolution")
-    db.execute("UPDATE complaints SET status='closed', resolution=?, resolver_id=?, resolved_at=? WHERE id=?",
-               (resolution, tid, int(time.time()), cid))
+    if c["taken_by"] and c["taken_by"] != tid and not has_role(role, "admin"):
+        return _json(False, error="forbidden"), 403
+    if c["status"] != "active":
+        if c["resolver_id"] == tid:
+            return _json(True, unchanged=True)
+        return _json(False, error="bad_state"), 409
+    decision = data.get("decision")
+    reason = str(data.get("reason") or "").strip()
+    resolution = None
+    if decision == "approve":
+        punishment = data.get("punishment")
+        if punishment not in ("ban", "mute", "warn"):
+            return _json(False, error="bad_punishment"), 400
+        if not reason:
+            return _json(False, error="reason_required"), 400
+        duration = data.get("duration") or "day"
+        if punishment in ("ban", "mute") and duration not in DURATION_MAP:
+            return _json(False, error="bad_duration"), 400
+        target = c["target_id"]
+        # админа/разработчика может наказать только разработчик
+        trow = db.execute("SELECT role FROM users WHERE telegram_id=?", (target,)).fetchone()
+        if trow and trow["role"] in ("admin", "developer") and role != "developer":
+            return _json(False, error="forbidden"), 403
+        now = int(time.time())
+        if punishment == "ban":
+            expires = 0 if duration == "permanent" else now + DURATION_MAP[duration]
+            db.execute("INSERT INTO bans(user_id,reason,duration,expires_at,issued_by,status,ts) VALUES(?,?,?,?,?,?,?)",
+                       (target, "Жалоба #" + str(cid) + ": " + reason, duration, expires, tid, "active", now))
+            db.execute("UPDATE users SET is_banned=1 WHERE telegram_id=?", (target,))
+            if duration == "permanent":
+                _cancel_player_matches(db, target)
+            resolution = f"Жалоба одобрена. Наказание: бан ({duration}). Причина: {reason}"
+            notify(target, "banned", "Вы забанены", "Причина: Жалоба #" + str(cid) + ": " + reason, {"support": 1}, 1)
+        elif punishment == "mute":
+            expires = 0 if duration == "permanent" else now + DURATION_MAP[duration]
+            db.execute("INSERT INTO mutes(user_id,reason,expires_at,issued_by,ts) VALUES(?,?,?,?,?)",
+                       (target, "Жалоба #" + str(cid) + ": " + reason, expires, tid, now))
+            db.execute("UPDATE users SET is_muted=1 WHERE telegram_id=?", (target,))
+            resolution = f"Жалоба одобрена. Наказание: мут ({duration}). Причина: {reason}"
+            notify(target, "muted", "Вы замучены", "Причина: Жалоба #" + str(cid) + ": " + reason, {"support": 1}, 1)
+        else:
+            resolution = f"Жалоба одобрена. Наказание: предупреждение. Причина: {reason}"
+            notify(target, "warned", "Предупреждение", "По жалобе #" + str(cid) + ": " + reason, {"support": 1}, 1)
+        audit(tid, "complaint_approve", cid, None, {"punishment": punishment, "duration": duration, "reason": reason, "target_id": target})
+    elif decision == "reject":
+        if not reason:
+            return _json(False, error="reason_required"), 400
+        resolution = f"Жалоба отклонена. Причина: {reason}"
+        audit(tid, "complaint_reject", cid, None, {"reason": reason})
+    elif decision == "close":
+        resolution = ("Жалоба закрыта. " + reason).strip()
+        audit(tid, "complaint_close", cid, None, {"reason": reason})
+    else:
+        # обратная совместимость со старым вызовом {resolution: "..."}
+        resolution = data.get("resolution") or "Жалоба закрыта"
+        audit(tid, "complaint_close", cid, None, {"resolution": resolution})
+    db.execute("UPDATE complaints SET status='closed', resolution=?, resolver_id=?, resolved_at=?, taken_by=COALESCE(taken_by,?) WHERE id=?",
+               (resolution, tid, int(time.time()), tid, cid))
     db.commit()
-    # apply ban/mute if resolution says so
-    # notify reporter (non-clickable)
-    notify(c["reporter_id"], "complaint_resolved", "Жалоба рассмотрена", resolution, {"complaint_id": cid}, 0)
+    notify(c["reporter_id"], "complaint_resolved", "Жалоба рассмотрена", resolution, {"complaint_id": cid}, 1)
     return _json(True)
 
 
@@ -3737,18 +3878,9 @@ def _apply_match_elo_db(conn, m, winner_team, changed_by, reason):
     import json as _j
     t1 = _j.loads(m["team1_ids"] or "[]")
     t2 = _j.loads(m["team2_ids"] or "[]")
-    def avg(ids):
-        if not ids: return 1000
-        vals = [conn.execute("SELECT elo FROM users WHERE telegram_id=?", (u,)).fetchone()["elo"] for u in ids]
-        return sum(vals)/len(vals)
-    a1 = avg(t1); a2 = avg(t2)
-    ea1 = 1 / (1 + 10 ** ((a2 - a1) / 400))
-    ea2 = 1 - ea1
-    k = int(cfg("elo_k", "30") or 30)
     for uid in t1:
         before = conn.execute("SELECT elo FROM users WHERE telegram_id=?", (uid,)).fetchone()["elo"]
-        score = 1 if winner_team == 1 else 0
-        delta = round(k * (score - ea1))
+        delta = _elo_delta(before, winner_team == 1)
         after = before + delta
         conn.execute("UPDATE users SET elo=?, level=? WHERE telegram_id=?", (after, elo_to_level(after), uid))
         conn.execute("INSERT INTO elo_log(match_id,user_id,before_elo,after_elo,delta,reason,changed_by,ts) VALUES(?,?,?,?,?,?,?,?)", (m["id"], uid, before, after, delta, reason, changed_by, int(time.time())))
@@ -3756,8 +3888,7 @@ def _apply_match_elo_db(conn, m, winner_team, changed_by, reason):
         conn.execute("UPDATE user_stats SET matches=matches+1, wins=wins+? WHERE user_id=?", (1 if winner_team==1 else 0, uid))
     for uid in t2:
         before = conn.execute("SELECT elo FROM users WHERE telegram_id=?", (uid,)).fetchone()["elo"]
-        score = 1 if winner_team == 2 else 0
-        delta = round(k * (score - ea2))
+        delta = _elo_delta(before, winner_team == 2)
         after = before + delta
         conn.execute("UPDATE users SET elo=?, level=? WHERE telegram_id=?", (after, elo_to_level(after), uid))
         conn.execute("INSERT INTO elo_log(match_id,user_id,before_elo,after_elo,delta,reason,changed_by,ts) VALUES(?,?,?,?,?,?,?,?)", (m["id"], uid, before, after, delta, reason, changed_by, int(time.time())))

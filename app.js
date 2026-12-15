@@ -161,6 +161,9 @@ const ERROR_MESSAGES = {
   invalid_side: 'Такой стороны нет.',
   chsp_cooldown: 'Повторное обжалование доступно позже (кулдаун ЧСП).',
   reason_too_short: 'Причина должна быть не короче 10 символов.',
+  bad_punishment: 'Выберите тип наказания.',
+  bad_duration: 'Некорректный срок наказания.',
+  already_taken: 'Жалобу уже взял другой хелпер.',
   results_not_open: 'Результаты ещё недоступны.',
   invalid_result: 'Выберите итог матча.',
   invalid_kd: 'Укажите K и D целыми числами от 0 до 99.',
@@ -241,6 +244,7 @@ function showScreen(name) {
   if (!['matchfound','mapvote','side','match'].includes(name) && typeof _stagePoll !== 'undefined' && _stagePoll) { clearInterval(_stagePoll); _stagePoll = null; }
   if (name !== 'matchadmin' && state._matchAdminPoll) { clearInterval(state._matchAdminPoll); state._matchAdminPoll = null; }
   if (!['matchfound','mapvote','side','match'].includes(name) && state._mcPoll) { clearInterval(state._mcPoll); state._mcPoll = null; }
+  if (name !== 'complaint' && state._cpPoll) { clearInterval(state._cpPoll); state._cpPoll = null; }
   if (['matchfound','mapvote','side','match','matchadmin'].includes(name) && typeof hideMatchFoundBar === 'function') hideMatchFoundBar();
   if (name !== 'profile' && name !== 'psettings') state.profileViewId = null;
   if (name !== 'helper') state.helperMatchId = null;
@@ -1345,7 +1349,8 @@ SCREEN_RENDERERS.helper = async function () {
     const statusColor = c.status === 'resolved' ? 'var(--muted)' : c.status === 'open' ? 'var(--red)' : 'var(--amber)';
     const b = banner({ icon: icon('flag',22), title: 'Жалоба #' + c.id, sub: c.reason || '', right: '<span style="color:' + statusColor + ';font-weight:800">' + (c.status||'') + '</span>', noChevron: true });
     const ch = b.querySelector('.chev'); if (ch) ch.remove();
-    if (c.target_id) makePlayerClickable(b, c.target_id);
+    b.style.cursor = 'pointer';
+    b.addEventListener('click', () => { state.currentComplaint = c.id; showScreen('complaint'); });
     complaintsBox.appendChild(b);
     if (c.status === 'open') {
       const btn = el('button', 'btn primary inline', 'ВЗЯТЬ');
@@ -2403,6 +2408,210 @@ SCREEN_RENDERERS.dmchat = async function () {
   }, 3000);
 };
 
+// ---------- экран: Жалоба (чат с автором + доказательства + решения) ----------
+SCREEN_RENDERERS.complaint = async function () {
+  const root = $('screen-complaint');
+  root.innerHTML = '';
+  const cid = state.currentComplaint;
+  root.appendChild(el('div', 'screen-title', 'Жалоба #' + (cid || '')));
+  if (DEMO || !cid) { root.appendChild(emptyState(icon('flag',32), 'Нет данных')); return; }
+  let cp = null, msgs = [];
+  try {
+    const {body} = await api('GET', '/api/complaints/' + cid + '/messages');
+    if (body && body.ok) { cp = body.complaint; msgs = body.items || []; }
+  } catch(e){}
+  if (!cp) { root.appendChild(emptyState(icon('flag',32), 'Жалоба не найдена')); return; }
+  const isStaff = ['helper','admin','developer'].includes(state.role);
+  const isAuthor = String(cp.reporter_id) === String(state.user.tgId);
+  // --- карточка жалобы ---
+  const info = el('div','glass',''); info.style.cssText = 'padding:14px;display:flex;flex-direction:column;gap:6px;font-size:13px';
+  const mkLine = (label, val) => {
+    const d = el('div',''); d.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap';
+    const l = el('span',''); l.style.cssText = 'color:var(--muted);font-weight:700'; l.textContent = label;
+    const v = el('span',''); v.style.cssText = 'overflow-wrap:anywhere;flex:1;min-width:0'; v.textContent = val || '—';
+    d.appendChild(l); d.appendChild(v); info.appendChild(d);
+  };
+  mkLine('Причина:', cp.reason);
+  if (cp.comment) mkLine('Комментарий:', cp.comment);
+  mkLine('Статус:', cp.status === 'active' ? 'Активна' : 'Закрыта');
+  if (cp.taken_by) mkLine('Взял:', cp.taken_nick || cp.taken_by);
+  if (cp.status !== 'active' && cp.resolution) mkLine('Итог:', cp.resolution);
+  root.appendChild(info);
+  // --- доказательства автора ---
+  if (cp.screenshot) {
+    root.appendChild(makeSection('Доказательства'));
+    const ev = el('div','glass',''); ev.style.cssText = 'padding:10px;display:flex;gap:8px;flex-wrap:wrap';
+    const th = el('img',''); th.src = cp.screenshot; th.alt = 'Скриншот-доказательство';
+    th.style.cssText = 'width:100%;max-height:220px;object-fit:contain;border-radius:12px;cursor:pointer;background:rgba(0,0,0,.3)';
+    th.addEventListener('click', () => {
+      const viewer = el('div',''); viewer.style.cssText = 'position:fixed;inset:0;z-index:500;background:rgba(0,0,0,.92);display:flex;align-items:center;justify-content:center;padding:16px;cursor:pointer';
+      const big = el('img',''); big.src = cp.screenshot; big.alt = 'Скриншот-доказательство';
+      big.style.cssText = 'max-width:100%;max-height:100%;object-fit:contain;border-radius:12px';
+      viewer.appendChild(big);
+      viewer.addEventListener('click', () => viewer.remove());
+      document.body.appendChild(viewer);
+    });
+    ev.appendChild(th);
+    const hint = el('div',''); hint.style.cssText = 'font-size:12px;color:var(--muted)'; hint.textContent = 'Нажмите, чтобы открыть на весь экран';
+    ev.appendChild(hint);
+    root.appendChild(ev);
+  }
+  // --- быстрые кнопки профилей ---
+  const profRow = el('div','row','');
+  const pBtn = (label, uid) => { const b = el('button','btn glass inline', label); b.style.flex = '1'; b.addEventListener('click', () => openUserProfile(uid)); return b; };
+  profRow.appendChild(pBtn('Профиль автора', cp.reporter_id));
+  profRow.appendChild(pBtn('Профиль обвиняемого', cp.target_id));
+  root.appendChild(profRow);
+  // --- решения (хелпер/admin) ---
+  const canDecide = isStaff && cp.status === 'active' && (!cp.taken_by || String(cp.taken_by) === String(state.user.tgId) || state.role === 'admin' || state.role === 'developer');
+  if (isStaff && cp.status === 'active' && String(cp.taken_by) !== String(state.user.tgId)) {
+    const takeB = el('button','btn primary','ВЗЯТЬ ЖАЛОБУ'); takeB.style.marginTop = '8px';
+    takeB.addEventListener('click', async () => {
+      takeB.disabled = true;
+      try { const r = await api('POST','/api/complaints/' + cid + '/take', {}); if (r.status === 200 && r.body.ok) { toast('Жалоба взята', 'success'); SCREEN_RENDERERS.complaint(); } else { toastError(r.body); takeB.disabled = false; } } catch(e){ toast('Ошибка соединения'); takeB.disabled = false; }
+    });
+    root.appendChild(takeB);
+  }
+  if (canDecide) {
+    root.appendChild(makeSection('Решение'));
+    const decBox = el('div','glass',''); decBox.style.cssText = 'padding:14px;display:flex;flex-direction:column;gap:8px';
+    // одобрить: тип + срок + причина
+    let pun = 'ban', dur = 'day';
+    const punRow = el('div','row','');
+    const punBtns = {};
+    [['ban','Бан'],['mute','Мут'],['warn','Предупреждение']].forEach(([v,label]) => {
+      const b = el('button','btn ' + (v === pun ? 'primary' : 'glass') + ' inline compact', label.toUpperCase());
+      b.style.flex = '1';
+      b.addEventListener('click', () => { pun = v; Object.entries(punBtns).forEach(([k,bb]) => { bb.classList.toggle('primary', k === v); bb.classList.toggle('glass', k !== v); }); durRow.style.display = v === 'warn' ? 'none' : 'flex'; });
+      punBtns[v] = b; punRow.appendChild(b);
+    });
+    decBox.appendChild(punRow);
+    const durRow = el('div','row','');
+    const durBtns = {};
+    [['hour','1 час'],['day','1 день'],['7d','7 дней'],['30d','30 дней'],['permanent','Навсегда']].forEach(([v,label]) => {
+      const b = el('button','btn ' + (v === dur ? 'primary' : 'glass') + ' inline compact', label.toUpperCase());
+      b.style.flex = '1';
+      b.addEventListener('click', () => { dur = v; Object.entries(durBtns).forEach(([k,bb]) => { bb.classList.toggle('primary', k === v); bb.classList.toggle('glass', k !== v); }); });
+      durBtns[v] = b; durRow.appendChild(b);
+    });
+    decBox.appendChild(durRow);
+    const apprReason = el('textarea','input',''); apprReason.placeholder = 'Причина наказания *'; apprReason.style.cssText = 'min-height:56px;resize:none';
+    const apprBtn = el('button','btn primary','ОДОБРИТЬ');
+    apprBtn.addEventListener('click', async () => {
+      const reason = apprReason.value.trim();
+      if (!reason) { toast('Укажите причину'); return; }
+      if (!apprBtn._armed) { apprBtn._armed = true; apprBtn.textContent = 'ВЫ УВЕРЕНЫ?'; setTimeout(() => { apprBtn._armed = false; apprBtn.textContent = 'ОДОБРИТЬ'; }, 5000); return; }
+      apprBtn.disabled = true;
+      try { const r = await api('POST','/api/complaints/' + cid + '/resolve', {decision: 'approve', punishment: pun, duration: dur, reason}); if (r.status === 200 && r.body.ok) { toast('Жалоба одобрена', 'success'); SCREEN_RENDERERS.complaint(); } else { toastError(r.body); apprBtn.disabled = false; } } catch(e){ toast('Ошибка соединения'); apprBtn.disabled = false; }
+    });
+    decBox.appendChild(apprReason); decBox.appendChild(apprBtn);
+    // отклонить: причина обязательна
+    const rejReason = el('input','input',''); rejReason.placeholder = 'Причина отклонения *';
+    const rejBtn = el('button','btn glass','ОТКЛОНИТЬ');
+    rejBtn.addEventListener('click', async () => {
+      const reason = rejReason.value.trim();
+      if (!reason) { toast('Укажите причину отклонения'); return; }
+      rejBtn.disabled = true;
+      try { const r = await api('POST','/api/complaints/' + cid + '/resolve', {decision: 'reject', reason}); if (r.status === 200 && r.body.ok) { toast('Жалоба отклонена', 'success'); SCREEN_RENDERERS.complaint(); } else { toastError(r.body); rejBtn.disabled = false; } } catch(e){ toast('Ошибка соединения'); rejBtn.disabled = false; }
+    });
+    decBox.appendChild(rejReason); decBox.appendChild(rejBtn);
+    const closeBtn = el('button','btn danger','ЗАКРЫТЬ БЕЗ РЕШЕНИЯ');
+    closeBtn.addEventListener('click', async () => {
+      if (!closeBtn._armed) { closeBtn._armed = true; closeBtn.textContent = 'ВЫ УВЕРЕНЫ?'; setTimeout(() => { closeBtn._armed = false; closeBtn.textContent = 'ЗАКРЫТЬ БЕЗ РЕШЕНИЯ'; }, 5000); return; }
+      closeBtn.disabled = true;
+      try { const r = await api('POST','/api/complaints/' + cid + '/resolve', {decision: 'close'}); if (r.status === 200 && r.body.ok) { toast('Жалоба закрыта', 'success'); SCREEN_RENDERERS.complaint(); } else { toastError(r.body); closeBtn.disabled = false; } } catch(e){ toast('Ошибка соединения'); closeBtn.disabled = false; }
+    });
+    decBox.appendChild(closeBtn);
+    root.appendChild(decBox);
+  }
+  if (cp.status !== 'active' && cp.resolution) {
+    const rb = el('div','glass',''); rb.style.cssText = 'padding:14px;font-size:13px;line-height:1.5';
+    rb.textContent = 'Итог: ' + cp.resolution;
+    root.appendChild(rb);
+  }
+  // --- чат с автором ---
+  root.appendChild(makeSection('Чат с автором'));
+  const list = el('div','glass',''); list.id = 'cp-msg-list';
+  list.style.cssText = 'padding:10px;display:flex;flex-direction:column;gap:8px;max-height:46vh;min-height:26vh;overflow:auto';
+  const nodeOf = (msg) => {
+    const isMe = String(msg.sender_id) === String(state.user.tgId);
+    const row = el('div','');
+    row.style.cssText = 'display:flex;gap:8px;align-items:flex-start;max-width:92%;' + (isMe ? 'align-self:flex-end;flex-direction:row-reverse' : 'align-self:flex-start');
+    const av = avatarEl(msg.sender || {}, 32);
+    av.style.cursor = 'pointer';
+    av.addEventListener('click', () => openUserProfile(msg.sender_id));
+    const col = el('div',''); col.style.cssText = 'display:flex;flex-direction:column;min-width:0;' + (isMe ? 'align-items:flex-end' : 'align-items:flex-start');
+    const nm = el('div',''); nm.style.cssText = 'font-size:11px;color:var(--muted);font-weight:700;margin-bottom:2px';
+    nm.textContent = (msg.sender && msg.sender.nick) || '—';
+    const tx = el('div',''); tx.style.cssText = 'padding:8px 10px;border-radius:12px;background:' + (isMe ? 'rgba(255,122,26,.15)' : 'rgba(255,255,255,.06)') + ';font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere';
+    tx.textContent = msg.text || '';
+    col.appendChild(nm); col.appendChild(tx);
+    if (msg.attachment && String(msg.attachment).indexOf('/uploads/') === 0) {
+      const im = el('img',''); im.src = msg.attachment; im.alt = '';
+      im.style.cssText = 'margin-top:6px;max-width:100%;max-height:180px;border-radius:10px;object-fit:contain;cursor:pointer';
+      im.addEventListener('click', () => { im.style.maxHeight = im.style.maxHeight === 'none' ? '180px' : 'none'; });
+      col.appendChild(im);
+    }
+    row.appendChild(av); row.appendChild(col);
+    return row;
+  };
+  let lastCpId = 0;
+  if (!msgs.length) list.appendChild(emptyState(icon('chat',32), 'Сообщений пока нет — напишите автору'));
+  msgs.forEach(msg => { list.appendChild(nodeOf(msg)); lastCpId = Math.max(lastCpId, msg.id); });
+  root.appendChild(list);
+  setTimeout(() => { list.scrollTop = list.scrollHeight; }, 50);
+  if (cp.status === 'active' && (isAuthor || isStaff)) {
+    const inp = el('textarea','input',''); inp.id = 'cp-input'; inp.placeholder = 'Сообщение'; inp.style.cssText = 'min-height:52px;margin-top:8px;resize:none';
+    const fileInp = el('input','input',''); fileInp.type = 'file'; fileInp.accept = 'image/*'; fileInp.style.marginTop = '6px';
+    const sendBtn = el('button','btn primary','ОТПРАВИТЬ'); sendBtn.style.marginTop = '8px';
+    const pollOnceCp = async () => {
+      try {
+        const {body} = await api('GET', '/api/complaints/' + cid + '/messages');
+        if (!body || !body.ok) return;
+        const items = body.items || [];
+        const fresh = items.filter(m2 => m2.id > lastCpId);
+        if (fresh.length) {
+          const nearB = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
+          fresh.forEach(m2 => { list.appendChild(nodeOf(m2)); lastCpId = Math.max(lastCpId, m2.id); });
+          const es = list.querySelector('.empty'); if (es && items.length) es.remove();
+          if (nearB) list.scrollTop = list.scrollHeight;
+        }
+      } catch(e){}
+    };
+    sendBtn.addEventListener('click', async () => {
+      const text = inp.value.trim();
+      const f = fileInp.files && fileInp.files[0];
+      if (!text && !f) return;
+      sendBtn.disabled = true;
+      try {
+        let att = null;
+        if (f) {
+          const up = await uploadImageFile(f);
+          if (up.status === 200 && up.body.ok) att = up.body.url;
+          else { toastError(up.body); sendBtn.disabled = false; return; }
+        }
+        const r = await api('POST', '/api/complaints/' + cid + '/messages', {text, attachment: att});
+        if (r.status === 200 && r.body.ok) { inp.value = ''; fileInp.value = ''; await pollOnceCp(); list.scrollTop = list.scrollHeight; }
+        else toastError(r.body);
+      } catch(e){ toast('Ошибка соединения'); }
+      sendBtn.disabled = false;
+    });
+    root.appendChild(inp); root.appendChild(fileInp); root.appendChild(sendBtn);
+    if (state._cpPoll) clearInterval(state._cpPoll);
+    state._cpPoll = setInterval(() => {
+      if (state.currentScreen !== 'complaint' || state.currentComplaint !== cid || document.hidden) return;
+      pollOnceCp();
+    }, 2500);
+  } else if (cp.status !== 'active') {
+    const done = el('div',''); done.style.cssText = 'text-align:center;font-size:13px;color:var(--muted);margin-top:8px';
+    done.textContent = 'Жалоба закрыта — писать в чат уже нельзя';
+    root.appendChild(done);
+  }
+  const back = el('button','btn glass','НАЗАД'); back.style.marginTop = '8px';
+  back.addEventListener('click', () => showScreen(state.prevScreen && state.prevScreen !== 'complaint' ? state.prevScreen : 'home'));
+  root.appendChild(back);
+};
+
 // ---------- экран: Уведомления ----------
 SCREEN_RENDERERS.notif = async function () {
   const root = $('screen-notif');
@@ -2423,20 +2632,25 @@ SCREEN_RENDERERS.notif = async function () {
     const supportTarget = n.data && n.data.support;
     const cheatTarget = n.data && n.data.cheat_check_id;
     const matchTarget = n.data && n.data.match_id;
+    const complaintTarget = n.data && n.data.complaint_id;
     if (n.type === 'match_result') card.style.borderLeft = '4px solid ' + (n.data && n.data.win ? 'var(--green)' : 'var(--red)');
     if (n.type === 'match_cancelled') card.style.borderLeft = '4px solid var(--red)';
     if (n.type === 'match_started') card.style.borderLeft = '4px solid var(--accent)';
-    if (tid || shopTarget || supportTarget || cheatTarget || matchTarget) {
+    if (tid || shopTarget || supportTarget || cheatTarget || matchTarget || complaintTarget) {
       card.style.cursor = 'pointer';
       card.addEventListener('click', async () => {
-        if (matchTarget) {
+        if (complaintTarget) { state.currentComplaint = complaintTarget; showScreen('complaint'); }
+        else if (matchTarget) {
           state.currentMatchId = matchTarget;
           try { const mm2 = await fetchMyMatch(); showScreen(mm2 && mm2.status === 'finished' ? 'results' : 'match'); } catch(e){ showScreen('results'); }
         } else if (cheatTarget) { showScreen('check'); } else if (tid) { state.currentTicket = tid; showScreen('ticket'); } else if (supportTarget) { showScreen('support'); } else { showScreen('shop'); }
       });
     }
-    card.innerHTML = '<div style="font-weight:800;font-size:14px">' + (n.title || 'Уведомление') + '</div>' +
-      '<div style="font-size:13px;color:var(--muted)">' + (n.body || '') + (when ? ' · ' + when : '') + '</div>';
+    {
+      const nt = el('div',''); nt.style.cssText = 'font-weight:800;font-size:14px'; nt.textContent = n.title || 'Уведомление';
+      const nb = el('div',''); nb.style.cssText = 'font-size:13px;color:var(--muted)'; nb.textContent = (n.body || '') + (when ? ' · ' + when : '');
+      card.appendChild(nt); card.appendChild(nb);
+    }
     if (state.role === 'developer') {
       const del = el('button','btn glass inline','УДАЛИТЬ');
       del.style.cssText = 'align-self:flex-start;margin-top:4px';
