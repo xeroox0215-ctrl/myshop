@@ -1306,6 +1306,7 @@ def _match_to_dict(m, db, viewer_id=None):
         "map_vote_at": m["map_vote_at"] if "map_vote_at" in m.keys() else None,
         "side_vote_at": m["side_vote_at"] if "side_vote_at" in m.keys() else None,
         "submitted_count": db.execute("SELECT COUNT(*) c FROM match_players WHERE match_id=?", (m["id"],)).fetchone()["c"] if m["id"] else 0,
+        "verify_at": ((m["results_open_at"] + (5 if ("is_test" in m.keys() and m["is_test"]) else 120)) if ("results_open_at" in m.keys() and m["results_open_at"]) else None),
         "my_submitted": bool(db.execute("SELECT 1 FROM match_players WHERE match_id=? AND user_id=?", (m["id"], viewer_id)).fetchone()) if viewer_id else False,
         "my_elo_delta": (db.execute("SELECT COALESCE(SUM(delta),0) s FROM elo_log WHERE match_id=? AND user_id=?", (m["id"], viewer_id)).fetchone()["s"] if viewer_id else 0),
         "support_ticket_id": support_ticket_of(db, m["id"], viewer_id),
@@ -3639,58 +3640,46 @@ def _process_matches():
                             pass
             elif status == "running":
                 ro = m["results_open_at"] or 0
-                # Проверка итогов ботом: все сдали → ждём 2 минуты на сверку скриншотов/голосов
-                if ro and now >= ro:
-                    subs = conn.execute("SELECT * FROM match_players WHERE match_id=?", (mid,)).fetchall()
-                    t1 = json.loads(m["team1_ids"] or "[]")
-                    t2 = json.loads(m["team2_ids"] or "[]")
-                    if len(subs) >= len(t1) + len(t2) and len(subs) > 0:
-                        verify_delay = 5 if ("is_test" in m.keys() and m["is_test"]) else 120
-                        last_sub = max(int(s["submitted_at"] or 0) for s in subs)
-                        if now >= last_sub + verify_delay:
-                            t1wins = sum(1 for s in subs if s["user_id"] in t1 and s["submitted_result"] == 1)
-                            t2wins = sum(1 for s in subs if s["user_id"] in t2 and s["submitted_result"] == 1)
-                            winner = None
+                # Дедлайн итогов: ro + 2 минуты (тест: +5 сек). К дедлайну: все сдали и сходятся — бот завершает;
+                # иначе (хоть бы и 2-3 человека сдали) матч автоматически уходит хелперам на проверку.
+                if ro:
+                    verify_delay = 5 if ("is_test" in m.keys() and m["is_test"]) else 120
+                    if now >= ro + verify_delay:
+                        subs = conn.execute("SELECT * FROM match_players WHERE match_id=?", (mid,)).fetchall()
+                        t1 = json.loads(m["team1_ids"] or "[]")
+                        t2 = json.loads(m["team2_ids"] or "[]")
+                        t1wins = sum(1 for s in subs if s["user_id"] in t1 and s["submitted_result"] == 1)
+                        t2wins = sum(1 for s in subs if s["user_id"] in t2 and s["submitted_result"] == 1)
+                        winner = None
+                        if len(subs) >= len(t1) + len(t2) and len(t1) + len(t2) > 0:
                             if t1wins == len(t1) and t2wins == 0:
                                 winner = 1
                             elif t2wins == len(t2) and t1wins == 0:
                                 winner = 2
-                            if winner and ("is_test" in m.keys() and m["is_test"]):
-                                # Тестовый матч всегда уходит на проверку хелперу (так его можно проверить руками)
-                                conn.execute("UPDATE matches SET status='helper', helper_transfer_at=? WHERE id=?", (now, mid))
-                                conn.commit()
-                                _notify_helpers_check(conn, mid)
-                                continue
-                            if winner:
-                                try:
-                                    _apply_match_elo_db(conn, m, winner, None, "auto")
-                                except Exception as e:
-                                    log.warning("auto elo err: %s", e)
-                                conn.execute("UPDATE matches SET status='finished', winner_team=? WHERE id=?", (winner, mid))
-                                conn.commit()
-                                for u in t1 + t2:
-                                    try:
-                                        _d = conn.execute("SELECT COALESCE(SUM(delta),0) s FROM elo_log WHERE match_id=? AND user_id=?", (mid, u)).fetchone()["s"]
-                                        _win = (u in t1 and winner == 1) or (u in t2 and winner == 2)
-                                        notify(u, "match_result", "Итог матча", "Матч #%d · %s · Вы %s · ELO %+d" % (mid, m["map"] or "—", "выиграли" if _win else "проиграли", int(_d or 0)), {"match_id": mid, "win": _win, "elo_delta": int(_d or 0), "map": m["map"]}, 1)
-                                    except Exception:
-                                        pass
-                                continue
-                            # Не сходится или непонятно по скриншотам → хелперам на проверку
-                            conn.execute("UPDATE matches SET status='helper', helper_transfer_at=? WHERE id=?", (now, mid))
+                        if winner and not ("is_test" in m.keys() and m["is_test"]):
+                            try:
+                                _apply_match_elo_db(conn, m, winner, None, "auto")
+                            except Exception as e:
+                                log.warning("auto elo err: %s", e)
+                            conn.execute("UPDATE matches SET status='finished', winner_team=? WHERE id=?", (winner, mid))
                             conn.commit()
-                            _notify_helpers_check(conn, mid)
+                            for u in t1 + t2:
+                                try:
+                                    _d = conn.execute("SELECT COALESCE(SUM(delta),0) s FROM elo_log WHERE match_id=? AND user_id=?", (mid, u)).fetchone()["s"]
+                                    _win = (u in t1 and winner == 1) or (u in t2 and winner == 2)
+                                    notify(u, "match_result", "Итог матча", "Матч #%d · %s · Вы %s · ELO %+d" % (mid, m["map"] or "—", "выиграли" if _win else "проиграли", int(_d or 0)), {"match_id": mid, "win": _win, "elo_delta": int(_d or 0), "map": m["map"]}, 1)
+                                except Exception:
+                                    pass
                             continue
-                # transfer to helpers after delay
-                if ro and now >= ro + transfer_delay:
-                    conn.execute("UPDATE matches SET status='helper', helper_transfer_at=? WHERE id=?", (now, mid))
-                    conn.commit()
-                    _notify_helpers_check(conn, mid)
-                    for u in json.loads(m["team1_ids"] or "[]") + json.loads(m["team2_ids"] or "[]"):
-                        try:
-                            notify(u, "match_transferred", "Матч передан хелперам", "", {"match_id": mid}, 1)
-                        except Exception:
-                            pass
+                        conn.execute("UPDATE matches SET status='helper', helper_transfer_at=? WHERE id=?", (now, mid))
+                        conn.commit()
+                        _notify_helpers_check(conn, mid)
+                        for u in t1 + t2:
+                            try:
+                                notify(u, "match_transferred", "Матч передан хелперам", "Бот отправил матч на проверку хелперам.", {"match_id": mid}, 1)
+                            except Exception:
+                                pass
+                        continue
         conn.close()
     except Exception as e:
         log.warning("bg process_matches err: %s", e)

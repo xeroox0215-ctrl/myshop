@@ -276,6 +276,7 @@ function injectCloseX(name) {
     btn.addEventListener('click', async () => {
       if (target === 'leave') {
         if (!DEMO) { try { await api('POST', '/api/match/leave', {}); } catch(e){} }
+        state.currentMatchId = null; state.myMatch = null;
         showScreen('home');
       } else showScreen(target);
     });
@@ -485,6 +486,7 @@ SCREEN_RENDERERS.home = function () {
     if (!DEMO) {
       try {
         const r = await api('POST','/api/match/join', { mode: state.mode });
+        if (r.status === 200 && r.body.ok && r.body.match) { state.currentMatchId = r.body.match.id; state.myMatch = { id: r.body.match.id, status: r.body.match.status, mode: r.body.match.mode }; }
         if (!(r.status === 200 && r.body.ok)) {
           // Уже в матче/очереди — всё равно открываем поиск: он подтянет актуальное состояние матча
           if (r.body && r.body.error === 'already_in_match') { showScreen('search'); return; }
@@ -1558,8 +1560,18 @@ SCREEN_RENDERERS.helper = async function () {
         const t2n = ((m.teams_detail || {}).team2 || []).map(p => p.nick).join(', ');
         st2.textContent = (m.map || 'без карты') + ' · ' + (m.mode || '') + ' · К1: ' + t1n + ' · К2: ' + t2n +
           (m.status === 'finished' ? ' · Победитель: команда ' + (m.winner_team || '—') : '') +
+          (m.status === 'helper' ? ' · Ждёт проверки уже ' + Math.max(0, Math.floor((Date.now() / 1000) - (m.created_at || Date.now() / 1000)) / 60) + ' мин · создан ' + new Date((m.created_at || 0) * 1000).toLocaleTimeString('ru-RU') : '') +
           (m.status === 'running' ? ' · Итоги сдали: ' + (m.submitted_count || 0) + '/10' : '');
         card.appendChild(ht); card.appendChild(st2);
+        if (m.status === 'finished') {
+          const brow = el('div','row',''); brow.style.marginTop = '8px';
+          const openB = el('button','btn glass inline compact','ОТКРЫТЬ МАТЧ'); openB.style.flex = '1';
+          openB.addEventListener('click', (e) => { e.stopPropagation(); state.helperMatchId = m.id; SCREEN_RENDERERS.helper(); });
+          const interB = el('button','btn primary inline compact','ВМЕШАТЬСЯ'); interB.style.flex = '1';
+          interB.addEventListener('click', (e) => { e.stopPropagation(); state.helperMatchId = m.id; SCREEN_RENDERERS.helper(); });
+          brow.appendChild(openB); brow.appendChild(interB);
+          card.appendChild(brow);
+        }
         card.addEventListener('click', () => { state.helperMatchId = m.id; SCREEN_RENDERERS.helper(); });
         archiveBox.appendChild(card);
       };
@@ -2472,9 +2484,14 @@ SCREEN_RENDERERS.search = function () {
     const poll = async () => {
       if (document.hidden) return;
       try {
-        const {body} = await api('GET','/api/match/state' + (state.currentMatchId ? '?match_id=' + state.currentMatchId : ''));
+        let {body} = await api('GET', '/api/match/state');
+        if ((!body || !body.ok || !body.match) && state.currentMatchId) {
+          const r2 = await api('GET', '/api/match/state?match_id=' + state.currentMatchId);
+          body = r2.body;
+        }
         if (body && body.ok && body.match) {
           const m = body.match;
+          state.currentMatchId = m.id;
           const cnt = (m.team1||[]).length + (m.team2||[]).length;
           const elc = $('search-count');
           if (elc) elc.textContent = cnt;
@@ -2518,7 +2535,7 @@ SCREEN_RENDERERS.search = function () {
   const cancel = el('button', 'btn danger', 'ОТМЕНИТЬ');
   cancel.addEventListener('click', async () => {
     cancel.disabled = true;
-    try { const r = await api('POST', '/api/match/leave', {}); if (r.status === 200 && r.body.ok) { showScreen('home'); } else { toastError(r.body); cancel.disabled = false; } } catch(e){ toast('Ошибка соединения'); cancel.disabled = false; }
+    try { const r = await api('POST', '/api/match/leave', {}); if (r.status === 200 && r.body.ok) { state.currentMatchId = null; state.myMatch = null; showScreen('home'); } else { toastError(r.body); cancel.disabled = false; } } catch(e){ toast('Ошибка соединения'); cancel.disabled = false; }
   });
   root.appendChild(cancel);
 };
@@ -2663,8 +2680,15 @@ function stageFooter(m, opts) {
     wrap.appendChild(teamListEl(td.team1, 'Команда 1', m.host_id, m.confirmed));
     wrap.appendChild(teamListEl(td.team2, 'Команда 2', m.host_id, m.confirmed));
   }
-  wrap.appendChild(matchChatEl(m));
-  wrap.appendChild(supportBannerEl(m));
+  const allConfirmed = (m.confirmed || []).length >= 10 || !['found', 'confirming'].includes(m.status);
+  if (allConfirmed) {
+    wrap.appendChild(matchChatEl(m));
+    wrap.appendChild(supportBannerEl(m));
+  } else {
+    const hn = el('div',''); hn.style.cssText = 'text-align:center;font-size:12px;color:var(--muted)';
+    hn.textContent = 'Чат и поддержка откроются после подтверждения всех игроков';
+    wrap.appendChild(hn);
+  }
   return wrap;
 }
 function voteAvatarsEl(playersDetail, votes, choice) {
@@ -2756,6 +2780,16 @@ function patchStageScreen(screenName, m) {
     return ok;
   }
   if (screenName === 'match') {
+    // Структурные переходы требуют полного рендера (иначе спиннер «ждём код» висит после ввода кода):
+    const hasCodeCard = !!document.getElementById('match-code-val');
+    if (Boolean(m.room_code) !== hasCodeCard) return false;
+    const hasResForm = !!document.getElementById('res-kills');
+    const hasWaitBanner = !!document.getElementById('res-wait-title');
+    if (m.my_submitted && hasResForm) return false;
+    if (!m.my_submitted && hasWaitBanner && m.status === 'running') return false;
+    if (hasWaitBanner && String(state._patchHelperId || '') !== String(m.helper_id || '')) return false;
+    if (m.status === 'helper' && !hasWaitBanner && !hasResForm) return false;
+    state._patchHelperId = m.helper_id || '';
     setText('match-code-val', m.room_code || '—');
     { const _sc = $('res-count-text'); if (_sc) _sc.textContent = 'Итоги подтвердили ' + (m.submitted_count || 0) + '/10'; const _sf = $('res-progress-fill'); if (_sf) _sf.style.width = Math.min(100, (m.submitted_count || 0) * 10) + '%'; }
     const hostPlayers = (((m.teams_detail || {}).team1 || []).concat((m.teams_detail || {}).team2 || []));
@@ -3183,7 +3217,8 @@ SCREEN_RENDERERS.match = async function () {
     const progText = el('div',''); progText.id = 'res-count-text'; progText.style.cssText = 'font-size:13px;font-weight:700;margin-bottom:4px'; progText.textContent = 'Итоги подтвердили ' + (m.submitted_count || 0) + '/10';
     const progBar = el('div',''); progBar.style.cssText = 'height:8px;border-radius:4px;background:rgba(255,255,255,.1);overflow:hidden';
     const progFill = el('span',''); progFill.id = 'res-progress-fill'; progFill.style.cssText = 'display:block;height:100%;width:' + Math.min(100, (m.submitted_count || 0) * 10) + '%;background:linear-gradient(90deg,var(--accent),var(--amber));transition:width .6s';
-    progBar.appendChild(progFill); progWrap.appendChild(progText); progWrap.appendChild(progBar);
+    const waitNote = el('div',''); waitNote.id = 'res-wait-note'; waitNote.style.cssText = 'font-size:12px;color:var(--muted);margin-top:6px;line-height:1.45';
+    progBar.appendChild(progFill); progWrap.appendChild(progText); progWrap.appendChild(progBar); progWrap.appendChild(waitNote);
     durCard.appendChild(progWrap);
     root.appendChild(durCard);
     if (state._matchTick) clearInterval(state._matchTick);
@@ -3195,6 +3230,7 @@ SCREEN_RENDERERS.match = async function () {
       if (resIn) resIn.textContent = rl > 0 ? ('Итоги откроются через ' + Math.floor(rl / 60) + ':' + String(rl % 60).padStart(2, '0')) : 'Итоги уже можно отправить';
       const _sc = document.querySelector('#res-count-text'); if (_sc) _sc.textContent = 'Итоги подтвердили ' + (m.submitted_count || 0) + '/10';
       const _sf = document.querySelector('#res-progress-fill'); if (_sf) _sf.style.width = Math.min(100, (m.submitted_count || 0) * 10) + '%';
+      const _wn = document.querySelector('#res-wait-note'); if (_wn) { const _vl = m.verify_at ? Math.max(0, m.verify_at - now) : 0; _wn.textContent = _vl > 0 ? ('Ждём, пока все подтвердят итоги. Через ' + Math.floor(_vl / 60) + ':' + String(_vl % 60).padStart(2, '0') + ' бот автоматически отправит матч на проверку хелперам.') : 'Бот передаёт матч на проверку хелперам…'; }
       return rl;
     };
     tickDur();
@@ -3263,11 +3299,24 @@ SCREEN_RENDERERS.match = async function () {
             else { toastError(up.body); sendRes.disabled = false; return; }
           }
           const r = await api('POST', '/api/match/results', {match_id: m.id, result: picked, kills: parseInt(kv, 10), deaths: parseInt(dv, 10), screenshot: shotUrl});
-          if (r.status === 200 && r.body.ok) toast('Результат отправлен хелперу', 'success'); else { toastError(r.body); sendRes.disabled = false; }
+          if (r.status === 200 && r.body.ok) { toast('Итоги отправлены', 'success'); const _sv = captureViewState(); await SCREEN_RENDERERS.match(); restoreViewState(_sv); } else { toastError(r.body); sendRes.disabled = false; }
         } catch(e){ toast('Ошибка соединения'); sendRes.disabled = false; }
       });
       root.appendChild(sendRes);
     }
+  }
+  if (m.status === 'helper') {
+    const wb2 = el('div', 'glass', '');
+    wb2.style.cssText = 'padding:18px;display:flex;align-items:center;gap:14px;margin-top:8px';
+    const spin2 = el('div',''); spin2.style.cssText = 'flex:0 0 44px;width:44px;height:44px;border-radius:50%;border:4px solid rgba(255,122,26,.25);border-top-color:var(--accent);animation:spin 1s linear infinite';
+    const wcol2 = el('div',''); wcol2.style.cssText = 'flex:1;min-width:0;display:flex;flex-direction:column;gap:4px';
+    const wt1 = el('div',''); wt1.id = 'res-wait-title'; wt1.style.cssText = 'font-weight:900;font-size:16px';
+    const wt2 = el('div',''); wt2.style.cssText = 'font-size:13px;color:var(--muted);line-height:1.45';
+    if (m.helper_id) { wt1.textContent = 'Хелпер зашёл в матч'; wt2.textContent = 'Хелпер ' + (m.helper_nick || '') + ' проверяет результаты и скриншоты.'; }
+    else { wt1.textContent = 'Ожидаем хелперов'; wt2.textContent = 'Бот отправил матч на проверку. Хелпер проверит скриншоты и вынесет вердикт.'; }
+    wcol2.appendChild(wt1); wcol2.appendChild(wt2);
+    wb2.appendChild(spin2); wb2.appendChild(wcol2);
+    root.appendChild(wb2);
   }
   root.appendChild(stageFooter(m));
   startStagePoll('match');
