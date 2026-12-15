@@ -706,6 +706,7 @@ def user_profile(uid):
     auth = _require_auth()
     if isinstance(auth[1], tuple):
         return auth[1]
+    tid = auth[0][0]
     db = get_db()
     row = db.execute("SELECT * FROM users WHERE telegram_id=?", (uid,)).fetchone()
     if not row:
@@ -1885,10 +1886,10 @@ def dm_threads():
     items = []
     for r in rows:
         other = r["user_b"] if r["user_a"] == tid else r["user_a"]
-        u = db.execute("SELECT nick,avatar,level,short_id FROM users WHERE telegram_id=?", (other,)).fetchone()
+        u = db.execute("SELECT nick,avatar,level,short_id,is_banned FROM users WHERE telegram_id=?", (other,)).fetchone()
         last = db.execute("SELECT text,ts FROM dm_messages WHERE thread_id=? AND hidden=0 ORDER BY ts DESC LIMIT 1", (r["id"],)).fetchone()
         unread = db.execute("SELECT COUNT(*) c FROM dm_messages WHERE thread_id=? AND sender_id!=? AND read=0 AND hidden=0", (r["id"], tid)).fetchone()["c"]
-        items.append({"id": r["id"], "other_id": other, "other_nick": u["nick"] if u else "?", "other_avatar": (u["avatar"] if u else "") or "", "other_level": u["level"] if u else 1, "other_short_id": u["short_id"] if u else None, "last_text": last["text"] if last else "", "last_ts": last["ts"] if last else 0, "unread": unread})
+        items.append({"id": r["id"], "other_id": other, "other_nick": u["nick"] if u else "?", "other_avatar": (u["avatar"] if u else "") or "", "other_level": u["level"] if u else 1, "other_short_id": u["short_id"] if u else None, "other_is_banned": bool(u["is_banned"]) if u else False, "last_text": last["text"] if last else "", "last_ts": last["ts"] if last else 0, "unread": unread})
     return _json(True, items=items)
 
 
@@ -1940,7 +1941,9 @@ def dm_messages(tid_thread):
     q = "SELECT * FROM dm_messages WHERE thread_id=?" + ("" if is_staff else " AND hidden=0") + " ORDER BY ts ASC LIMIT 200"
     rows = db.execute(q, (tid_thread,)).fetchall()
     items = [{"id": r["id"], "sender_id": r["sender_id"], "text": r["text"], "attachment": r["attachment"], "ts": r["ts"], "read": r["read"], "hidden": int(r["hidden"] or 0)} for r in rows]
-    return _json(True, items=items)
+    other_id = t["user_b"] if t["user_a"] == tid else t["user_a"]
+    ou = db.execute("SELECT nick,is_banned,avatar,level FROM users WHERE telegram_id=?", (other_id,)).fetchone()
+    return _json(True, items=items, other_id=other_id, other_nick=ou["nick"] if ou else "?", other_is_banned=bool(ou["is_banned"]) if ou else False, other_avatar=(ou["avatar"] if ou else "") or "", other_level=ou["level"] if ou else 1)
 
 
 @bp.route("/api/dm/<int:tid_thread>/send", methods=["POST"])
@@ -1967,6 +1970,9 @@ def dm_send(tid_thread):
     if not t or (t["user_a"] != tid and t["user_b"] != tid):
         return _json(False, error="forbidden"), 403
     other = t["user_b"] if t["user_a"] == tid else t["user_a"]
+    # Собеседник забанен навсегда — чат аннулирован, писать ему нельзя (админ не блокируется).
+    if not has_role(role, "admin") and is_banned(other):
+        return _json(False, error="player_banned"), 403
     blocked = db.execute("SELECT 1 FROM blocks WHERE blocker_id=? AND blocked_id=?", (other, tid)).fetchone()
     if blocked:
         return _json(False, error="cannot_send"), 403
@@ -2038,9 +2044,9 @@ def users_search():
         return _json(True, items=[])
     db = get_db()
     rows = db.execute(
-        "SELECT telegram_id,short_id,nick,avatar,level,role FROM users WHERE telegram_id!=? AND (nick LIKE ? OR CAST(short_id AS TEXT)=? OR CAST(telegram_id AS TEXT)=?) ORDER BY elo DESC LIMIT 10",
+        "SELECT telegram_id,short_id,nick,avatar,level,role,is_banned FROM users WHERE telegram_id!=? AND (nick LIKE ? OR CAST(short_id AS TEXT)=? OR CAST(telegram_id AS TEXT)=?) ORDER BY elo DESC LIMIT 10",
         (tid, f"%{q}%", q, q)).fetchall()
-    items = [{"telegram_id": r["telegram_id"], "short_id": r["short_id"], "nick": r["nick"], "avatar": r["avatar"] or "", "level": r["level"], "role": r["role"]} for r in rows]
+    items = [{"telegram_id": r["telegram_id"], "short_id": r["short_id"], "nick": r["nick"], "avatar": r["avatar"] or "", "level": r["level"], "role": r["role"], "is_banned": bool(r["is_banned"])} for r in rows]
     return _json(True, items=items)
 
 

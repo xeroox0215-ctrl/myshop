@@ -134,6 +134,7 @@ const ERROR_MESSAGES = {
   empty: 'Введите текст сообщения.',
   already_in_match: 'Вы уже в матче или очереди.',
   blocked: 'Этот пользователь заблокирован.',
+  player_banned: 'Игрок заблокирован — написать ему нельзя.',
   cannot_send: 'Нельзя отправить сообщение этому пользователю.',
   cannot_leave: 'Нельзя выйти из матча.',
   duplicate: 'Такая жалоба уже есть.',
@@ -218,6 +219,7 @@ function showScreen(name) {
   if (name !== 'check' && state._cheatPoll) { clearInterval(state._cheatPoll); state._cheatPoll = null; }
   if (!['matchfound','mapvote','side','match'].includes(name) && typeof _stagePoll !== 'undefined' && _stagePoll) { clearInterval(_stagePoll); _stagePoll = null; }
   if (name !== 'matchadmin' && state._matchAdminPoll) { clearInterval(state._matchAdminPoll); state._matchAdminPoll = null; }
+  if (['matchfound','mapvote','side','match'].includes(name) && typeof hideMatchFoundBar === 'function') hideMatchFoundBar();
   if (name !== 'profile') state.profileViewId = null;
   document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
   const scr = $('screen-' + name);
@@ -227,11 +229,44 @@ function showScreen(name) {
   document.querySelectorAll('.nav-item').forEach(n => n.classList.toggle('active', n.dataset.nav === name));
   state.currentScreen = name;
   if (name !== 'search' && _matchPoll) { clearInterval(_matchPoll); _matchPoll = null; }
+  if (name !== 'search' && typeof _searchTick !== 'undefined' && _searchTick) { clearInterval(_searchTick); _searchTick = null; }
   // topbar скрыт на полноэкранных
   $('topbar').style.display = FULLSCREEN.has(name) ? 'none' : '';
   haptic();
   // рендер
   renderScreen(name);
+  injectCloseX(name);
+}
+
+// Крестик X: на всех панелях/модалках, где его ещё нет (полноэкранные экраны матча,
+// чат, профиль, тикеты и т.д.). Существующие кнопки «Закрыть» не дублируются.
+const CLOSE_X_TARGETS = { search:'leave', matchfound:'home', mapvote:'home', side:'home', match:'home', results:'home', check:'home', verdict:'home', matchadmin:'admin', helper:'more', admin:'more', dmchat:'dm', dm:'home', profile:'home', support:'home', ticket:'home', notif:'home' };
+function injectCloseX(name) {
+  const target = CLOSE_X_TARGETS[name];
+  if (!target) return;
+  const root = $('screen-' + name);
+  if (!root) return;
+  const add = () => {
+    if (state.currentScreen !== name) return;
+    if (root.querySelector('.screen-close-x') || root.querySelector('button[aria-label="Закрыть"]')) return;
+    const btn = el('button', 'screen-close-x', icon('close', 18));
+    btn.setAttribute('aria-label', 'Закрыть');
+    btn.addEventListener('click', async () => {
+      if (target === 'leave') {
+        if (!DEMO) { try { await api('POST', '/api/match/leave', {}); } catch(e){} }
+        showScreen('home');
+      } else showScreen(target);
+    });
+    root.insertBefore(btn, root.firstChild);
+  };
+  add();
+  setTimeout(add, 200);
+  setTimeout(add, 700);
+  if (state._closeObs) { state._closeObs.disconnect(); state._closeObs = null; }
+  if (typeof MutationObserver !== 'undefined') {
+    state._closeObs = new MutationObserver(() => add());
+    state._closeObs.observe(root, { childList: true });
+  }
 }
 
 function renderScreen(name) {
@@ -627,7 +662,12 @@ function openPurchaseSheet(title, price) {
   wrap.addEventListener('click', (e) => { if (e.target === wrap) wrap.remove(); });
   const sheet = el('div','glass','');
   sheet.style.cssText = 'width:100%;max-width:446px;padding:16px;display:flex;flex-direction:column;gap:10px;border-color:rgba(255,179,71,.45);animation:floaty .5s ease-in-out';
+  const hRow = el('div',''); hRow.style.cssText = 'display:flex;align-items:flex-start;justify-content:space-between;gap:8px';
   const h = el('div',''); h.style.cssText = 'font-weight:800;font-size:16px'; h.textContent = 'Оплата: ' + title;
+  const sheetX = el('button','screen-close-x static-x', icon('close', 18));
+  sheetX.setAttribute('aria-label', 'Закрыть');
+  sheetX.addEventListener('click', () => wrap.remove());
+  hRow.appendChild(h); hRow.appendChild(sheetX);
   const p = el('div',''); p.style.cssText = 'font-weight:800;font-size:15px;color:var(--amber);display:flex;align-items:center;gap:5px';
   p.innerHTML = icon('star',16) + '<span></span>'; p.querySelector('span').textContent = price + ' Telegram Stars';
   const t = el('div',''); t.style.cssText = 'font-size:13px;color:var(--muted);line-height:1.45';
@@ -641,7 +681,7 @@ function openPurchaseSheet(title, price) {
   const closeBtn = el('button','btn glass inline','ЗАКРЫТЬ');
   closeBtn.addEventListener('click', () => wrap.remove());
   row.appendChild(writeBtn); row.appendChild(closeBtn);
-  sheet.appendChild(h); sheet.appendChild(p); sheet.appendChild(t); sheet.appendChild(row);
+  sheet.appendChild(hRow); sheet.appendChild(p); sheet.appendChild(t); sheet.appendChild(row);
   wrap.appendChild(sheet);
   document.body.appendChild(wrap);
 }
@@ -685,18 +725,20 @@ SCREEN_RENDERERS.profile = async function () {
     bl.textContent = 'Он заблокирован у вас';
     card.prepend(bl);
   }
+  var _bannedOverlay = null;
   if (isBannedView) {
     const avImg = card.querySelector('img');
     if (avImg) avImg.style.filter = 'grayscale(1) brightness(.6)';
     const ov = el('div', 'glass banned-overlay', '');
-    const big = el('div', 'banned-big', 'Игрок заблокирован');
+    _bannedOverlay = ov;
+    const big = el('div', 'banned-big', 'Игрок Заблокирован');
     ov.appendChild(big);
     const det = el('div',''); det.style.cssText = 'font-size:13px;color:var(--muted);display:none;overflow-wrap:anywhere';
     det.textContent = viewActiveBan ? ('Причина: ' + (viewActiveBan.reason || 'не указана') + ' · Срок: ' + (viewActiveBan.expires_at ? ('до ' + new Date(viewActiveBan.expires_at * 1000).toLocaleString('ru-RU')) : 'навсегда')) : 'Причина не указана.';
     const detBtn = el('button', 'btn glass inline compact', 'ПОДРОБНОСТИ');
     detBtn.addEventListener('click', () => { det.style.display = det.style.display === 'none' ? '' : 'none'; });
     ov.appendChild(detBtn); ov.appendChild(det);
-    root.appendChild(ov);
+    // внизу профиля — после карточки/статистики/карт (см. ниже)
   }
   root.appendChild(card);
 
@@ -737,6 +779,8 @@ SCREEN_RENDERERS.profile = async function () {
   } else {
     root.appendChild(emptyState(icon('map',32), 'Нет данных'));
   }
+
+  if (_bannedOverlay) root.appendChild(_bannedOverlay);
 
   if (!viewUser) {
   // баннеры настроек
@@ -1545,10 +1589,10 @@ SCREEN_RENDERERS.dm = async function () {
         if (!items.length) { searchRes.appendChild(emptyState(icon('user',32), 'Не найдено')); return; }
         items.forEach(u => {
           const row = el('div', 'glass dm-row', '');
-          row.appendChild(dmAvatarEl(u.avatar, u.level));
+          row.appendChild(dmAvatarEl(u.avatar, u.level, u.is_banned));
           const b = el('div', 'dm-body', '');
-          const nm = el('div', 'dm-name', ''); nm.textContent = u.nick || '—';
-          const sb = el('div', '', ''); sb.style.cssText = 'font-size:12px;color:var(--muted)'; sb.textContent = 'ID ' + (u.short_id || '—');
+          const nm = el('div', 'dm-name', ''); nm.textContent = u.is_banned ? 'Игрок заблокирован' : (u.nick || '—');
+          const sb = el('div', '', ''); sb.style.cssText = 'font-size:12px;color:var(--muted)'; sb.textContent = u.is_banned ? 'заблокирован · ID ' + (u.short_id || '—') : 'ID ' + (u.short_id || '—');
           b.appendChild(nm); b.appendChild(sb); row.appendChild(b);
           row.addEventListener('click', async () => {
             const r = await api('POST', '/api/dm/open', {user_id: u.telegram_id});
@@ -1568,10 +1612,10 @@ SCREEN_RENDERERS.dm = async function () {
   if (!threads.length) listBox.appendChild(emptyState(icon('chat',32), 'Чатов пока нет. Найдите игрока выше.'));
   threads.forEach(th => {
     const row = el('div', 'glass dm-row', '');
-    row.appendChild(dmAvatarEl(th.other_avatar, th.other_level));
+    row.appendChild(dmAvatarEl(th.other_avatar, th.other_level, th.other_is_banned));
     const b = el('div', 'dm-body', '');
-    const nm = el('div', 'dm-name', ''); nm.textContent = th.other_nick || '—';
-    const lt = el('div', 'dm-last', ''); lt.textContent = th.last_text || 'Нет сообщений';
+    const nm = el('div', 'dm-name', ''); nm.textContent = th.other_is_banned ? 'Игрок заблокирован' : (th.other_nick || '—');
+    const lt = el('div', 'dm-last', ''); lt.textContent = th.other_is_banned ? 'заблокирован' : (th.last_text || 'Нет сообщений');
     b.appendChild(nm); b.appendChild(lt); row.appendChild(b);
     if (th.last_ts) {
       const tm = el('div', '', ''); tm.style.cssText = 'flex:0 0 auto;font-size:11px;color:var(--muted)';
@@ -1581,14 +1625,20 @@ SCREEN_RENDERERS.dm = async function () {
     if (th.unread > 0) { const bd = el('div', 'dm-badge', String(th.unread)); row.appendChild(bd); }
     row.addEventListener('click', () => {
       state.currentDm = th.id;
-      state.currentDmOther = {telegram_id: th.other_id, nick: th.other_nick, avatar: th.other_avatar, level: th.other_level};
+      state.currentDmOther = {telegram_id: th.other_id, nick: th.other_nick, avatar: th.other_avatar, level: th.other_level, is_banned: !!th.other_is_banned};
       showScreen('dmchat');
     });
     listBox.appendChild(row);
   });
 };
-function dmAvatarEl(avatar, level) {
+function dmAvatarEl(avatar, level, banned) {
   const wrap = el('div', ''); wrap.style.cssText = 'position:relative;width:48px;height:48px;flex:0 0 48px';
+  if (banned) {
+    const ph = el('div', ''); ph.style.cssText = 'width:48px;height:48px;border-radius:29%;background:rgba(255,255,255,.08);border:2px solid rgba(255,255,255,.15);display:flex;align-items:center;justify-content:center;color:var(--red)';
+    ph.innerHTML = icon('close', 22);
+    wrap.appendChild(ph);
+    return wrap;
+  }
   const img = el('img', ''); img.src = avatar || 'assets/avatar/flare-faceit-avatar.png';
   img.style.cssText = 'width:48px;height:48px;border-radius:29%;object-fit:cover;border:2px solid rgba(255,255,255,.2)';
   wrap.appendChild(img);
@@ -1606,21 +1656,29 @@ SCREEN_RENDERERS.dmchat = async function () {
   const other = state.currentDmOther || {};
   root.appendChild(el('div', 'screen-title', 'Чат'));
   if (DEMO || !tidThread) { root.appendChild(emptyState(icon('chat',32), 'Нет данных')); return; }
+  let msgs = [];
+  try { const {body} = await api('GET', '/api/dm/' + tidThread + '/messages'); if (body && body.ok) { msgs = body.items || []; if (body.other_id) other.is_banned = !!body.other_is_banned; if (body.other_nick) other.nick = body.other_nick; if (body.other_avatar !== undefined) other.avatar = body.other_avatar; if (body.other_level) other.level = body.other_level; } } catch(e){}
+  const isBannedOther = !!other.is_banned;
   const head = el('div', 'glass', '');
   head.style.cssText = 'padding:10px 12px;display:flex;align-items:center;gap:10px';
-  head.appendChild(dmAvatarEl(other.avatar, other.level));
+  head.appendChild(dmAvatarEl(other.avatar, other.level, isBannedOther));
   const hb = el('div', ''); hb.style.cssText = 'flex:1;min-width:0';
-  const hn = el('div', ''); hn.style.cssText = 'font-weight:800;font-size:15px;overflow-wrap:anywhere'; hn.textContent = other.nick || '—';
-  hb.appendChild(hn); head.appendChild(hb);
-  const blockBtn = el('button', 'btn glass inline compact', 'ЗАБЛОКИРОВАТЬ');
-  blockBtn.addEventListener('click', async () => {
-    try { const r = await api('POST', '/api/blocks', {target_id: other.telegram_id}); if (r.status === 200 && r.body.ok) { toast('Пользователь заблокирован', 'success'); showScreen('dm'); } else toastError(r.body); } catch(e){ toast('Ошибка соединения'); }
-  });
-  head.appendChild(blockBtn);
+  const hn = el('div', ''); hn.style.cssText = 'font-weight:800;font-size:15px;overflow-wrap:anywhere'; hn.textContent = isBannedOther ? 'Игрок заблокирован' : (other.nick || '—');
+  hb.appendChild(hn);
+  if (isBannedOther) { const hs = el('div', ''); hs.style.cssText = 'font-size:12px;color:var(--red);font-weight:700'; hs.textContent = 'заблокирован'; hb.appendChild(hs); }
+  head.appendChild(hb);
+  if (!isBannedOther) {
+    const blockBtn = el('button', 'btn glass inline compact', 'ЗАБЛОКИРОВАТЬ');
+    blockBtn.addEventListener('click', async () => {
+      try { const r = await api('POST', '/api/blocks', {target_id: other.telegram_id}); if (r.status === 200 && r.body.ok) { toast('Пользователь заблокирован', 'success'); showScreen('dm'); } else toastError(r.body); } catch(e){ toast('Ошибка соединения'); }
+    });
+    head.appendChild(blockBtn);
+  }
   root.appendChild(head);
-
-  let msgs = [];
-  try { const {body} = await api('GET', '/api/dm/' + tidThread + '/messages'); if (body && body.ok) msgs = body.items || []; } catch(e){}
+  if (isBannedOther) {
+    const bb = el('div', 'glass', ''); bb.style.cssText = 'padding:14px;text-align:center;font-weight:900;font-size:18px;color:var(--red);text-transform:uppercase;letter-spacing:.05em'; bb.textContent = 'Игрок Заблокирован';
+    root.appendChild(bb);
+  }
   const list = el('div', 'glass', '');
   list.id = 'dm-msg-list';
   list.style.cssText = 'padding:10px;display:flex;flex-direction:column;gap:8px;max-height:62vh;min-height:36vh;overflow:auto';
@@ -1665,24 +1723,26 @@ SCREEN_RENDERERS.dmchat = async function () {
   root.appendChild(list);
   setTimeout(() => { list.scrollTop = list.scrollHeight; }, 50);
 
-  const inp = el('textarea', 'input', ''); inp.id = 'dm-input'; inp.placeholder = 'Сообщение';
-  inp.style.cssText = 'min-height:52px;margin-top:8px;resize:none';
-  root.appendChild(inp);
-  const sendBtn = el('button', 'btn primary', 'ОТПРАВИТЬ');
-  sendBtn.style.marginTop = '8px';
-  sendBtn.addEventListener('click', async () => {
-    const text = inp.value.trim(); if (!text || sendBtn.disabled) return;
-    sendBtn.disabled = true;
-    try { const r = await api('POST', '/api/dm/' + tidThread + '/send', {text}); if (r.status === 200 && r.body.ok) { inp.value = ''; await SCREEN_RENDERERS.dmchat(); } else toastError(r.body); } catch(e){ toast('Ошибка соединения'); }
-    sendBtn.disabled = false;
-  });
-  root.appendChild(sendBtn);
+  if (!isBannedOther) {
+    const inp = el('textarea', 'input', ''); inp.id = 'dm-input'; inp.placeholder = 'Сообщение';
+    inp.style.cssText = 'min-height:52px;margin-top:8px;resize:none';
+    root.appendChild(inp);
+    const sendBtn = el('button', 'btn primary', 'ОТПРАВИТЬ');
+    sendBtn.style.marginTop = '8px';
+    sendBtn.addEventListener('click', async () => {
+      const text = inp.value.trim(); if (!text || sendBtn.disabled) return;
+      sendBtn.disabled = true;
+      try { const r = await api('POST', '/api/dm/' + tidThread + '/send', {text}); if (r.status === 200 && r.body.ok) { inp.value = ''; await SCREEN_RENDERERS.dmchat(); } else toastError(r.body); } catch(e){ toast('Ошибка соединения'); }
+      sendBtn.disabled = false;
+    });
+    root.appendChild(sendBtn);
+  }
   const back = el('button', 'btn glass', 'НАЗАД');
   back.style.marginTop = '8px';
   back.addEventListener('click', () => { if (state._dmPoll) { clearInterval(state._dmPoll); state._dmPoll = null; } showScreen('dm'); });
   root.appendChild(back);
 
-  state._dmSig = msgs.length + ':' + (msgs.length ? msgs[msgs.length - 1].id : 0);
+  state._dmSig = msgs.length + ':' + (msgs.length ? msgs[msgs.length - 1].id : 0) + ':' + (isBannedOther ? 1 : 0);
   if (state._dmPoll) clearInterval(state._dmPoll);
   state._dmPoll = setInterval(async () => {
     if (state.currentScreen !== 'dmchat' || state.currentDm !== tidThread) { clearInterval(state._dmPoll); state._dmPoll = null; return; }
@@ -1690,7 +1750,7 @@ SCREEN_RENDERERS.dmchat = async function () {
       const {body} = await api('GET', '/api/dm/' + tidThread + '/messages');
       if (!body || !body.ok) return;
       const nm = body.items || [];
-      const sig = nm.length + ':' + (nm.length ? nm[nm.length - 1].id : 0);
+      const sig = nm.length + ':' + (nm.length ? nm[nm.length - 1].id : 0) + ':' + (body.other_is_banned ? 1 : 0);
       if (sig === state._dmSig) return;
       state._dmSig = sig;
       await SCREEN_RENDERERS.dmchat();
@@ -1743,6 +1803,7 @@ SCREEN_RENDERERS.notif = async function () {
 
 // ---------- экраны матча ----------
 let _matchPoll = null;
+let _searchTick = null;
 SCREEN_RENDERERS.search = function () {
   const root = $('screen-search');
   root.innerHTML = '';
@@ -1756,13 +1817,22 @@ SCREEN_RENDERERS.search = function () {
     '<div class="search-capsule"><div class="search-capsule-core">' +
       '<div class="search-count-num"><span id="search-count">' + (DEMO ? '7' : '0') + '</span><span class="denom"> / 10</span></div>' +
       '<div class="search-count-label">игроков найдено</div>' +
+      '<div class="search-meta"><span id="search-timer">0:00</span><span class="search-meta-dot"></span><span><span id="search-elo">' + ((state.user && state.user.elo) || '—') + '</span> ELO</span></div>' +
       '<div class="search-progress"><span id="search-progress-fill" style="width:' + (DEMO ? '70' : '0') + '%"></span></div>' +
     '</div></div>' +
     '<div class="search-title">Ищем игроков\u2026</div>' +
     '<div class="search-sub">Подберём матч вашего уровня</div>';
   root.appendChild(ring);
   if (_matchPoll) clearInterval(_matchPoll);
+  if (typeof _searchTick !== 'undefined' && _searchTick) { clearInterval(_searchTick); _searchTick = null; }
   if (!DEMO) {
+    let searchCreatedAt = null;
+    const searchOpenedAt = Math.floor(Date.now() / 1000);
+    const fmtElapsed = (sec) => Math.floor(sec / 60) + ':' + String(Math.max(0, sec % 60)).padStart(2, '0');
+    _searchTick = setInterval(() => {
+      const t = $('search-timer'); if (!t) return;
+      t.textContent = fmtElapsed(Math.max(0, Math.floor(Date.now() / 1000) - (searchCreatedAt || searchOpenedAt)));
+    }, 1000);
     const poll = async () => {
       try {
         const {body} = await api('GET','/api/match/state');
@@ -1773,6 +1843,10 @@ SCREEN_RENDERERS.search = function () {
           if (elc) elc.textContent = cnt;
           const fill = $('search-progress-fill');
           if (fill) fill.style.width = Math.min(100, cnt * 10) + '%';
+          if (m.created_at) searchCreatedAt = m.created_at;
+          const elos = ((m.teams_detail || {}).team1 || []).concat((m.teams_detail || {}).team2 || []).map(p => p.elo || 0).filter(Boolean);
+          const eloEl = $('search-elo');
+          if (eloEl) eloEl.textContent = elos.length ? Math.round(elos.reduce((a, b) => a + b, 0) / elos.length) : ((state.user && state.user.elo) || '—');
           if (m.map_pool) state.mapPool = m.map_pool;
           if (m.status === 'found' || m.status === 'confirming') { showScreen('matchfound'); }
         }
@@ -1787,7 +1861,10 @@ SCREEN_RENDERERS.search = function () {
   if (pool.length === 0) root.appendChild(emptyState(icon('map',32), 'Нет данных'));
   else pool.forEach((m, i) => { const b = banner({ icon: icon('map',22), title: m, sub: 'В пуле', noChevron: true }); const ch = b.querySelector('.chev'); if (ch) ch.remove(); b.classList.add('floaty-card'); b.style.animationDelay = (i * 0.35) + 's'; root.appendChild(b); });
   const cancel = el('button', 'btn danger', 'ОТМЕНИТЬ');
-  cancel.addEventListener('click', () => showScreen('home'));
+  cancel.addEventListener('click', async () => {
+    cancel.disabled = true;
+    try { const r = await api('POST', '/api/match/leave', {}); if (r.status === 200 && r.body.ok) { showScreen('home'); } else { toastError(r.body); cancel.disabled = false; } } catch(e){ toast('Ошибка соединения'); cancel.disabled = false; }
+  });
   root.appendChild(cancel);
 };
 
@@ -1934,7 +2011,7 @@ SCREEN_RENDERERS.mapvote = async function () {
   Object.values(m.map_votes || {}).forEach(v => { counts[v] = (counts[v] || 0) + 1; });
   const pool = m.map_pool || state.mapPool || DEMO_MATCH.mapPool;
   const sub = el('div', ''); sub.style.cssText = 'font-size:13px;color:var(--muted);text-align:center';
-  sub.textContent = 'Команда 1 выбирает карту · матч до 13 раундов';
+  sub.textContent = (m.mode || 'Премьер') + ' · Премьер · команда 1 выбирает карту · матч до 13 раундов';
   root.appendChild(sub);
   const grid = el('div', 'grid2', '');
   pool.forEach(mn => {
@@ -1981,7 +2058,7 @@ SCREEN_RENDERERS.side = async function () {
   const counts = {};
   Object.values(m.side_votes || {}).forEach(v => { counts[v] = (counts[v] || 0) + 1; });
   const info = el('div', ''); info.style.cssText = 'font-size:13px;color:var(--muted);text-align:center';
-  info.textContent = 'Карта: ' + (m.map || '—') + ' · сторону выбирает команда 2';
+  info.textContent = 'Карта: ' + (m.map || '—') + ' · ' + (m.mode || 'Премьер') + ' · Премьер · до 13 раундов · сторону выбирает команда 2';
   root.appendChild(info);
   const wrap = el('div', 'row', '');
   ['КТ','Т'].forEach(side => {
@@ -2028,7 +2105,7 @@ SCREEN_RENDERERS.match = async function () {
   const mySide = m.side ? (myTeam === 1 ? (m.side === 'КТ' ? 'Т' : 'КТ') : m.side) : '—';
   const hostPlayer = ((m.teams_detail || {}).team1 || []).concat((m.teams_detail || {}).team2 || []).find(p => String(p.telegram_id) === String(m.host_id));
   const grid = el('div', 'grid2', '');
-  [['Режим', m.mode || '—'],['Раунды', '13'],['Сторона', mySide],['Карта', m.map || '—']].forEach(([k,v]) => {
+  [['Режим', m.mode || 'Премьер'],['Раунды', 'до 13'],['Сторона', mySide],['Премьер · Карта', m.map || '—']].forEach(([k,v]) => {
     const c = el('div', 'glass', ''); c.style.padding = '12px';
     const kk = el('div',''); kk.style.cssText = 'font-size:11px;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.1em'; kk.textContent = k;
     const vv = el('div',''); vv.style.cssText = 'font-weight:800;font-size:16px;margin-top:4px;overflow-wrap:anywhere'; vv.textContent = v;
@@ -2322,28 +2399,40 @@ style.textContent = '@keyframes spin { to { transform: rotate(360deg); } }';
 document.head.appendChild(style);
 
 // ---------- уведомление матч найден (бар) ----------
-function showMatchFoundBar(seconds) {
+function hideMatchFoundBar() {
   const host = $('match-found-bar-host');
-  host.innerHTML = '';
+  if (host) host.innerHTML = '';
+  if (state._mfBarIv) { clearInterval(state._mfBarIv); state._mfBarIv = null; }
+}
+function showMatchFoundBar(seconds) {
+  hideMatchFoundBar();
+  const host = $('match-found-bar-host');
   const bar = el('div', 'match-found-bar', '');
-  bar.innerHTML = '<div class="title">Матч найден</div><div class="sub">Подтверди участие</div>' +
-    '<div style="font-size:12px;color:var(--muted);margin-top:2px">Осталось ' + seconds + ' с</div>' +
+  bar.innerHTML = '<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px">' +
+      '<div><div class="title">Матч найден</div><div class="sub">Подтверди участие · карта, сторона и код — внутри</div></div>' +
+      '<button class="mf-close" aria-label="Закрыть уведомление">✕</button></div>' +
+    '<div class="mf-left" style="font-size:12px;color:var(--muted);margin-top:2px">Осталось ' + seconds + ' с</div>' +
     '<div class="timebar"><span id="mf-timebar"></span></div>' +
-    '<button class="btn primary" style="margin-top:8px">Открыть</button>';
+    '<button class="btn primary mf-open" style="margin-top:8px">Открыть</button>';
   host.appendChild(bar);
-  const openBtn = bar.querySelector('button');
-  if (openBtn) openBtn.addEventListener('click', () => showScreen('matchfound'));
+  const closeBtn = bar.querySelector('.mf-close');
+  if (closeBtn) closeBtn.addEventListener('click', () => hideMatchFoundBar());
+  const openBtn = bar.querySelector('.mf-open');
+  if (openBtn) openBtn.addEventListener('click', async () => {
+    hideMatchFoundBar();
+    const m = await fetchMyMatch();
+    showScreen((m && matchNextScreen(m)) || 'matchfound');
+  });
   const span = $('mf-timebar');
   let left = seconds;
-  const iv = setInterval(() => {
+  state._mfBarIv = setInterval(() => {
     left -= 1;
-    if (left <= 0) { clearInterval(iv); host.innerHTML = ''; return; }
-    const elSub = bar.querySelector('div:nth-child(3)');
+    if (left <= 0) { hideMatchFoundBar(); return; }
+    const elSub = bar.querySelector('.mf-left');
     if (elSub) elSub.textContent = 'Осталось ' + left + ' с';
     if (span) span.style.width = (left / seconds * 100) + '%';
   }, 1000);
   if (span) span.style.width = '100%';
-  // звук "матч найден" — отдельный вызов, логику можно добавить позже
   playMatchFoundSound();
 }
 let _matchSoundAt = 0;
