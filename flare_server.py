@@ -63,6 +63,7 @@ CONFIG_DEFAULTS = {
     "chsp_appeal_cooldown_days": "30",
     "stuck_minutes": "15",
     "ocr_enabled": "false",
+    "developer_ids": str(DEVELOPER_ID) if DEVELOPER_ID else "",
     "result_delay_minutes": "8",
     "host_start_delay_sec": "120",
 }
@@ -493,7 +494,7 @@ def _verify_test_session(token):
             return None
         db = get_db()
         arow = db.execute("SELECT role FROM users WHERE telegram_id=?", (admin_tid,)).fetchone()
-        if not arow or not has_role(arow["role"], "admin"):
+        if not arow or not is_developer_id(admin_tid, arow["role"]):
             return None
         brow = db.execute("SELECT telegram_id FROM users WHERE telegram_id=?", (bot_tid,)).fetchone()
         if not brow:
@@ -582,6 +583,24 @@ def _expire_bans_mutes(db, uid):
     active_mute = db.execute("SELECT 1 FROM mutes WHERE user_id=? AND (expires_at=0 OR expires_at>?)", (uid, now)).fetchone()
     db.execute("UPDATE users SET is_muted=? WHERE telegram_id=?", (1 if active_mute else 0, uid))
     db.commit()
+
+
+def _developer_ids():
+    raw = cfg("developer_ids", "") or ""
+    out = set()
+    for part in str(raw).replace(";", ",").split(","):
+        part = part.strip()
+        if part.isdigit():
+            out.add(int(part))
+    return out
+
+
+def is_developer_id(tid, role):
+    """Главный разработчик: роль developer ИЛИ telegram_id в config developer_ids."""
+    try:
+        return role == "developer" or int(tid) in _developer_ids()
+    except Exception:
+        return role == "developer"
 
 
 def has_role(role, minimum):
@@ -2865,13 +2884,13 @@ def ticket_archive(tik):
 
 @bp.route("/api/tickets/<int:tik>/delete", methods=["POST"])
 def ticket_delete(tik):
-    """Мягкое удаление заявки: только developer. Сообщения и audit_log остаются в базе."""
-    auth = _require_role("developer")
+    """Мягкое удаление заявки: только главный разработчик (config developer_ids). Сообщения и audit_log остаются в базе."""
+    auth = _require_auth()
     if isinstance(auth[1], tuple):
         return auth[1]
     tid, role, row = auth[0]
-    if tid == "demo":
-        return _json(False, error="demo_readonly"), 403
+    if tid == "demo" or not is_developer_id(tid, role):
+        return _json(False, error="forbidden"), 403
     db = get_db()
     t = db.execute("SELECT * FROM tickets WHERE id=?", (tik,)).fetchone()
     if not t:
@@ -3267,12 +3286,12 @@ def admin_testbot():
 
 @bp.route("/api/admin/testbot/session", methods=["POST"])
 def admin_testbot_session():
-    """Выдать админу сессию входа за тестового бота на 1 час (HMAC-токен). Только admin/developer."""
+    """Вход под чужим (тестовым ботом) аккаунтом: только developer (config developer_ids), каждый вход в audit_log."""
     auth = _require_role("admin")
     if isinstance(auth[1], tuple):
         return auth[1]
     tid, role, row = auth[0]
-    if tid == "demo":
+    if tid == "demo" or not is_developer_id(tid, role):
         return _json(False, error="forbidden"), 403
     data = request.get_json(silent=True) or {}
     bot_tid = data.get("telegram_id")
@@ -3284,6 +3303,7 @@ def admin_testbot_session():
     if not db.execute("SELECT telegram_id FROM users WHERE telegram_id=?", (bot_tid,)).fetchone():
         return _json(False, error="not_found"), 404
     exp = int(time.time()) + 3600
+    audit(tid, "testbot_login", bot_tid, None, {"expires_at": exp})
     return _json(True, token=_test_session_token(tid, bot_tid, exp), expires_at=exp, telegram_id=bot_tid)
 
 
@@ -3318,7 +3338,12 @@ def admin_role():
     new_role = data.get("role")
     if new_role not in ("player", "helper", "admin", "developer"):
         return _json(False, error="bad_role"), 400
-    # only developer can grant developer
+    if not target or str(target) == str(tid):
+        return _json(False, error="bad_target"), 400
+    # выдавать роль выше своей нельзя (admin не выдаёт developer и т.д.)
+    _rank = {"player": 0, "helper": 1, "admin": 2, "developer": 3}
+    if _rank.get(new_role, 99) > _rank.get(role, 0):
+        return _json(False, error="forbidden"), 403
     if new_role == "developer" and role != "developer":
         return _json(False, error="forbidden"), 403
     db = get_db()
@@ -3340,7 +3365,9 @@ def admin_elo():
         return _json(True)
     data = request.get_json(silent=True) or {}
     target = data.get("target_id")
-    reason = data.get("reason", "")
+    reason = str(data.get("reason") or "").strip()
+    if not reason:
+        return _json(False, error="reason_required"), 400
     db = get_db()
     before = db.execute("SELECT elo FROM users WHERE telegram_id=?", (target,)).fetchone()["elo"]
     if "amount" in data and data.get("amount") not in (None, ""):

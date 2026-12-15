@@ -361,6 +361,7 @@ async function loadMe() {
       try { const cfg2 = await api('GET', '/api/config'); if (cfg2.body && cfg2.body.ok && cfg2.body.config) state._config = cfg2.body.config; } catch(e){}
       if (state.chsp && state.chsp.active && state.currentScreen !== 'chsp' && state.currentScreen !== 'ticket') showScreen('chsp');
       state.user.is_banned = u.is_banned; state.user.is_muted = u.is_muted;
+      { const eb = $('exit-bot-btn'); if (eb && localStorage.getItem('flare_test_session')) eb.textContent = 'Вы вошли как ' + (u.nick || 'бот') + ' — выйти'; }
       updateTopbar();
       // re-render current screen
       renderScreen(state.currentScreen);
@@ -561,6 +562,11 @@ function ticketStatusColor(s) {
   if (s === 'in_progress') return 'var(--accent)';
   if (s === 'closed') return 'var(--red)';
   return 'var(--muted)';
+}
+function isDevClient() {
+  if (state.role === 'developer') return true;
+  const raw = (state._config && state._config.developer_ids) || '';
+  return String(raw).split(/[;,]/).map(x => x.trim()).filter(Boolean).includes(String(state.user.tgId || ''));
 }
 function openUserProfile(uid) {
   if (!uid || DEMO) return;
@@ -1611,6 +1617,7 @@ SCREEN_RENDERERS.admin = async function () {
     root.appendChild(head);
   }
   if (DEMO) { root.appendChild(emptyState(icon('shield',32), 'Демо-режим')); return; }
+  if (state.role !== 'admin' && state.role !== 'developer') { root.appendChild(emptyState(icon('shield',32), 'Нет доступа к админ-панели')); const bk = el('button','btn glass','НАЗАД'); bk.style.marginTop = '8px'; bk.addEventListener('click', () => showScreen('more')); root.appendChild(bk); return; }
   // Ручной запуск матча: админ создаёт матч в поиске и смотрит панель матча целиком.
   {
     root.appendChild(makeSection('Матч'));
@@ -1667,8 +1674,8 @@ SCREEN_RENDERERS.admin = async function () {
     root.appendChild(startCard);
   }
   // Тестовый бот: создать игрока и переключаться аккаунтами для проверки бана/мута/проверки читов.
-  // Раздел виден в админке всегда; действия работают только при TEST_MODE=1 на сервере (сервер проверяет).
-  {
+  // Вход под чужим аккаунтом («Войти как бота») — только developer (config developer_ids).
+  if (DEMO || isDevClient()) {
     root.appendChild(makeSection('Тестовый бот'));
     const botCard = el('div','glass','');
     botCard.style.cssText = 'padding:14px;display:flex;flex-direction:column;gap:8px';
@@ -1780,19 +1787,25 @@ SCREEN_RENDERERS.admin = async function () {
         });
         const roleBtn = el('button', 'btn glass inline compact', 'РОЛЬ');
         roleBtn.addEventListener('click', async () => {
+          if (!roleBtn._armed) { roleBtn._armed = true; roleBtn.textContent = 'ВЫ УВЕРЕНЫ?'; setTimeout(() => { roleBtn._armed = false; roleBtn.textContent = 'РОЛЬ'; }, 5000); return; }
+          roleBtn.disabled = true;
           try { const {status,body} = await api('POST','/api/admin/role',{target_id: u.telegram_id, role: roleValue});
-            if (status===200 && body.ok) { toast('Роль изменена', 'success'); SCREEN_RENDERERS.admin(); } else toastError(body); } catch(e){ toast('Ошибка соединения'); }
+            if (status===200 && body.ok) { toast('Роль изменена', 'success'); SCREEN_RENDERERS.admin(); } else { toastError(body); roleBtn.disabled = false; roleBtn._armed = false; roleBtn.textContent = 'РОЛЬ'; } } catch(e){ toast('Ошибка соединения'); roleBtn.disabled = false; }
         });
         roleRow.appendChild(roleChips); roleRow.appendChild(roleBtn);
         card.appendChild(roleRow);
         // elo change
         const eloRow = el('div', 'admin-row', '');
         const eloInp = el('input', 'input compact', ''); eloInp.placeholder = 'Сколько ELO выдать'; eloInp.style.cssText = 'flex:1;min-width:0';
+        const eloReason = el('input', 'input compact', ''); eloReason.placeholder = 'Причина выдачи *'; eloReason.style.cssText = 'flex:1;min-width:0';
+        eloRow.appendChild(eloReason);
         const eloBtn = el('button', 'btn glass inline compact', 'ВЫДАТЬ');
         eloBtn.addEventListener('click', async () => {
           const v = parseInt(eloInp.value,10); if (isNaN(v)) { toast('Введите число'); return; }
-          try { const {status,body} = await api('POST','/api/admin/elo',{target_id: u.telegram_id, amount: v, reason: 'admin'});
-            if (status===200 && body.ok) { toast('ELO выдан', 'success'); SCREEN_RENDERERS.admin(); } else toastError(body); } catch(e){ toast('Ошибка соединения'); }
+          const rsn = eloReason.value.trim(); if (!rsn) { toast('Укажите причину выдачи ELO'); return; }
+          eloBtn.disabled = true;
+          try { const {status,body} = await api('POST','/api/admin/elo',{target_id: u.telegram_id, amount: v, reason: rsn});
+            if (status===200 && body.ok) { toast('ELO выдан', 'success'); SCREEN_RENDERERS.admin(); } else { toastError(body); eloBtn.disabled = false; } } catch(e){ toast('Ошибка соединения'); eloBtn.disabled = false; }
         });
         eloRow.appendChild(eloInp); eloRow.appendChild(eloBtn);
         card.appendChild(eloRow);
@@ -2146,7 +2159,7 @@ SCREEN_RENDERERS.ticket = async function () {
     });
     root.appendChild(archBtn);
   }
-  if (state.role === 'developer' && !archived) {
+  if (isDevClient() && !archived) {
     const delBtn = el('button','btn danger','УДАЛИТЬ ЗАЯВКУ');
     delBtn.style.marginTop = '8px';
     delBtn.addEventListener('click', async () => {
@@ -3925,6 +3938,7 @@ async function init() {
   const exitBotBtn = $('exit-bot-btn');
   if (exitBotBtn && (localStorage.getItem('flare_test_session') || (IS_TEST && localStorage.getItem('flare_test_user')))) {
     exitBotBtn.style.display = 'flex';
+    exitBotBtn.textContent = 'Вы вошли как ' + (state.user.name || 'бот') + ' — выйти';
     exitBotBtn.addEventListener('click', () => {
       localStorage.removeItem('flare_test_session');
       localStorage.removeItem('flare_test_user');
