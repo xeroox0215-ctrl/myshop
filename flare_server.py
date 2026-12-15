@@ -3223,6 +3223,19 @@ def promo_apply():
     return _json(True, type=pc["type"], value=pc["value"])
 
 
+@bp.route("/api/promo/mine")
+def promo_mine():
+    auth = _require_auth()
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True, items=[])
+    db = get_db()
+    rows = db.execute("SELECT u.code, u.ts, p.type, p.value FROM promo_uses u LEFT JOIN promo_codes p ON p.code=u.code WHERE u.user_id=? ORDER BY u.id DESC LIMIT 50", (tid,)).fetchall()
+    return _json(True, items=[{"code": r["code"], "type": r["type"], "value": r["value"], "ts": r["ts"]} for r in rows])
+
+
 # ---- orders / shop ----
 @bp.route("/api/orders", methods=["POST"])
 def order_create():

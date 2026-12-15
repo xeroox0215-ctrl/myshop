@@ -1426,6 +1426,69 @@ SCREEN_RENDERERS.psettings = async function () {
   finish();
 };
 
+// ---------- экран: Промокод ----------
+SCREEN_RENDERERS.promo = async function () {
+  const root = $('screen-promo');
+  root.innerHTML = '';
+  root.appendChild(el('div', 'screen-title', 'Промокод'));
+  if (DEMO) { root.appendChild(emptyState(icon('gift',32), 'Демо-режим')); return; }
+  const card = el('div','glass','');
+  card.style.cssText = 'padding:20px;display:flex;flex-direction:column;gap:12px';
+  const hint = el('div',''); hint.style.cssText = 'font-size:13px;color:var(--muted);line-height:1.5';
+  hint.textContent = 'Введите код из рассылки или от администрации — награда применится сразу.';
+  card.appendChild(hint);
+  const inp = el('input','input','');
+  inp.id = 'promo-code-input';
+  inp.placeholder = 'ПРОМОКОД';
+  inp.style.cssText = 'text-transform:uppercase;text-align:center;font-size:20px;font-weight:800;letter-spacing:.14em;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;padding:16px 12px';
+  inp.setAttribute('autocapitalize', 'characters');
+  inp.setAttribute('autocomplete', 'off');
+  card.appendChild(inp);
+  const result = el('div',''); result.style.cssText = 'display:none';
+  if (state._promoSuccess) { result.style.cssText = 'padding:14px;border-radius:16px;border:1.5px solid rgba(52,211,153,.55);background:rgba(52,211,153,.13);color:var(--green);font-weight:800;text-align:center;line-height:1.5'; result.textContent = state._promoSuccess; }
+  card.appendChild(result);
+  const btn = el('button','btn primary','АКТИВИРОВАТЬ');
+  btn.addEventListener('click', async () => {
+    const code = inp.value.trim().toUpperCase();
+    result.style.display = 'none';
+    if (!code) { toast('Введите промокод'); return; }
+    btn.disabled = true;
+    try {
+      const r = await api('POST', '/api/promo/apply', {code});
+      result.style.display = '';
+      if (r.status === 200 && r.body.ok) {
+        const reward = r.body.type === 'discount' ? ('Скидка ' + r.body.value + '%') : (r.body.type === 'premium' ? ('Премиум: ' + r.body.value) : (r.body.value || 'награда'));
+        result.style.cssText = 'padding:14px;border-radius:16px;border:1.5px solid rgba(52,211,153,.55);background:rgba(52,211,153,.13);color:var(--green);font-weight:800;text-align:center;line-height:1.5';
+        result.textContent = 'Промокод применён! Награда: ' + reward;
+        state._promoSuccess = result.textContent;
+        inp.value = '';
+        SCREEN_RENDERERS.promo();
+      } else {
+        result.style.cssText = 'padding:14px;border-radius:16px;border:1.5px solid rgba(255,74,61,.55);background:rgba(255,74,61,.12);color:var(--red);font-weight:700;text-align:center;line-height:1.5';
+        result.textContent = errText(r.body);
+      }
+    } catch(e){
+      result.style.display = '';
+      result.style.cssText = 'padding:14px;border-radius:16px;border:1.5px solid rgba(255,74,61,.55);background:rgba(255,74,61,.12);color:var(--red);font-weight:700;text-align:center;line-height:1.5';
+      result.textContent = 'Ошибка соединения. Повторите позже.';
+    }
+    btn.disabled = false;
+  });
+  card.appendChild(btn);
+  root.appendChild(card);
+  root.appendChild(makeSection('Ранее активированные'));
+  try {
+    const {body} = await api('GET', '/api/promo/mine');
+    const items = (body && body.ok) ? (body.items || []) : [];
+    if (!items.length) root.appendChild(emptyState(icon('gift',32), 'Активированных промокодов пока нет'));
+    items.forEach(it => {
+      const b = banner({ icon: icon('gift',22), title: it.code || '', sub: ((it.type === 'discount' ? 'Скидка ' + it.value + '%' : (it.type === 'premium' ? 'Премиум: ' + it.value : (it.value || ''))) + (it.ts ? ' · ' + new Date(it.ts * 1000).toLocaleDateString('ru-RU') : '')), noChevron: true });
+      const ch = b.querySelector('.chev'); if (ch) ch.remove();
+      root.appendChild(b);
+    });
+  } catch(e){ root.appendChild(emptyState(icon('gift',32), 'Не удалось загрузить историю')); }
+};
+
 // ---------- экран: Ещё ----------
 SCREEN_RENDERERS.more = function () {
   const root = $('screen-more');
@@ -1433,11 +1496,7 @@ SCREEN_RENDERERS.more = function () {
   root.appendChild(el('div', 'screen-title', 'Ещё'));
   const items = [
     { icon: icon('chat',22), title: 'Поддержка 24/7', sub: 'Чат с оператором', action: () => showScreen('support') },
-    { icon: icon('gift',22), title: 'Промокод', sub: 'Активировать код', action: async () => {
-      const code = prompt('Введите промокод');
-      if (!code) return;
-      try { const {status,body} = await api('POST','/api/promo/apply',{code: code.trim()}); if (status===200 && body.ok) toast('Промокод применён', 'success'); else toast((body && body.error) || 'Ошибка'); } catch(e){ toast('Ошибка'); }
-    } },
+    { icon: icon('gift',22), title: 'Промокод', sub: 'Активировать код', action: () => showScreen('promo') },
     { icon: icon('clock',22), title: 'История матчей', sub: 'Все ваши матчи', action: () => toast('Скоро') },
     { icon: icon('info',22), title: 'О нас', sub: 'Flare Faceit', action: () => toast('Flare Faceit — FACEIT-подобный матчмейкинг в Telegram') },
     { icon: icon('shield',22), title: 'Правила', sub: 'Правила сервера', action: () => toast('Правила сервера: читы запрещены, уважайте игроков') }
