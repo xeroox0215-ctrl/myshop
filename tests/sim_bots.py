@@ -83,7 +83,7 @@ def main():
     s, b = call("POST", "/api/admin/match/test", {"mode": "Премьер", "with_admin": True}, user=ADMIN)
     m = b.get("match") or {}
     mid9 = m.get("id"); mids.append(mid9)
-    step("admin creates with_admin match", ok(s, b) and ADMIN in (m.get("team1") or []))
+    step("admin creates with_admin match (admin in either team)", ok(s, b) and ADMIN in ((m.get("team1") or []) + (m.get("team2") or [])))
     step("9 bots + admin = 10", len((m.get("team1") or []) + (m.get("team2") or [])) == 10)
     failed = [n for n, c in results if not c]
     print(f"\nTotal steps: {len(results)}, failed: {len(failed)}")

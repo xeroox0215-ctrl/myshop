@@ -64,6 +64,7 @@ CONFIG_DEFAULTS = {
     "stuck_minutes": "15",
     "ocr_enabled": "false",
     "result_delay_minutes": "8",
+    "host_start_delay_sec": "120",
 }
 
 _db_lock = threading.Lock()
@@ -90,7 +91,7 @@ def init_db():
     conn.executescript(SCHEMA_SQL)
     conn.commit()
     # migrations (add columns if missing)
-    for col, typ in (("map_vote_at", "INTEGER"), ("side_vote_at", "INTEGER"), ("host_deadline_at", "INTEGER"), ("found_at", "INTEGER"), ("queued_at", "TEXT"), ("is_test", "INTEGER"), ("started_at", "INTEGER")):
+    for col, typ in (("map_vote_at", "INTEGER"), ("side_vote_at", "INTEGER"), ("host_deadline_at", "INTEGER"), ("found_at", "INTEGER"), ("queued_at", "TEXT"), ("is_test", "INTEGER"), ("started_at", "INTEGER"), ("vote_map_team", "INTEGER")):
         try:
             conn.execute(f"ALTER TABLE matches ADD COLUMN {col} {typ}")
             conn.commit()
@@ -174,6 +175,7 @@ CREATE TABLE IF NOT EXISTS matches (
   code_at INTEGER,
   results_open_at INTEGER,
   started_at INTEGER,
+  vote_map_team INTEGER DEFAULT 1,
   helper_transfer_at INTEGER,
   winner_team INTEGER,
   elo_applied INTEGER DEFAULT 0,
@@ -1230,6 +1232,33 @@ def helper_nick_of(db, hid):
     return r["nick"] if r else None
 
 
+def _pick_host(db, allp):
+    """Хост: игрок с максимальным ELO (опытный), при равенстве — случайный из лидеров."""
+    import random as _rnd
+    best = None; leaders = []
+    for uid in allp:
+        r = db.execute("SELECT elo FROM users WHERE telegram_id=?", (uid,)).fetchone()
+        elo = r["elo"] if r else 0
+        if best is None or elo > best:
+            best = elo; leaders = [uid]
+        elif elo == best:
+            leaders.append(uid)
+    return _rnd.choice(leaders) if leaders else None
+
+
+def _vote_teams(m):
+    """(номер команды карты, ids команды карты, ids команды стороны)"""
+    t1 = json.loads(m["team1_ids"] or "[]"); t2 = json.loads(m["team2_ids"] or "[]")
+    mt = m["vote_map_team"] if "vote_map_team" in m.keys() and m["vote_map_team"] else 1
+    if mt == 2:
+        return 2, t2, t1
+    return 1, t1, t2
+
+
+def _start_delay(m):
+    return 5 if ("is_test" in m.keys() and m["is_test"]) else cfg_int("host_start_delay_sec", 120)
+
+
 def _return_to_queue(db, uid, mode, now=None):
     """Вернуть игрока в поиск: в существующий searching того же режима или новый."""
     now = now or int(time.time())
@@ -1281,6 +1310,7 @@ def _match_to_dict(m, db, viewer_id=None):
             u = db.execute("SELECT nick,elo,level,avatar,is_bot FROM users WHERE telegram_id=?", (uid,)).fetchone()
             out.append({"telegram_id": uid, "nick": u["nick"] if u else "?", "elo": u["elo"] if u else 0, "level": u["level"] if u else 1, "avatar": (u["avatar"] if u else "") or "", "is_bot": bool(u["is_bot"]) if "is_bot" in u.keys() else False})
         return out
+    _code_at = m["code_at"] if "code_at" in m.keys() else None
     queued_at_map = json.loads(m["queued_at"] or "{}")
     viewer_queued_at = None
     if viewer_id is not None:
@@ -1302,6 +1332,8 @@ def _match_to_dict(m, db, viewer_id=None):
         "code_at": m["code_at"],
         "results_open_at": m["results_open_at"],
         "started_at": m["started_at"] if "started_at" in m.keys() else None,
+        "vote_map_team": (m["vote_map_team"] if "vote_map_team" in m.keys() and m["vote_map_team"] else 1),
+        "start_available_at": (_code_at + _start_delay(m)) if _code_at else None,
         "helper_transfer_at": m["helper_transfer_at"],
         "map_vote_at": m["map_vote_at"] if "map_vote_at" in m.keys() else None,
         "side_vote_at": m["side_vote_at"] if "side_vote_at" in m.keys() else None,
@@ -1507,16 +1539,9 @@ def match_confirm():
         new_status = "mapvote"
         now = int(time.time())
         db.execute("UPDATE matches SET map_vote_at=? WHERE id=? AND map_vote_at IS NULL", (now, mid))
-        # assign host: most matches played, tie random
+        # assign host: максимальный ELO (опытный игрок), при равенстве — случайно
         if m["host_id"] is None:
-            import random
-            counts = []
-            for uid in allp:
-                st = db.execute("SELECT matches FROM user_stats WHERE user_id=?", (uid,)).fetchone()
-                counts.append((st["matches"] if st else 0, uid))
-            maxc = max(c for c, _ in counts)
-            candidates = [u for c, u in counts if c == maxc]
-            host = random.choice(candidates)
+            host = _pick_host(db, allp)
             db.execute("UPDATE matches SET host_id=? WHERE id=?", (host, mid))
             _hnick = db.execute("SELECT nick FROM users WHERE telegram_id=?", (host,)).fetchone()
             _match_chat_system(db, mid, "Хост выбран: " + ((_hnick["nick"] if _hnick else "?") or "?"))
@@ -1620,14 +1645,15 @@ def match_vote_map():
         return _json(False, error="bad_state"), 409
     if vote not in get_map_pool():
         return _json(False, error="invalid_map"), 400
-    if tid not in json.loads(m["team1_ids"] or "[]"):
+    _mt, _map_team, _side_team = _vote_teams(m)
+    if tid not in _map_team:
         return _json(False, error="forbidden"), 403
     votes = json.loads(m["map_votes"] or "{}")
     votes[str(tid)] = vote
     db.execute("UPDATE matches SET map_votes=? WHERE id=?", (json.dumps(votes), mid))
     db.commit()
-    # resolve if all team1 voted
-    t1 = json.loads(m["team1_ids"])
+    # resolve if all map-team voted
+    t1 = _map_team
     if all(str(u) in votes for u in t1) and len(t1) > 0:
         # pick map
         from collections import Counter
@@ -1663,13 +1689,14 @@ def match_vote_side():
         return _json(False, error="bad_state"), 409
     if vote not in ("КТ", "Т"):
         return _json(False, error="invalid_side"), 400
-    if tid not in json.loads(m["team2_ids"] or "[]"):
+    _mt2, _map_team2, _side_team2 = _vote_teams(m)
+    if tid not in _side_team2:
         return _json(False, error="forbidden"), 403
     votes = json.loads(m["side_votes"] or "{}")
     votes[str(tid)] = vote
     db.execute("UPDATE matches SET side_votes=? WHERE id=?", (json.dumps(votes), mid))
     db.commit()
-    t2 = json.loads(m["team2_ids"])
+    t2 = _side_team2
     if all(str(u) in votes for u in t2) and len(t2) > 0:
         from collections import Counter
         c = Counter(votes[str(u)] for u in t2)
@@ -1741,6 +1768,9 @@ def match_start():
     if m["status"] != "host" or not m["room_code"]:
         return _json(False, error="bad_state"), 409
     now = int(time.time())
+    avail_at = (m["code_at"] or now) + _start_delay(m)
+    if now < avail_at:
+        return _json(False, error="start_locked", wait_sec=avail_at - now), 409
     delay = cfg_int("bot_results_delay", 5) if ("is_test" in m.keys() and m["is_test"]) else cfg_int("result_delay_minutes", 8) * 60
     db.execute("UPDATE matches SET status='running', started_at=?, results_open_at=? WHERE id=?", (now, now + delay, mid))
     db.commit()
@@ -3222,29 +3252,28 @@ def admin_match_test():
                    (bid, 910000 + i, nick, "", "player", 1200 + i * 37, 3 + (i % 5), now, now))
         db.execute("UPDATE users SET is_bot=1, role='player', nick=?, elo=?, level=? WHERE telegram_id=?", (nick, 1200 + i * 37, 3 + (i % 5), bid))
         bots.append(bid)
-    if with_admin:
-        t1 = [tid] + bots[:4]
-        t2 = bots[4:9]
-        host = bots[0]
-    else:
-        t1 = bots[:5]
-        t2 = bots[5:10]
-        host = bots[0]
+    # Случайно: команда админа и голосующая за карту команда. Хост — по максимальному ELO среди участников.
+    import random as _rnd
+    vote_map_team = _rnd.choice([1, 2])
+    participants = bots[:9] + [tid] if with_admin else list(bots)
+    host = _pick_host(db, participants)
     # Матч создаётся в поиске: боты набираются постепенно (экран поиска как у людей),
     # при 10 игроках _bot_step переведёт его в found.
     if with_admin:
-        t1 = [tid]
-        t2 = []
+        if _rnd.choice([1, 2]) == 1:
+            t1 = [tid]; t2 = []
+        else:
+            t1 = []; t2 = [tid]
         queued = {str(tid): now}
     else:
         t1 = []
         t2 = []
         queued = {}
-    db.execute("INSERT INTO matches(mode,status,created_at,team1_ids,team2_ids,host_id,queued_at,is_test) VALUES(?,?,?,?,?,?,?,1)",
-               (mode, "searching", now, json.dumps(t1), json.dumps(t2), host, json.dumps(queued)))
+    db.execute("INSERT INTO matches(mode,status,created_at,team1_ids,team2_ids,host_id,queued_at,is_test,vote_map_team) VALUES(?,?,?,?,?,?,?,1,?)",
+               (mode, "searching", now, json.dumps(t1), json.dumps(t2), host, json.dumps(queued), vote_map_team))
     db.commit()
     m = db.execute("SELECT * FROM matches WHERE is_test=1 ORDER BY id DESC LIMIT 1").fetchone()
-    _match_chat_system(db, m["id"], "Хост выбран: " + (BOT_NICKS[BOT_IDS.index(host)] if host in BOT_IDS else "бот"))
+    _match_chat_system(db, m["id"], "Хост выбран: " + (helper_nick_of(db, host) or "бот"))
     audit(tid, "match_test_create", None, {"match_id": m["id"]}, {"with_admin": with_admin, "mode": mode, "match_id": m["id"]})
     return _json(True, match=_match_to_dict(m, db, tid))
 
@@ -3448,6 +3477,7 @@ def _bot_step(conn, m, now):
     if status == "mapvote":
         votes = json.loads(m["map_votes"] or "{}")
         pool = get_map_pool()
+        _vmt, t1, _vst = _vote_teams(m)
         for uid in t1:
             if uid in bots and str(uid) not in votes:
                 due, val = _bot_due(conn, mid, "map:%s" % uid, _rnd.choice(pool), now)
@@ -3464,6 +3494,7 @@ def _bot_step(conn, m, now):
         return True
     if status == "side":
         votes = json.loads(m["side_votes"] or "{}")
+        _vmt2, _vmp2, t2 = _vote_teams(m)
         for uid in t2:
             if uid in bots and str(uid) not in votes:
                 due, val = _bot_due(conn, mid, "side:%s" % uid, _rnd.choice(["КТ", "Т"]), now)
@@ -3592,7 +3623,7 @@ def _process_matches():
                 started = m["map_vote_at"] or now
                 if now - started >= map_to:
                     votes = json.loads(m["map_votes"] or "{}")
-                    t1 = json.loads(m["team1_ids"] or "[]")
+                    _bgmt, t1, _bgside = _vote_teams(m)
                     from collections import Counter
                     c = Counter(votes.get(str(u)) for u in t1 if votes.get(str(u)))
                     if c:
@@ -3601,14 +3632,14 @@ def _process_matches():
                         chosen = random.choice(leaders) if len(leaders) > 1 else leaders[0]
                     else:
                         import random
-                        chosen = "Mirage"
+                        chosen = random.choice(get_map_pool())
                     conn.execute("UPDATE matches SET map=?, status='side', side_vote_at=? WHERE id=?", (chosen, now, mid))
                     conn.commit()
             elif status == "side":
                 started = m["side_vote_at"] or now
                 if now - started >= side_to:
                     votes = json.loads(m["side_votes"] or "{}")
-                    t2 = json.loads(m["team2_ids"] or "[]")
+                    _bgmt2, _bgmap2, t2 = _vote_teams(m)
                     from collections import Counter
                     c = Counter(votes.get(str(u)) for u in t2 if votes.get(str(u)))
                     if c:

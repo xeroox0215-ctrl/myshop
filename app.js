@@ -166,6 +166,7 @@ const ERROR_MESSAGES = {
   invalid_kd: 'Укажите K и D целыми числами от 0 до 99.',
   screenshot_required: 'Приложите скриншот таблицы матча.',
   invalid_screenshot: 'Скриншот нужно загрузить файлом.',
+  start_locked: 'Матч ещё нельзя начать — подождите немного.',
   demo: 'Демо-режим недоступен.',
   demo_readonly: 'В демо-режиме действия недоступны.',
   test_mode_off: 'Тестовый режим выключен на сервере. Для тестового бота нужен TEST_MODE=1 и перезапуск.',
@@ -461,10 +462,12 @@ SCREEN_RENDERERS.home = function () {
   }
   playBtn.addEventListener('click', async () => { haptic();
     if (state.myMatch) {
-      const st = state.myMatch.status;
-      const dest = { searching:'search', found:'matchfound', confirming:'matchfound', mapvote:'mapvote', side:'side', host:'match', running:'match', finished:'results' }[st] || 'search';
-      showScreen(dest);
-      return;
+      const fresh = await fetchMyMatch();
+      const st = fresh ? fresh.status : state.myMatch.status;
+      if (fresh) state.myMatch = { id: fresh.id, status: fresh.status, mode: fresh.mode };
+      const dest = { searching:'search', found:'matchfound', confirming:'matchfound', mapvote:'mapvote', side:'side', host:'match', running:'match', helper:'match', finished:'results' }[st];
+      if (dest) { showScreen(dest); return; }
+      state.myMatch = null;
     }
     if (isLocked) {
       const b = state.activeBan;
@@ -2503,6 +2506,7 @@ SCREEN_RENDERERS.search = function () {
           if (eloEl) eloEl.textContent = (state.user && state.user.elo) || '—';
           if (m.map_pool) state.mapPool = m.map_pool;
           if (m.status === 'found' || m.status === 'confirming') { showScreen('matchfound'); }
+          else if (m.status !== 'searching') { const _nx = matchNextScreen(m); if (_nx) showScreen(_nx); }
         }
       } catch (e) {}
     };
@@ -2771,7 +2775,7 @@ function patchStageScreen(screenName, m) {
       card.classList.toggle('picked', myVote === key);
       const va = card.querySelector('.vote-avatars');
       if (va) {
-        const teamP = screenName === 'mapvote' ? (m.teams_detail || {}).team1 : (m.teams_detail || {}).team2;
+        const teamP = screenName === 'mapvote' ? (((m.vote_map_team || 1) === 2 ? (m.teams_detail || {}).team2 : (m.teams_detail || {}).team1)) : (((m.vote_map_team || 1) === 1 ? (m.teams_detail || {}).team2 : (m.teams_detail || {}).team1));
         const fresh = voteAvatarsEl(teamP, votes, key);
         va.innerHTML = '';
         Array.from(fresh.children).forEach(ch => va.appendChild(ch));
@@ -2810,6 +2814,20 @@ function startStagePoll(screenName) {
       if (!body || !body.ok || !body.match) return;
       const m = body.match;
       state.currentMatchId = m.id;
+      if (m.status === 'running' && m.started_at) {
+        const _key = m.id + ':' + m.started_at;
+        if (state._startedShownFor !== _key && state._skipStartFor !== m.id) {
+          state._startedShownFor = _key;
+          const _mt = myTeamOf(m);
+          const _mySide = m.side ? (_mt === 1 ? (m.side === 'КТ' ? 'Т' : 'КТ') : m.side) : '—';
+          const _body = el('div',''); _body.style.cssText = 'display:flex;flex-direction:column;gap:10px';
+          if (m.map) _body.appendChild(mapImgEl(m.map));
+          const _det = el('div',''); _det.style.cssText = 'font-size:14px;line-height:1.6;text-align:center';
+          _det.textContent = 'Матч #' + m.id + ' · ' + (m.map || '—') + '\nВаша сторона: ' + _mySide + '\nКод сервера: ' + (m.room_code || '—');
+          _body.appendChild(_det);
+          showSheet({ title: 'Матч начался', bodyEl: _body, confirmLabel: 'Вернуться в матч', cancelLabel: null, onConfirm: (c2) => { c2(); } });
+        }
+      }
       if (m.status === 'cancelled' && state._cancelShownFor !== m.id) {
         state._cancelShownFor = m.id;
         const cr = m.cancel_reason || '';
@@ -3042,7 +3060,7 @@ SCREEN_RENDERERS.mapvote = async function () {
   Object.values(m.map_votes || {}).forEach(v => { counts[v] = (counts[v] || 0) + 1; });
   const pool = m.map_pool || state.mapPool || DEMO_MATCH.mapPool;
   const sub = el('div', ''); sub.style.cssText = 'font-size:13px;color:var(--muted);text-align:center';
-  sub.textContent = (m.mode || 'Премьер') + ' · Премьер · команда 1 выбирает карту · матч до 13 раундов';
+  sub.textContent = (m.mode || 'Премьер') + ' · Премьер · команда ' + (m.vote_map_team || 1) + ' выбирает карту · матч до 13 раундов';
   root.appendChild(sub);
   const mvLeft = el('div',''); mvLeft.id = 'mv-left'; mvLeft.style.cssText = 'text-align:center;font-weight:900;font-size:20px;font-variant-numeric:tabular-nums'; root.appendChild(mvLeft);
   startStageCountdown('mv-left', m.map_vote_at ? m.map_vote_at + ((state._config && parseInt(state._config.map_vote_timeout, 10)) || 30) : null, m.server_now, 'mapvote');
@@ -3054,9 +3072,9 @@ SCREEN_RENDERERS.mapvote = async function () {
     const nm = el('div', 'stage-name', ''); nm.textContent = mn;
     const vt = el('div', 'stage-votes', ''); vt.textContent = 'Голосов: ' + (counts[mn] || 0) + (myVote === mn ? ' · ваш выбор' : '');
     c.appendChild(nm); c.appendChild(vt);
-    c.appendChild(voteAvatarsEl((m.teams_detail || {}).team1, m.map_votes || {}, mn));
+    c.appendChild(voteAvatarsEl(((m.vote_map_team || 1) === 2 ? (m.teams_detail || {}).team2 : (m.teams_detail || {}).team1), m.map_votes || {}, mn));
     c.addEventListener('click', async () => {
-      if (myTeam !== 1) { toast('Карту выбирает команда 1'); return; }
+      if (myTeam !== (m.vote_map_team || 1)) { toast('Карту выбирает команда ' + (m.vote_map_team || 1)); return; }
       try { const r = await api('POST', '/api/match/vote_map', {match_id: m.id, map: mn}); if (r.status === 200 && r.body.ok) SCREEN_RENDERERS.mapvote(); else toastError(r.body); } catch(e){ toast('Ошибка соединения'); }
     });
     grid.appendChild(c);
@@ -3064,7 +3082,7 @@ SCREEN_RENDERERS.mapvote = async function () {
   root.appendChild(grid);
   if (myTeam !== 1) {
     const note = el('div', ''); note.style.cssText = 'font-size:12px;color:var(--muted);text-align:center';
-    note.textContent = 'Карту выбирает команда 1 — подождите остальных.';
+    note.textContent = 'Карту выбирает команда ' + (m.vote_map_team || 1) + ' — подождите остальных.';
     root.appendChild(note);
   }
   root.appendChild(stageFooter(m));
@@ -3095,7 +3113,7 @@ SCREEN_RENDERERS.side = async function () {
   const counts = {};
   Object.values(m.side_votes || {}).forEach(v => { counts[v] = (counts[v] || 0) + 1; });
   const info = el('div', ''); info.style.cssText = 'font-size:13px;color:var(--muted);text-align:center';
-  info.textContent = 'Карта: ' + (m.map || '—') + ' · ' + (m.mode || 'Премьер') + ' · Премьер · до 13 раундов · сторону выбирает команда 2';
+  info.textContent = 'Карта: ' + (m.map || '—') + ' · ' + (m.mode || 'Премьер') + ' · Премьер · до 13 раундов · сторону выбирает команда ' + ((m.vote_map_team || 1) === 1 ? 2 : 1);
   root.appendChild(info);
   const sideLeft = el('div',''); sideLeft.id = 'side-left'; sideLeft.style.cssText = 'text-align:center;font-weight:900;font-size:20px;font-variant-numeric:tabular-nums'; root.appendChild(sideLeft);
   startStageCountdown('side-left', m.side_vote_at ? m.side_vote_at + ((state._config && parseInt(state._config.side_vote_timeout, 10)) || 30) : null, m.server_now, 'side');
@@ -3108,8 +3126,11 @@ SCREEN_RENDERERS.side = async function () {
     const t = el('div', 'stage-name', ''); t.textContent = side; t.style.fontSize = '26px';
     const s2 = el('div', 'stage-votes', ''); s2.textContent = 'Голосов: ' + (counts[side] || 0) + (myVote === side ? ' · ваш выбор' : '');
     c.appendChild(t); c.appendChild(s2);
-    c.appendChild(voteAvatarsEl((m.teams_detail || {}).team2, m.side_votes || {}, side));
+    c.appendChild(voteAvatarsEl(((m.vote_map_team || 1) === 1 ? (m.teams_detail || {}).team2 : (m.teams_detail || {}).team1), m.side_votes || {}, side));
     c.addEventListener('click', async () => {
+      const _myT = myTeamOf(m);
+      const _sideTeam = (m.vote_map_team || 1) === 1 ? 2 : 1;
+      if (_myT && _myT !== _sideTeam) { toast('Сторону выбирает команда ' + _sideTeam); return; }
       try { const r = await api('POST', '/api/match/vote_side', {match_id: m.id, side}); if (r.status === 200 && r.body.ok) SCREEN_RENDERERS.side(); else toastError(r.body); } catch(e){ toast('Ошибка соединения'); }
     });
     wrap.appendChild(c);
@@ -3195,11 +3216,25 @@ SCREEN_RENDERERS.match = async function () {
     copyBtn.addEventListener('click', async () => { try { await navigator.clipboard.writeText(m.room_code || ''); toast('Скопировано', 'success'); } catch(e){ toast('Код: ' + (m.room_code || '—')); } });
     codeCard.appendChild(copyBtn);
     if (m.status === 'host' && String(m.host_id) === String(state.user.tgId)) {
+      const _soff = m.server_now ? (m.server_now - Math.floor(Date.now() / 1000)) : 0;
       const startBtn = el('button', 'btn primary', 'НАЧАТЬ МАТЧ');
       startBtn.style.marginTop = '4px';
+      const updStartBtn = () => {
+        const leftS = m.start_available_at ? Math.max(0, m.start_available_at - (Math.floor(Date.now() / 1000) + _soff)) : 0;
+        if (leftS > 0) { startBtn.disabled = true; startBtn.textContent = 'НАЧАТЬ МАТЧ ЧЕРЕЗ ' + Math.floor(leftS / 60) + ':' + String(leftS % 60).padStart(2, '0'); }
+        else { startBtn.disabled = false; startBtn.textContent = 'НАЧАТЬ МАТЧ'; }
+        return leftS;
+      };
+      updStartBtn();
+      if (state._startTick) clearInterval(state._startTick);
+      state._startTick = setInterval(() => {
+        if (state.currentScreen !== 'match' || document.hidden) return;
+        if (!document.body.contains(startBtn)) { clearInterval(state._startTick); state._startTick = null; return; }
+        if (updStartBtn() <= 0) { clearInterval(state._startTick); state._startTick = null; }
+      }, 1000);
       startBtn.addEventListener('click', async () => {
         startBtn.disabled = true;
-        try { const r = await api('POST', '/api/match/start', {match_id: m.id}); if (r.status === 200 && r.body.ok) { toast('Матч начался', 'success'); SCREEN_RENDERERS.match(); } else { toastError(r.body); startBtn.disabled = false; } } catch(e){ toast('Ошибка соединения'); startBtn.disabled = false; }
+        try { const r = await api('POST', '/api/match/start', {match_id: m.id}); if (r.status === 200 && r.body.ok) { state._skipStartFor = m.id; toast('Матч начался', 'success'); SCREEN_RENDERERS.match(); } else { toastError(r.body); updStartBtn(); } } catch(e){ toast('Ошибка соединения'); updStartBtn(); }
       });
       codeCard.appendChild(startBtn);
     }
@@ -3231,6 +3266,7 @@ SCREEN_RENDERERS.match = async function () {
       const _sc = document.querySelector('#res-count-text'); if (_sc) _sc.textContent = 'Итоги подтвердили ' + (m.submitted_count || 0) + '/10';
       const _sf = document.querySelector('#res-progress-fill'); if (_sf) _sf.style.width = Math.min(100, (m.submitted_count || 0) * 10) + '%';
       const _wn = document.querySelector('#res-wait-note'); if (_wn) { const _vl = m.verify_at ? Math.max(0, m.verify_at - now) : 0; _wn.textContent = _vl > 0 ? ('Ждём, пока все подтвердят итоги. Через ' + Math.floor(_vl / 60) + ':' + String(_vl % 60).padStart(2, '0') + ' бот автоматически отправит матч на проверку хелперам.') : 'Бот передаёт матч на проверку хелперам…'; }
+      const _ab = document.querySelector('#res-attach-btn'); if (_ab && !state._resFormOpen) { const _al = m.results_open_at ? Math.max(0, Math.floor((now) ) - m.results_open_at) : 0; const _left = m.results_open_at ? Math.max(0, m.results_open_at - now) : 0; _ab.disabled = _left > 0; _ab.textContent = _left > 0 ? ('Прикрепить результаты · откроется через ' + Math.floor(_left / 60) + ':' + String(_left % 60).padStart(2, '0')) : 'ПРИКРЕПИТЬ РЕЗУЛЬТАТЫ'; _ab.style.opacity = _left > 0 ? '0.55' : ''; }
       return rl;
     };
     tickDur();
@@ -3240,6 +3276,13 @@ SCREEN_RENDERERS.match = async function () {
       if (rl <= 0 && !document.getElementById('res-kills')) { clearInterval(state._matchTick); state._matchTick = null; const sv = captureViewState(); SCREEN_RENDERERS.match().then(() => restoreViewState(sv)); }
     }, 1000);
     const resultsOpen = m.results_open_at && srvNow() >= m.results_open_at;
+    if (!m.my_submitted) {
+      const attachBtn = el('button', 'btn primary', resultsOpen ? 'ПРИКРЕПИТЬ РЕЗУЛЬТАТЫ' : 'Прикрепить результаты');
+      attachBtn.id = 'res-attach-btn'; attachBtn.style.marginTop = '10px';
+      if (!resultsOpen) { attachBtn.disabled = true; attachBtn.style.opacity = '0.55'; attachBtn.classList.remove('primary'); attachBtn.classList.add('glass'); }
+      attachBtn.addEventListener('click', () => { state._resFormOpen = true; const fw = document.getElementById('res-form-wrap'); if (fw) fw.style.display = 'flex'; attachBtn.style.display = 'none'; const k = document.getElementById('res-kills'); if (k) k.focus(); });
+      root.appendChild(attachBtn);
+    }
     if (resultsOpen && m.my_submitted) {
       const wb = el('div', 'glass', '');
       wb.style.cssText = 'padding:18px;display:flex;align-items:center;gap:14px;margin-top:8px';
@@ -3261,6 +3304,10 @@ SCREEN_RENDERERS.match = async function () {
       root.appendChild(wb);
     } else if (resultsOpen) {
       root.appendChild(makeSection('Итог матча'));
+      const formWrap = el('div',''); formWrap.id = 'res-form-wrap'; formWrap.style.cssText = 'display:flex;flex-direction:column';
+      if (!state._resFormOpen) formWrap.style.display = 'none';
+      const attachBtn2 = document.getElementById('res-attach-btn');
+      if (attachBtn2) attachBtn2.addEventListener('click', () => { state._resFormOpen = true; formWrap.style.display = 'flex'; attachBtn2.style.display = 'none'; });
       let picked = null;
       const row = el('div', 'row', '');
       const winBtn = el('button', 'btn glass', 'МЫ ВЫИГРАЛИ');
@@ -3269,19 +3316,19 @@ SCREEN_RENDERERS.match = async function () {
       winBtn.addEventListener('click', () => pick('win', winBtn));
       loseBtn.addEventListener('click', () => pick('lose', loseBtn));
       row.appendChild(winBtn); row.appendChild(loseBtn);
-      root.appendChild(row);
+      formWrap.appendChild(row);
       const kdRow = el('div', 'row', ''); kdRow.style.marginTop = '8px'; kdRow.style.alignItems = 'center';
       const nickCell = el('div',''); nickCell.style.cssText = 'flex:1;min-width:0;font-weight:700;overflow-wrap:anywhere'; nickCell.textContent = state.user.name || 'Вы';
       const killsInp = el('input', 'input', ''); killsInp.id = 'res-kills'; killsInp.placeholder = 'K'; killsInp.inputMode = 'numeric'; killsInp.style.cssText = 'flex:0 0 72px;text-align:center;font-size:20px;font-weight:800';
       const deathsInp = el('input', 'input', ''); deathsInp.id = 'res-deaths'; deathsInp.placeholder = 'D'; deathsInp.inputMode = 'numeric'; deathsInp.style.cssText = 'flex:0 0 72px;text-align:center;font-size:20px;font-weight:800';
       kdRow.appendChild(nickCell); kdRow.appendChild(killsInp); kdRow.appendChild(deathsInp);
-      root.appendChild(kdRow);
+      formWrap.appendChild(kdRow);
       const kdHelp = el('div',''); kdHelp.style.cssText = 'font-size:12px;color:var(--muted);line-height:1.45;margin-top:6px';
       kdHelp.textContent = 'Убийства (K) — сколько противников вы убили. Смерти (D) — сколько раз вы погибли. Возьмите значения из таблицы по клавише Tab в конце матча. Они сверяются со скриншотом.';
-      root.appendChild(kdHelp);
+      formWrap.appendChild(kdHelp);
       const shotInp = el('input', 'input', ''); shotInp.id = 'res-shot'; shotInp.type = 'file'; shotInp.accept = 'image/*'; shotInp.style.marginTop = '8px';
       const shotLab = el('div',''); shotLab.style.cssText = 'font-size:12px;color:var(--muted);margin-top:4px'; shotLab.textContent = m.is_test ? 'Скриншот (необязательно в тестовом матче)' : 'Скриншот таблицы матча (обязательно)';
-      root.appendChild(shotInp); root.appendChild(shotLab);
+      formWrap.appendChild(shotInp); formWrap.appendChild(shotLab);
       const sendRes = el('button', 'btn primary', 'ОТПРАВИТЬ РЕЗУЛЬТАТ');
       sendRes.style.marginTop = '8px';
       sendRes.addEventListener('click', async () => {
@@ -3302,7 +3349,7 @@ SCREEN_RENDERERS.match = async function () {
           if (r.status === 200 && r.body.ok) { toast('Итоги отправлены', 'success'); const _sv = captureViewState(); await SCREEN_RENDERERS.match(); restoreViewState(_sv); } else { toastError(r.body); sendRes.disabled = false; }
         } catch(e){ toast('Ошибка соединения'); sendRes.disabled = false; }
       });
-      root.appendChild(sendRes);
+      formWrap.appendChild(sendRes);
     }
   }
   if (m.status === 'helper') {
