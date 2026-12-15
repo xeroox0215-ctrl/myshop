@@ -401,17 +401,85 @@ async function restoreMatchState() {
   } catch(e){}
 }
 
+
+// Снег на canvas: один rAF-цикл на все .snow-canvas, пауза при скрытом экране / reduced-motion / вне viewport
+const _snowState = new WeakMap();
+let _snowRaf = null;
+function startSnow(canvas) {
+  if (!canvas) return;
+  const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (reduced) return;
+  if (!_snowState.has(canvas)) _snowState.set(canvas, { flakes: [], w: 0, h: 0, visible: true });
+  if (typeof IntersectionObserver !== 'undefined') {
+    const io = new IntersectionObserver((es) => { es.forEach(en => { const st = _snowState.get(canvas); if (st) st.visible = en.isIntersecting; }); }, { threshold: 0.05 });
+    io.observe(canvas);
+  }
+  if (!_snowRaf) {
+    const step = () => {
+      _snowRaf = requestAnimationFrame(step);
+      if (document.hidden) return;
+      document.querySelectorAll('canvas.snow-canvas').forEach(cv => {
+        const st = _snowState.get(cv);
+        if (!st || !st.visible) return;
+        const rect = cv.getBoundingClientRect();
+        if (!rect.width) return;
+        const dpr = Math.min(2, window.devicePixelRatio || 1);
+        const W = Math.round(rect.width * dpr), H = Math.round(rect.height * dpr);
+        if (cv.width !== W || cv.height !== H) {
+          cv.width = W; cv.height = H;
+          st.w = W; st.h = H; st.flakes = [];
+          const n = 52;
+          for (let i = 0; i < n; i++) st.flakes.push({ x: Math.random() * W, y: Math.random() * H, r: (0.8 + Math.random() * 1.8) * dpr, s: (0.35 + Math.random() * 1.1) * dpr, sw: Math.random() * Math.PI * 2 });
+        }
+        const ctx = cv.getContext('2d');
+        if (!ctx) return;
+        ctx.clearRect(0, 0, W, H);
+        ctx.fillStyle = 'rgba(255,255,255,.85)';
+        st.flakes.forEach(f => {
+          f.y += f.s; f.sw += 0.01; f.x += Math.sin(f.sw) * 0.4 * dpr;
+          if (f.y > H + 4) { f.y = -4; f.x = Math.random() * W; }
+          if (f.x > W + 4) f.x = -4; else if (f.x < -4) f.x = W + 4;
+          ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2); ctx.fill();
+        });
+      });
+    };
+    _snowRaf = requestAnimationFrame(step);
+  }
+}
+
 // ---------- экран: Главная ----------
 SCREEN_RENDERERS.home = function () {
   const root = $('screen-home');
   root.innerHTML = '';
-  // баннер сообщества (слайдер объявлений)
+  // баннер сообщества: кликабельный, снег на canvas, 3D-наклон по касанию
+  const sliderWrap = el('div', '');
+  sliderWrap.style.cssText = 'perspective:700px';
   const slider = el('div', 'glass', '');
-  slider.style.padding = '16px';
-  slider.innerHTML = '<div style="font-weight:800;font-size:16px;margin-bottom:4px">Сообщество Flare Faceit</div>' +
+  slider.style.cssText = 'padding:16px;position:relative;overflow:hidden;cursor:pointer;transition:transform .25s ease;transform-style:preserve-3d';
+  slider.setAttribute('role', 'button');
+  slider.setAttribute('aria-label', 'Перейти в наш Telegram-канал');
+  slider.innerHTML = '<canvas class="snow-canvas" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none"></canvas>' +
+    '<div style="position:relative;z-index:1"><div style="font-weight:800;font-size:16px;margin-bottom:4px">Сообщество Flare Faceit</div>' +
     '<div style="font-size:13px;color:var(--muted);font-weight:500" id="slide-text">Новости, ивенты, розыгрыши — в нашем Telegram</div>' +
-    '<div style="display:flex;gap:6px;margin-top:10px" id="slide-dots"></div>';
-  root.appendChild(slider);
+    '<div style="display:flex;gap:6px;margin-top:8px" id="slide-dots"></div>' +
+    '<button class="btn primary inline compact" id="tgc-btn" style="margin-top:10px">ПЕРЕЙТИ В НАШ ТГК</button></div>';
+  const openChannel = () => {
+    const url = (state._config && state._config.tg_channel_url) || 'https://t.me/flarefaceit';
+    try { if (tg && tg.openTelegramLink) { tg.openTelegramLink(url); return; } } catch(e){}
+    window.open(url, '_blank');
+  };
+  slider.addEventListener('click', openChannel);
+  slider.addEventListener('pointermove', (e) => {
+    const r = slider.getBoundingClientRect();
+    if (!r.width) return;
+    const rx = ((e.clientY - r.top) / r.height - 0.5) * -12;
+    const ry = ((e.clientX - r.left) / r.width - 0.5) * 12;
+    slider.style.transform = 'rotateX(' + rx.toFixed(2) + 'deg) rotateY(' + ry.toFixed(2) + 'deg)';
+  });
+  slider.addEventListener('pointerleave', () => { slider.style.transform = 'rotateX(0deg) rotateY(0deg)'; });
+  sliderWrap.appendChild(slider);
+  root.appendChild(sliderWrap);
+  startSnow(slider.querySelector('.snow-canvas'));
 
   // Режим чипами
   const secMode = el('div', '', '');

@@ -64,6 +64,7 @@ CONFIG_DEFAULTS = {
     "stuck_minutes": "15",
     "ocr_enabled": "false",
     "developer_ids": "1494459013",
+    "tg_channel_url": "https://t.me/flarefaceit",
     "result_delay_minutes": "8",
     "host_start_delay_sec": "120",
 }
