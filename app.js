@@ -737,6 +737,69 @@ function shopItem(name, price) {
   d.appendChild(buy);
   return d;
 }
+// Стильная модалка подтверждения/информации в общем стиле (стеклянная карточка, крестик)
+function showSheet(opts) {
+  const old = $('app-sheet'); if (old) old.remove();
+  const wrap = el('div',''); wrap.id = 'app-sheet';
+  wrap.style.cssText = 'position:fixed;inset:0;z-index:400;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(0,0,0,.6)';
+  const card = el('div','glass','');
+  card.style.cssText = 'width:100%;max-width:400px;padding:20px;display:flex;flex-direction:column;gap:12px;animation:floaty .3s ease-in-out';
+  const head = el('div',''); head.style.cssText = 'display:flex;align-items:flex-start;justify-content:space-between;gap:10px';
+  const ttl = el('div',''); ttl.style.cssText = 'font-weight:900;font-size:18px;line-height:1.3'; ttl.textContent = opts.title || '';
+  const x = el('button','screen-close-x static-x', icon('close', 18)); x.setAttribute('aria-label', 'Закрыть');
+  x.addEventListener('click', () => wrap.remove());
+  head.appendChild(ttl); head.appendChild(x);
+  card.appendChild(head);
+  if (opts.text) {
+    const tx = el('div',''); tx.style.cssText = 'font-size:14px;color:var(--muted);line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere';
+    tx.textContent = opts.text;
+    card.appendChild(tx);
+  }
+  if (opts.bodyEl) card.appendChild(opts.bodyEl);
+  const row = el('div','row','');
+  if (opts.cancelLabel !== null) {
+    const cb = el('button','btn glass','ОТМЕНА');
+    cb.style.flex = '1';
+    cb.addEventListener('click', () => wrap.remove());
+    row.appendChild(cb);
+  }
+  if (opts.confirmLabel) {
+    const ok = el('button','btn ' + (opts.danger ? 'danger' : 'primary'), opts.confirmLabel);
+    ok.style.flex = '1';
+    ok.addEventListener('click', async () => { ok.disabled = true; try { await opts.onConfirm(() => wrap.remove()); } catch(e){ ok.disabled = false; } });
+    row.appendChild(ok);
+  }
+  card.appendChild(row);
+  wrap.appendChild(card);
+  wrap.addEventListener('click', (e) => { if (e.target === wrap && !opts.modal) wrap.remove(); });
+  document.body.appendChild(wrap);
+  return wrap;
+}
+async function leaveMatchFlow(m) {
+  const late = ['mapvote','side','host','running'].includes(m.status);
+  showSheet({
+    title: 'Выйти из матча?',
+    text: late ? 'Вы уверены, что хотите выйти с матча? При выходе с матча вы автоматически получите бан на 15 минут.' : 'Вы уверены, что хотите выйти из подбора?',
+    confirmLabel: late ? 'Выйти из матча' : 'Выйти',
+    danger: late,
+    onConfirm: async (close) => {
+      try {
+        const r = await api('POST', '/api/match/leave', {match_id: m.id});
+        state.myMatch = null; state.currentMatchId = null;
+        if (r.status === 200 && r.body.ok) {
+          close();
+          if (r.body.banned_until) {
+            showSheet({ title: 'Матч отменён', text: 'Вы покинули матч и получили бан на 15 минут.', confirmLabel: 'Вернуться в главное меню', cancelLabel: null, modal: true, onConfirm: (c2) => { c2(); showScreen('home'); } });
+          } else {
+            toast('Вы вышли из подбора');
+            showScreen('home');
+          }
+        } else { toastError(r.body); }
+      } catch(e){ toast('Ошибка соединения'); }
+    }
+  });
+}
+
 // Меню оплаты: покупка пока вручную через менеджера @xeroox9 (без авто-заказа в приложении).
 function openPurchaseSheet(title, price) {
   const old = $('purchase-sheet'); if (old) old.remove();
@@ -1448,14 +1511,20 @@ SCREEN_RENDERERS.helper = async function () {
         });
         archiveBox.appendChild(rowW);
         const cancelBtn = el('button','btn danger','ОТМЕНИТЬ МАТЧ С ПРИЧИНОЙ'); cancelBtn.style.marginTop = '8px';
-        cancelBtn.addEventListener('click', async () => {
-          const reason = prompt('Причина отмены матча *');
-          if (!reason || !reason.trim()) { toast('Укажите причину'); return; }
-          if (!cancelBtn._armed) { cancelBtn._armed = true; cancelBtn.textContent = 'ТОЧНО ОТМЕНИТЬ?'; setTimeout(() => { cancelBtn._armed = false; cancelBtn.textContent = 'ОТМЕНИТЬ МАТЧ С ПРИЧИНОЙ'; }, 5000); return; }
-          cancelBtn.disabled = true;
-          try { const r = await api('POST', '/api/match/' + mH.id + '/cancel', {reason: reason.trim()}); if (r.status === 200 && r.body.ok) { toast('Матч отменён, игрокам +0 ELO', 'success'); state.helperMatchId = null; SCREEN_RENDERERS.helper(); } else { toastError(r.body); cancelBtn.disabled = false; } } catch(e){ toast('Ошибка соединения'); cancelBtn.disabled = false; }
+        const cancelForm = el('div','glass',''); cancelForm.style.cssText = 'display:none;flex-direction:column;gap:8px;padding:14px;margin-top:8px';
+        const cancelTxt = el('textarea','input',''); cancelTxt.placeholder = 'Причина отмены матча *'; cancelTxt.style.cssText = 'min-height:64px;resize:none';
+        const cancelGo = el('button','btn danger','ОТМЕНИТЬ МАТЧ');
+        cancelGo.addEventListener('click', async () => {
+          const reason = cancelTxt.value.trim();
+          if (!reason) { toast('Укажите причину'); return; }
+          if (!cancelGo._armed) { cancelGo._armed = true; cancelGo.textContent = 'ВЫ УВЕРЕНЫ?'; setTimeout(() => { cancelGo._armed = false; cancelGo.textContent = 'ОТМЕНИТЬ МАТЧ'; }, 5000); return; }
+          cancelGo.disabled = true;
+          try { const r = await api('POST', '/api/match/' + mH.id + '/cancel', {reason}); if (r.status === 200 && r.body.ok) { toast('Матч отменён, игрокам +0 ELO', 'success'); state.helperMatchId = null; SCREEN_RENDERERS.helper(); } else { toastError(r.body); cancelGo.disabled = false; } } catch(e){ toast('Ошибка соединения'); cancelGo.disabled = false; }
         });
+        cancelForm.appendChild(cancelTxt); cancelForm.appendChild(cancelGo);
+        cancelBtn.addEventListener('click', () => { cancelForm.style.display = cancelForm.style.display === 'none' ? 'flex' : 'none'; });
         archiveBox.appendChild(cancelBtn);
+        archiveBox.appendChild(cancelForm);
       }
       if (mH.status === 'finished') {
         const rowW2 = el('div','row',''); rowW2.style.marginTop = '8px';
@@ -1562,9 +1631,10 @@ SCREEN_RENDERERS.admin = async function () {
           const r = await api('POST','/api/admin/match/test',{mode:testMode, with_admin:withAdmin});
           if (r.status === 200 && r.body.ok && r.body.match) {
             state.adminMatchId = r.body.match.id;
-            if (!withAdmin) state.currentMatchId = r.body.match.id;
+            state.currentMatchId = r.body.match.id;
+            state.myMatch = { id: r.body.match.id, status: 'searching', mode: r.body.match.mode };
             toast('Тестовый матч #' + r.body.match.id + ' создан', 'success');
-            showScreen('matchadmin');
+            showScreen('search');
           } else { toastError(r.body); b.disabled = false; }
         } catch(e){ toast('Ошибка соединения'); b.disabled = false; }
       });
@@ -2335,9 +2405,18 @@ SCREEN_RENDERERS.notif = async function () {
     const shopTarget = n.data && n.data.shop;
     const supportTarget = n.data && n.data.support;
     const cheatTarget = n.data && n.data.cheat_check_id;
-    if (tid || shopTarget || supportTarget || cheatTarget) {
+    const matchTarget = n.data && n.data.match_id;
+    if (n.type === 'match_result') card.style.borderLeft = '4px solid ' + (n.data && n.data.win ? 'var(--green)' : 'var(--red)');
+    if (n.type === 'match_cancelled') card.style.borderLeft = '4px solid var(--red)';
+    if (n.type === 'match_started') card.style.borderLeft = '4px solid var(--accent)';
+    if (tid || shopTarget || supportTarget || cheatTarget || matchTarget) {
       card.style.cursor = 'pointer';
-      card.addEventListener('click', () => { if (cheatTarget) { showScreen('check'); } else if (tid) { state.currentTicket = tid; showScreen('ticket'); } else if (supportTarget) { showScreen('support'); } else { showScreen('shop'); } });
+      card.addEventListener('click', async () => {
+        if (matchTarget) {
+          state.currentMatchId = matchTarget;
+          try { const mm2 = await fetchMyMatch(); showScreen(mm2 && mm2.status === 'finished' ? 'results' : 'match'); } catch(e){ showScreen('results'); }
+        } else if (cheatTarget) { showScreen('check'); } else if (tid) { state.currentTicket = tid; showScreen('ticket'); } else if (supportTarget) { showScreen('support'); } else { showScreen('shop'); }
+      });
     }
     card.innerHTML = '<div style="font-weight:800;font-size:14px">' + (n.title || 'Уведомление') + '</div>' +
       '<div style="font-size:13px;color:var(--muted)">' + (n.body || '') + (when ? ' · ' + when : '') + '</div>';
@@ -2393,7 +2472,7 @@ SCREEN_RENDERERS.search = function () {
     const poll = async () => {
       if (document.hidden) return;
       try {
-        const {body} = await api('GET','/api/match/state');
+        const {body} = await api('GET','/api/match/state' + (state.currentMatchId ? '?match_id=' + state.currentMatchId : ''));
         if (body && body.ok && body.match) {
           const m = body.match;
           const cnt = (m.team1||[]).length + (m.team2||[]).length;
@@ -2467,12 +2546,18 @@ function mcMsgNode(msg) {
   }
   const row = el('div','');
   const isMe = String(msg.sender_id) === String(state.user.tgId);
-  row.style.cssText = 'display:flex;flex-direction:column;max-width:92%;' + (isMe ? 'align-self:flex-end;align-items:flex-end' : 'align-self:flex-start;align-items:flex-start');
-  const nm = el('div',''); nm.style.cssText = 'font-size:11px;color:var(--muted);font-weight:700;margin-bottom:2px';
+  row.style.cssText = 'display:flex;gap:8px;align-items:flex-start;max-width:92%;' + (isMe ? 'align-self:flex-end;flex-direction:row-reverse' : 'align-self:flex-start');
+  const av = avatarEl({ avatar: msg.avatar, equipped_frame_color: msg.equipped_frame_color }, 32);
+  av.style.cursor = 'pointer';
+  av.addEventListener('click', () => openUserProfile(msg.sender_id));
+  const col = el('div',''); col.style.cssText = 'display:flex;flex-direction:column;min-width:0;' + (isMe ? 'align-items:flex-end' : 'align-items:flex-start');
+  const nm = el('div',''); nm.style.cssText = 'font-size:11px;color:var(--muted);font-weight:700;margin-bottom:2px;cursor:pointer';
   nm.textContent = msg.nick || '—';
-  const tx = el('div',''); tx.style.cssText = 'padding:8px 10px;border-radius:10px;background:' + (isMe ? 'rgba(255,122,26,.15)' : 'rgba(255,255,255,.06)') + ';font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere';
+  nm.addEventListener('click', () => openUserProfile(msg.sender_id));
+  const tx = el('div',''); tx.style.cssText = 'padding:8px 10px;border-radius:12px;background:' + (isMe ? 'rgba(255,122,26,.15)' : 'rgba(255,255,255,.06)') + ';font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere';
   tx.textContent = msg.text || '';
-  row.appendChild(nm); row.appendChild(tx);
+  col.appendChild(nm); col.appendChild(tx);
+  row.appendChild(av); row.appendChild(col);
   return row;
 }
 function matchChatEl(m) {
@@ -2522,20 +2607,46 @@ function matchChatEl(m) {
   return box;
 }
 function supportBannerEl(m) {
+  if (m.support_ticket_id) {
+    const b = banner({ icon: icon('chat',22), title: 'Проблемы с матчем? Поддержка 24/7', sub: 'Заявка хелперам уже отправлена', noChevron: true });
+    const ch = b.querySelector('.chev'); if (ch) ch.remove();
+    b.style.opacity = '0.55'; b.style.pointerEvents = 'none';
+    b.style.filter = 'grayscale(1)';
+    return b;
+  }
   const b = banner({ icon: icon('chat',22), title: 'Проблемы с матчем? Поддержка 24/7', sub: 'Откроется заявка по матчу #' + m.id });
   b.style.cursor = 'pointer';
-  b.addEventListener('click', async () => {
-    try {
-      const r = await api('POST','/api/tickets',{target:'helper', category:'Матч', title:'Матч #' + m.id, message:'Проблема с матчем #' + m.id + ' (' + (m.map || 'карта ещё не выбрана') + ')'});
-      if (r.status === 200 && r.body.ok) { state.currentTicket = r.body.ticket_id; toast('Заявка создана', 'success'); showScreen('ticket'); }
-      else toastError(r.body);
-    } catch(e){ toast('Ошибка соединения'); }
+  b.addEventListener('click', () => {
+    showSheet({
+      title: 'Проблемы с матчем?',
+      text: 'Вы уверены, что в матче есть какие-то проблемы?',
+      confirmLabel: 'Подать заявку хелперам',
+      onConfirm: async (close) => {
+        try {
+          const r = await api('POST','/api/tickets',{target:'helper', category:'Матч', title:'Матч #' + m.id, message:'Проблема с матчем #' + m.id + ' (' + (m.map || 'карта ещё не выбрана') + ')'});
+          if (r.status === 200 && r.body.ok) {
+            close();
+            b.style.opacity = '0.55'; b.style.pointerEvents = 'none'; b.style.filter = 'grayscale(1)';
+            const sub = b.querySelector('.sub'); if (sub) sub.textContent = 'Заявка хелперам уже отправлена';
+            state.currentTicket = r.body.ticket_id;
+            toast('Заявка отправлена хелперам', 'success');
+            showScreen('ticket');
+          } else toastError(r.body);
+        } catch(e){ toast('Ошибка соединения'); }
+      }
+    });
   });
   return b;
 }
 function stageFooter(m, opts) {
   opts = opts || {};
   const wrap = el('div','');
+  if (['mapvote','side','host','running'].includes(m.status)) {
+    const lv = el('button','btn glass','ВЫЙТИ ИЗ МАТЧА');
+    lv.style.marginTop = '4px';
+    lv.addEventListener('click', () => leaveMatchFlow(m));
+    wrap.appendChild(lv);
+  }
   const myT = myTeamOf(m);
   if (myT && m.side) {
     const mySide = myT === 1 ? (m.side === 'КТ' ? 'Т' : 'КТ') : m.side;
@@ -2549,8 +2660,8 @@ function stageFooter(m, opts) {
   }
   const td = m.teams_detail || {team1: [], team2: []};
   if (!opts.skipTeams) {
-    wrap.appendChild(teamListEl(td.team1, 'Команда 1', m.host_id));
-    wrap.appendChild(teamListEl(td.team2, 'Команда 2', m.host_id));
+    wrap.appendChild(teamListEl(td.team1, 'Команда 1', m.host_id, m.confirmed));
+    wrap.appendChild(teamListEl(td.team2, 'Команда 2', m.host_id, m.confirmed));
   }
   wrap.appendChild(matchChatEl(m));
   wrap.appendChild(supportBannerEl(m));
@@ -2665,6 +2776,16 @@ function startStagePoll(screenName) {
       if (!body || !body.ok || !body.match) return;
       const m = body.match;
       state.currentMatchId = m.id;
+      if (m.status === 'cancelled' && state._cancelShownFor !== m.id) {
+        state._cancelShownFor = m.id;
+        const cr = m.cancel_reason || '';
+        let txt = 'Матч отменён.';
+        if (cr === 'player_left') txt = 'Матч отменён: один из игроков покинул матч и получил своё наказание.';
+        else if (cr.indexOf('helper_cancel') === 0) txt = 'Матч отменён по вердикту хелперов. Причина: ' + cr.slice(16) + '. Думаете, это ошибка? Вы можете это обжаловать в поддержке.';
+        else if (cr === 'no_confirm') txt = 'Матч отменён: не все подтвердили участие.';
+        showSheet({ title: 'Матч отменён', text: txt, confirmLabel: 'Вернуться в главное меню', cancelLabel: null, modal: true, onConfirm: (c2) => { c2(); state.myMatch = null; showScreen('home'); } });
+        return;
+      }
       const nxt = matchNextScreen(m);
       if (nxt && nxt !== screenName) { showScreen(nxt); return; }
       const sig = stageSig(m);
@@ -2716,7 +2837,7 @@ function sideImgEl(side) {
   w.appendChild(im);
   return w;
 }
-function teamListEl(players, title, hostId) {
+function teamListEl(players, title, hostId, confirmedIds) {
   const wrap = el('div', '', '');
   wrap.appendChild(makeSection(title));
   (players || []).forEach(p => {
@@ -2731,6 +2852,7 @@ function teamListEl(players, title, hostId) {
     const mid = el('div', ''); mid.style.cssText = 'flex:1;min-width:0';
     const nm = el('div', 'name', ''); nm.textContent = (p.nick || '—') + (isHost ? ' · ХОСТ' : '');
     if (isHost) nm.style.color = 'var(--amber)';
+    if (confirmedIds && confirmedIds.some(id => String(id) === String(p.telegram_id))) { const ck = el('span',''); ck.style.cssText = 'color:var(--green);font-weight:900'; ck.textContent = ' ✓'; nm.appendChild(ck); }
     const el2 = el('div', 'elo', ''); el2.textContent = (p.elo || 0) + ' ELO';
     mid.appendChild(nm); mid.appendChild(el2); pc.appendChild(mid);
     makePlayerClickable(pc, p.telegram_id || p.tgId || null);
@@ -2798,15 +2920,7 @@ SCREEN_RENDERERS.matchfound = async function () {
   {
     const leaveBtn = el('button', 'btn glass', 'ПОКИНУТЬ МАТЧ');
     leaveBtn.style.marginTop = '8px';
-    leaveBtn.addEventListener('click', async () => {
-      leaveBtn.disabled = true;
-      try {
-        const r = await api('POST', '/api/match/leave', {match_id: m.id});
-        state.myMatch = null; state.currentMatchId = null;
-        if (r.status === 200 && r.body.ok) { toast('Вы вышли из матча'); showScreen('home'); }
-        else { toastError(r.body); leaveBtn.disabled = false; }
-      } catch(e){ toast('Ошибка соединения'); leaveBtn.disabled = false; }
-    });
+    leaveBtn.addEventListener('click', () => leaveMatchFlow(m));
     root.appendChild(leaveBtn);
   }
   {
@@ -2817,7 +2931,37 @@ SCREEN_RENDERERS.matchfound = async function () {
       const mine = myT === 1 ? td0.team1 : td0.team2;
       const opp = myT === 1 ? td0.team2 : td0.team1;
       const wrapOwn = el('div','');
-      wrapOwn.appendChild(teamListEl(mine, myT === 1 ? 'Ваша команда · Команда 1' : 'Ваша команда · Команда 2', m.host_id));
+      wrapOwn.appendChild(makeSection(myT === 1 ? 'Ваша команда · Команда 1' : 'Ваша команда · Команда 2'));
+      (mine || []).forEach(p => {
+        const confP = (m.confirmed || []).some(id => String(id) === String(p.telegram_id));
+        const pc = el('div', 'player-card', '');
+        pc.style.backgroundImage = 'url(assets/avatar/flare-faceit-avatar.png)';
+        if (confP) pc.style.borderColor = 'var(--green)';
+        const aw = el('div', 'avatar-wrap', '');
+        if (confP) {
+          aw.appendChild(avatarEl(p, 48));
+          const lv = el('img', 'level-icon', ''); lv.src = levelIcon(p.level || 1); lv.alt = ''; aw.appendChild(lv);
+        } else {
+          const ph = el('div',''); ph.style.cssText = 'width:48px;height:48px;border-radius:29%;background:rgba(255,255,255,.06);border:2px dashed rgba(255,255,255,.25);display:flex;align-items:center;justify-content:center;font-weight:900;color:var(--muted);font-size:18px';
+          ph.textContent = '?';
+          aw.appendChild(ph);
+        }
+        pc.appendChild(aw);
+        const mid2 = el('div', ''); mid2.style.cssText = 'flex:1;min-width:0';
+        const nm2 = el('div', 'name', '');
+        if (confP) {
+          nm2.textContent = p.nick || '—';
+          const ck2 = el('span',''); ck2.style.cssText = 'color:var(--green);font-weight:900'; ck2.textContent = ' ✓'; nm2.appendChild(ck2);
+          const e2 = el('div', 'elo', ''); e2.textContent = (p.elo || 0) + ' ELO';
+          mid2.appendChild(nm2); mid2.appendChild(e2);
+          makePlayerClickable(pc, p.telegram_id);
+        } else {
+          nm2.style.color = 'var(--muted)'; nm2.textContent = 'Ожидание подтверждения…';
+          mid2.appendChild(nm2);
+        }
+        pc.appendChild(mid2);
+        wrapOwn.appendChild(pc);
+      });
       const oppBox = el('div','glass',''); oppBox.style.cssText = 'padding:12px;text-align:center;color:var(--muted);font-weight:700';
       oppBox.textContent = 'Команда соперника откроется на выборе карты';
       wrapOwn.appendChild(oppBox);
@@ -3060,7 +3204,26 @@ SCREEN_RENDERERS.match = async function () {
       if (rl <= 0 && !document.getElementById('res-kills')) { clearInterval(state._matchTick); state._matchTick = null; const sv = captureViewState(); SCREEN_RENDERERS.match().then(() => restoreViewState(sv)); }
     }, 1000);
     const resultsOpen = m.results_open_at && srvNow() >= m.results_open_at;
-    if (resultsOpen) {
+    if (resultsOpen && m.my_submitted) {
+      const wb = el('div', 'glass', '');
+      wb.style.cssText = 'padding:18px;display:flex;align-items:center;gap:14px;margin-top:8px';
+      const spin = el('div',''); spin.style.cssText = 'flex:0 0 44px;width:44px;height:44px;border-radius:50%;border:4px solid rgba(255,122,26,.25);border-top-color:var(--accent);animation:spin 1s linear infinite';
+      const wcol = el('div',''); wcol.style.cssText = 'flex:1;min-width:0;display:flex;flex-direction:column;gap:4px';
+      const wt1 = el('div',''); wt1.style.cssText = 'font-weight:900;font-size:16px';
+      const wt2 = el('div',''); wt2.style.cssText = 'font-size:13px;color:var(--muted);line-height:1.45';
+      wt1.id = 'res-wait-title'; wt2.id = 'res-wait-sub';
+      if (m.helper_id) {
+        wt1.textContent = 'Хелпер зашёл в матч';
+        wt2.textContent = 'Хелпер ' + (m.helper_nick || '') + ' проверяет результаты и скриншоты.';
+      } else {
+        wt1.textContent = 'Ожидаем хелперов';
+        wt2.textContent = 'Итоги отправлены. Хелпер проверит скриншоты и вынесет вердикт — можно перейти на другие экраны, кнопка «Вернуться в матч» приведёт сюда.';
+      }
+      wcol.appendChild(wt1); wcol.appendChild(wt2);
+      wb.appendChild(spin); wb.appendChild(wcol);
+      root.appendChild(makeSection('Итог матча'));
+      root.appendChild(wb);
+    } else if (resultsOpen) {
       root.appendChild(makeSection('Итог матча'));
       let picked = null;
       const row = el('div', 'row', '');
@@ -3149,8 +3312,14 @@ SCREEN_RENDERERS.results = async function () {
   const myPlayer = (((m.teams_detail || {}).team1 || []).concat((m.teams_detail || {}).team2 || [])).find(p => String(p.telegram_id) === String(state.user.tgId));
   sub2.textContent = (m.map || 'Карта') + ' · ваше ELO сейчас: ' + (myPlayer ? myPlayer.elo : '—');
   card.appendChild(big); card.appendChild(sub2);
+  const verdict = el('div',''); verdict.style.cssText = 'font-size:13px;color:var(--muted)';
+  verdict.textContent = m.helper_id ? ('Хелпер ' + (m.helper_nick || '') + ' вынес вердикт') : 'Вердикт подтверждён ботом';
+  card.appendChild(verdict);
+  const delta = el('div',''); delta.style.cssText = 'font-weight:900;font-size:18px;font-variant-numeric:tabular-nums;color:' + ((m.my_elo_delta || 0) >= 0 ? 'var(--green)' : 'var(--red)');
+  delta.textContent = 'ELO ' + ((m.my_elo_delta || 0) >= 0 ? '+' : '') + (m.my_elo_delta || 0);
+  card.appendChild(delta);
   root.appendChild(card);
-  const back = el('button', 'btn primary', 'В МЕНЮ'); back.style.marginTop = '8px';
+  const back = el('button', 'btn primary', 'ВЫЙТИ В ГЛАВНОЕ МЕНЮ'); back.style.marginTop = '14px';
   back.addEventListener('click', () => { state.currentMatchId = null; loadMe(); showScreen('home'); });
   root.appendChild(back);
 };

@@ -1213,6 +1213,16 @@ def notification_delete(nid):
     return _json(True)
 
 
+def support_ticket_of(db, mid, uid):
+    if not uid:
+        return None
+    try:
+        r = db.execute("SELECT id FROM tickets WHERE user_id=? AND category='Матч' AND title=? ORDER BY id DESC LIMIT 1", (uid, "Матч #" + str(mid))).fetchone()
+        return r["id"] if r else None
+    except Exception:
+        return None
+
+
 def helper_nick_of(db, hid):
     if not hid:
         return None
@@ -1296,6 +1306,9 @@ def _match_to_dict(m, db, viewer_id=None):
         "map_vote_at": m["map_vote_at"] if "map_vote_at" in m.keys() else None,
         "side_vote_at": m["side_vote_at"] if "side_vote_at" in m.keys() else None,
         "submitted_count": db.execute("SELECT COUNT(*) c FROM match_players WHERE match_id=?", (m["id"],)).fetchone()["c"] if m["id"] else 0,
+        "my_submitted": bool(db.execute("SELECT 1 FROM match_players WHERE match_id=? AND user_id=?", (m["id"], viewer_id)).fetchone()) if viewer_id else False,
+        "my_elo_delta": (db.execute("SELECT COALESCE(SUM(delta),0) s FROM elo_log WHERE match_id=? AND user_id=?", (m["id"], viewer_id)).fetchone()["s"] if viewer_id else 0),
+        "support_ticket_id": support_ticket_of(db, m["id"], viewer_id),
         "map_votes": json.loads(m["map_votes"] or "{}"),
         "side_votes": json.loads(m["side_votes"] or "{}"),
         "winner_team": m["winner_team"],
@@ -1413,19 +1426,33 @@ def match_leave():
         db.execute("DELETE FROM matches WHERE id=?", (mid,))
     elif m["status"] in ("found", "confirming"):
         db.execute("UPDATE matches SET status='searching', found_at=NULL, confirmed_ids='[]', team1_ids=?,team2_ids=?,queued_at=? WHERE id=?", (json.dumps(t1), json.dumps(t2), json.dumps(queued), mid))
-    elif m["status"] in ("mapvote", "side", "host"):
+    elif m["status"] in ("mapvote", "side", "host", "running"):
+        # Выход после старта/выбора: бан 15 минут (не админам и не ботам), матч отменён
+        banned_until = None
+        is_bot_row = db.execute("SELECT is_bot FROM users WHERE telegram_id=?", (tid,)).fetchone()
+        if not has_role(role, "admin") and not (is_bot_row and is_bot_row["is_bot"]):
+            banned_until = int(time.time()) + 900
+            db.execute("INSERT INTO bans(user_id,reason,duration,expires_at,issued_by,status,ts) VALUES(?,?,?,?,?,?,?)",
+                       (tid, "Вышел из матча", "15m", banned_until, tid, "active", int(time.time())))
+            db.execute("UPDATE users SET is_banned=1 WHERE telegram_id=?", (tid,))
         db.execute("UPDATE matches SET status='cancelled', cancel_reason='player_left' WHERE id=?", (mid,))
         db.commit()
         confirmed = json.loads(m["confirmed_ids"] or "[]")
         for u in others:
-            if u in confirmed:
+            if u in confirmed or m["status"] == "running":
                 _return_to_queue(db, u, m["mode"])
             try:
-                notify(u, "match_cancelled", "Матч отменён", "Игрок вышел из матча", {"match_id": mid}, 1)
+                notify(u, "match_cancelled", "Матч отменён", "Матч отменён: один из игроков покинул матч и получил своё наказание.", {"match_id": mid, "player_left": True}, 1)
             except Exception:
                 pass
-        audit(tid, "match_leave", mid, {"status": m["status"]}, {"cancelled": True})
-        return _json(True)
+        _match_chat_system(db, mid, "Матч отменён: игрок покинул матч")
+        audit(tid, "match_leave", mid, {"status": m["status"]}, {"cancelled": True, "banned_until": banned_until})
+        if banned_until:
+            try:
+                notify(tid, "banned", "Бан за выход из матча", "Вы покинули матч и получили бан на 15 минут.", {"support": 1}, 1)
+            except Exception:
+                pass
+        return _json(True, banned_until=banned_until)
     else:
         db.execute("UPDATE matches SET team1_ids=?,team2_ids=?,queued_at=? WHERE id=?", (json.dumps(t1), json.dumps(t2), json.dumps(queued), mid))
     db.commit()
@@ -1536,10 +1563,13 @@ def match_chat_list(mid):
     items = []
     for r in rows:
         nick = "Система"
+        avatar = ""; frame_color = ""
         if r["sender_id"]:
-            u = db.execute("SELECT nick,avatar FROM users WHERE telegram_id=?", (r["sender_id"],)).fetchone()
+            u = db.execute("SELECT nick,avatar,equipped_frame_color FROM users WHERE telegram_id=?", (r["sender_id"],)).fetchone()
             nick = u["nick"] if u else "?"
-        items.append({"id": r["id"], "sender_id": r["sender_id"], "role": r["role"], "nick": nick, "text": r["text"], "system": int(r["system"] or 0), "ts": r["ts"]})
+            avatar = (u["avatar"] if u else "") or ""
+            frame_color = (u["equipped_frame_color"] if u else "") or ""
+        items.append({"id": r["id"], "sender_id": r["sender_id"], "role": r["role"], "nick": nick, "avatar": avatar, "equipped_frame_color": frame_color, "text": r["text"], "system": int(r["system"] or 0), "ts": r["ts"]})
     return _json(True, items=items)
 
 
@@ -1791,7 +1821,12 @@ def match_helper_resolve(mid):
     db.commit()
     # notify players
     for uid in json.loads(m["team1_ids"]) + json.loads(m["team2_ids"]):
-        notify(uid, "match_result", "Хелпер проверил матч", comment, {"match_id": mid}, 1)
+        try:
+            _d2 = db.execute("SELECT COALESCE(SUM(delta),0) s FROM elo_log WHERE match_id=? AND user_id=?", (mid, uid)).fetchone()["s"]
+        except Exception:
+            _d2 = 0
+        _win2 = (winner == 1 and uid in json.loads(m["team1_ids"] or "[]")) or (winner == 2 and uid in json.loads(m["team2_ids"] or "[]"))
+        notify(uid, "match_result", "Итог матча", "Матч #%d · %s · Вы %s · ELO %+d · Хелпер вынес вердикт%s" % (mid, m["map"] or "—", "выиграли" if _win2 else "проиграли", int(_d2 or 0), (" · " + comment) if comment else ""), {"match_id": mid, "win": _win2, "elo_delta": int(_d2 or 0), "map": m["map"]}, 1)
     return _json(True)
 
 
@@ -1860,8 +1895,7 @@ def matches_history():
     rows = db.execute("SELECT * FROM matches WHERE status!='cancelled' ORDER BY id DESC LIMIT 100").fetchall()
     items = []
     for m in rows:
-        if m["status"] == "finished" and "is_test" in m.keys() and m["is_test"]:
-            continue
+        pass  # тестовые матчи в истории показываем (помечены «Тест»)
         d = _match_to_dict(m, db, tid)
         items.append({k: d[k] for k in ("id", "mode", "status", "map", "side", "host_id", "winner_team", "helper_id", "helper_nick", "started_at", "created_at", "is_test", "submitted_count") if k in d})
         items[-1]["teams_detail"] = d["teams_detail"]
@@ -2111,7 +2145,7 @@ def complaint_resolve(cid):
 
 
 # ---- bans/mutes ----
-DURATION_MAP = {"hour": 3600, "day": 86400, "7d": 604800, "30d": 2592000, "permanent": 0}
+DURATION_MAP = {"15m": 900, "hour": 3600, "day": 86400, "7d": 604800, "30d": 2592000, "permanent": 0}
 
 
 @bp.route("/api/bans", methods=["POST"])
@@ -2143,7 +2177,7 @@ def ban_create():
     if duration == "permanent":
         _cancel_player_matches(db, target)
     audit(tid, "ban", target, None, {"reason": reason, "duration": duration})
-    dur_text = {"hour": "1 час", "day": "1 день", "7d": "7 дней", "30d": "30 дней", "permanent": "навсегда"}.get(duration, duration)
+    dur_text = {"15m": "15 минут", "hour": "1 час", "day": "1 день", "7d": "7 дней", "30d": "30 дней", "permanent": "навсегда"}.get(duration, duration)
     notify(target, "banned", "Вы забанены",
            "Причина: " + (reason or "не указана") + ". Срок: " + dur_text + ". Обжалование — в поддержке.",
            {"support": 1}, 1)
@@ -3195,9 +3229,18 @@ def admin_match_test():
         t1 = bots[:5]
         t2 = bots[5:10]
         host = bots[0]
-    queued = {str(u): now for u in t1 + t2}
-    db.execute("INSERT INTO matches(mode,status,created_at,found_at,team1_ids,team2_ids,host_id,queued_at,is_test) VALUES(?,?,?,?,?,?,?,?,1)",
-               (mode, "found", now, now, json.dumps(t1), json.dumps(t2), host, json.dumps(queued)))
+    # Матч создаётся в поиске: боты набираются постепенно (экран поиска как у людей),
+    # при 10 игроках _bot_step переведёт его в found.
+    if with_admin:
+        t1 = [tid]
+        t2 = []
+        queued = {str(tid): now}
+    else:
+        t1 = []
+        t2 = []
+        queued = {}
+    db.execute("INSERT INTO matches(mode,status,created_at,team1_ids,team2_ids,host_id,queued_at,is_test) VALUES(?,?,?,?,?,?,?,1)",
+               (mode, "searching", now, json.dumps(t1), json.dumps(t2), host, json.dumps(queued)))
     db.commit()
     m = db.execute("SELECT * FROM matches WHERE is_test=1 ORDER BY id DESC LIMIT 1").fetchone()
     _match_chat_system(db, m["id"], "Хост выбран: " + (BOT_NICKS[BOT_IDS.index(host)] if host in BOT_IDS else "бот"))
@@ -3365,7 +3408,27 @@ def _bot_step(conn, m, now):
         if r and r["is_bot"]:
             bots.add(uid)
     if status == "searching":
-        conn.execute("UPDATE matches SET status='found', found_at=? WHERE id=?", (now, mid)); conn.commit()
+        # Боты набираются по одному с задержками — видно на экране поиска
+        queued = json.loads(m["queued_at"] or "{}")
+        changed = False
+        for uid in BOT_IDS:
+            if uid in t1 or uid in t2:
+                continue
+            due, _v = _bot_due(conn, mid, "join:%s" % uid, 1, now)
+            if due:
+                if len(t1) <= len(t2) and len(t1) < 5:
+                    t1.append(uid)
+                elif len(t2) < 5:
+                    t2.append(uid)
+                else:
+                    continue
+                queued[str(uid)] = now
+                changed = True
+        if len(t1) + len(t2) >= 10:
+            conn.execute("UPDATE matches SET status='found', found_at=?, team1_ids=?, team2_ids=?, queued_at=? WHERE id=?", (now, json.dumps(t1), json.dumps(t2), json.dumps(queued), mid))
+        elif changed:
+            conn.execute("UPDATE matches SET team1_ids=?, team2_ids=?, queued_at=? WHERE id=?", (json.dumps(t1), json.dumps(t2), json.dumps(queued), mid))
+        conn.commit()
         return True
     if status in ("found", "confirming"):
         confirmed = json.loads(m["confirmed_ids"] or "[]")
@@ -3592,6 +3655,12 @@ def _process_matches():
                                 winner = 1
                             elif t2wins == len(t2) and t1wins == 0:
                                 winner = 2
+                            if winner and ("is_test" in m.keys() and m["is_test"]):
+                                # Тестовый матч всегда уходит на проверку хелперу (так его можно проверить руками)
+                                conn.execute("UPDATE matches SET status='helper', helper_transfer_at=? WHERE id=?", (now, mid))
+                                conn.commit()
+                                _notify_helpers_check(conn, mid)
+                                continue
                             if winner:
                                 try:
                                     _apply_match_elo_db(conn, m, winner, None, "auto")
@@ -3601,7 +3670,9 @@ def _process_matches():
                                 conn.commit()
                                 for u in t1 + t2:
                                     try:
-                                        notify(u, "match_result", "Итог матча", f"+/- ELO", {"match_id": mid}, 1)
+                                        _d = conn.execute("SELECT COALESCE(SUM(delta),0) s FROM elo_log WHERE match_id=? AND user_id=?", (mid, u)).fetchone()["s"]
+                                        _win = (u in t1 and winner == 1) or (u in t2 and winner == 2)
+                                        notify(u, "match_result", "Итог матча", "Матч #%d · %s · Вы %s · ELO %+d" % (mid, m["map"] or "—", "выиграли" if _win else "проиграли", int(_d or 0)), {"match_id": mid, "win": _win, "elo_delta": int(_d or 0), "map": m["map"]}, 1)
                                     except Exception:
                                         pass
                                 continue
