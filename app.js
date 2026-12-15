@@ -160,6 +160,8 @@ const ERROR_MESSAGES = {
   too_long: 'Сообщение слишком длинное.',
   invalid_side: 'Такой стороны нет.',
   chsp_cooldown: 'Повторное обжалование доступно позже (кулдаун ЧСП).',
+  chsp_no_appeal: 'Обжалование ЧСП для вашего аккаунта недоступно.',
+  no_rights: 'У вас нет прав.',
   reason_too_short: 'Причина должна быть не короче 10 символов.',
   bad_punishment: 'Выберите тип наказания.',
   bad_duration: 'Некорректный срок наказания.',
@@ -1071,15 +1073,19 @@ SCREEN_RENDERERS.profile = async function () {
           const cb = el('button','btn danger','ЧСП');
           const form = el('div',''); form.style.cssText = 'display:none;flex-direction:column;gap:8px';
           const ta = el('textarea','input',''); ta.placeholder = 'Причина ЧСП (минимум 10 символов) *'; ta.style.cssText = 'min-height:64px;resize:none';
+          const swRow = el('label',''); swRow.style.cssText = 'display:flex;align-items:center;gap:10px;font-size:13px;font-weight:700;cursor:pointer';
+          const swInp = el('input','',''); swInp.type = 'checkbox'; swInp.style.cssText = 'width:20px;height:20px;accent-color:var(--accent)';
+          const swTxt = el('span',''); swTxt.textContent = 'Без возможности обжалования';
+          swRow.appendChild(swInp); swRow.appendChild(swTxt);
           const cf = el('button','btn danger','ВЫДАТЬ ЧСП');
           cf.addEventListener('click', async () => {
             const reason = ta.value.trim();
             if (reason.length < 10) { toast('Причина должна быть не короче 10 символов'); return; }
             if (!cf._armed) { cf._armed = true; cf.textContent = 'ВЫ УВЕРЕНЫ?'; setTimeout(() => { cf._armed = false; cf.textContent = 'ВЫДАТЬ ЧСП'; }, 5000); return; }
             cf.disabled = true;
-            try { const r = await api('POST','/api/chsp',{target_id: u.tgId, reason}); if (r.status === 200 && r.body.ok) { toast('Игрок внесён в ЧСП', 'success'); SCREEN_RENDERERS.profile(); } else { toastError(r.body); cf.disabled = false; cf._armed = false; cf.textContent = 'ВЫДАТЬ ЧСП'; } } catch(e){ toast('Ошибка соединения'); cf.disabled = false; }
+            try { const r = await api('POST','/api/chsp',{target_id: u.tgId, reason, allow_appeal: !swInp.checked}); if (r.status === 200 && r.body.ok) { toast('Игрок внесён в ЧСП', 'success'); SCREEN_RENDERERS.profile(); } else { toastError(r.body); cf.disabled = false; cf._armed = false; cf.textContent = 'ВЫДАТЬ ЧСП'; } } catch(e){ toast('Ошибка соединения'); cf.disabled = false; }
           });
-          form.appendChild(ta); form.appendChild(cf);
+          form.appendChild(ta); form.appendChild(swRow); form.appendChild(cf);
           cb.addEventListener('click', () => { form.style.display = form.style.display === 'none' ? 'flex' : 'none'; });
           chspSlot.appendChild(cb); chspSlot.appendChild(form);
         }
@@ -1098,24 +1104,41 @@ SCREEN_RENDERERS.chsp = function () {
   const root = $('screen-chsp');
   root.innerHTML = '';
   const info = state.chsp || {};
-  const title = el('div',''); title.style.cssText = 'font-weight:900;font-size:22px;text-align:center;line-height:1.35;margin-top:18px';
+  const wrapBanner = el('div','chsp-banner');
+  const core = el('div','chsp-banner-core');
+  const title = el('div',''); title.style.cssText = 'font-weight:900;font-size:22px;text-align:center;line-height:1.35';
   title.textContent = 'Вас занесли в чёрный список проекта (ЧСП)';
-  root.appendChild(title);
-  const rsn = el('div','glass',''); rsn.style.cssText = 'padding:16px;text-align:center;line-height:1.5';
-  const rl = el('div',''); rl.style.cssText = 'font-size:12px;color:var(--muted);margin-bottom:6px'; rl.textContent = 'Причина:';
-  const rv = el('div',''); rv.style.cssText = 'font-weight:700;overflow-wrap:anywhere'; rv.textContent = info.reason || '—';
-  rsn.appendChild(rl); rsn.appendChild(rv);
-  root.appendChild(rsn);
+  core.appendChild(title);
+  const rl = el('div',''); rl.style.cssText = 'font-size:12px;color:var(--muted);text-align:center;margin-top:14px'; rl.textContent = 'Причина:';
+  const rv = el('div',''); rv.style.cssText = 'font-weight:700;overflow-wrap:anywhere;text-align:center;line-height:1.5;margin-top:4px'; rv.textContent = info.reason || '—';
+  core.appendChild(rl); core.appendChild(rv);
+  const noAppeal = info.allow_appeal === false;
   const hasAppeal = !!info.appeal_ticket_id && (info.appeal_status === 'open' || info.appeal_status === 'in_progress');
   if (hasAppeal || info.appeal_ticket_id) {
     const b = banner({ icon: icon('chat',22), title: 'Моя заявка', sub: 'Обжалование ЧСП · ' + (info.appeal_status || '') });
-    b.style.cursor = 'pointer';
+    b.style.cursor = 'pointer'; b.style.marginTop = '14px';
     b.addEventListener('click', () => { state.currentTicket = info.appeal_ticket_id; showScreen('ticket'); });
-    root.appendChild(b);
+    core.appendChild(b);
   }
-  if (info.can_appeal) {
+  if (noAppeal) {
+    const b = banner({ icon: icon('lock',22), title: 'Обжаловать бан', sub: 'Без возможности обжалования' });
+    b.style.opacity = '0.55'; b.style.filter = 'grayscale(1)'; b.style.marginTop = '14px'; b.style.cursor = 'pointer';
+    b.addEventListener('click', () => {
+      const ov = el('div',''); ov.style.cssText = 'position:fixed;inset:0;z-index:500;background:rgba(6,5,7,.96);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;text-align:center';
+      const big = el('div',''); big.style.cssText = 'font-weight:900;font-size:26px;line-height:1.3;color:var(--red);max-width:480px';
+      big.textContent = 'БЕЗ ВОЗМОЖНОСТИ ОБЖАЛОВАНИЯ ЧСП';
+      const sub2 = el('div',''); sub2.style.cssText = 'font-size:14px;color:var(--muted);line-height:1.55;max-width:440px';
+      sub2.textContent = 'Решение о внесении в чёрный список проекта окончательное и обжалованию не подлежит. Новые заявки по этому аккаунту не принимаются.';
+      const cb = el('button','btn primary inline','ПОНЯТНО');
+      cb.addEventListener('click', () => ov.remove());
+      ov.appendChild(big); ov.appendChild(sub2); ov.appendChild(cb);
+      ov.addEventListener('click', (e) => { if (e.target === ov) ov.remove(); });
+      document.body.appendChild(ov);
+    });
+    core.appendChild(b);
+  } else if (info.can_appeal) {
     const b = banner({ icon: icon('flag',22), title: 'Обжаловать бан', sub: 'Заявка уходит админам и разработчикам' });
-    b.style.cursor = 'pointer';
+    b.style.cursor = 'pointer'; b.style.marginTop = '14px';
     b.addEventListener('click', async () => {
       try {
         const r = await api('POST','/api/tickets',{target:'admin', category:'Обжалование ЧСП', title:'Обжалование ЧСП', message:'Прошу пересмотреть ЧСП'});
@@ -1126,15 +1149,17 @@ SCREEN_RENDERERS.chsp = function () {
         } else toastError(r.body);
       } catch(e){ toast('Ошибка соединения'); }
     });
-    root.appendChild(b);
+    core.appendChild(b);
   }
   const sw = banner({ icon: icon('user',22), title: 'Сменить аккаунт', sub: 'Откройте приложение с другого аккаунта Telegram' });
-  sw.style.cursor = 'pointer';
+  sw.style.cursor = 'pointer'; sw.style.marginTop = '10px';
   sw.addEventListener('click', () => {
     toast('Откройте приложение с другого аккаунта Telegram', 'success');
     try { if (tg && tg.close) tg.close(); } catch(e){}
   });
-  root.appendChild(sw);
+  core.appendChild(sw);
+  wrapBanner.appendChild(core);
+  root.appendChild(wrapBanner);
 };
 
 // ---------- экран: Настройки профиля ----------
@@ -1814,6 +1839,29 @@ SCREEN_RENDERERS.admin = async function () {
         });
         eloRow.appendChild(eloInp); eloRow.appendChild(eloBtn);
         card.appendChild(eloRow);
+        // ЧСП из карточки игрока (админ и developer; снятие — только developer на сервере)
+        if (state.role === 'admin' || state.role === 'developer') {
+          const chspRow = el('div', 'admin-row', '');
+          const chspBtn = el('button', 'btn danger inline compact', 'ЧСП');
+          chspBtn.addEventListener('click', () => {
+            const ta = el('textarea','input',''); ta.placeholder = 'Причина ЧСП (минимум 10 символов) *'; ta.style.cssText = 'min-height:64px;resize:none';
+            const swR = el('label',''); swR.style.cssText = 'display:flex;align-items:center;gap:10px;font-size:13px;font-weight:700;cursor:pointer';
+            const swI = el('input','',''); swI.type = 'checkbox'; swI.style.cssText = 'width:20px;height:20px;accent-color:var(--accent)';
+            const swT = el('span',''); swT.textContent = 'Без возможности обжалования';
+            swR.appendChild(swI); swR.appendChild(swT);
+            const bodyEl = el('div',''); bodyEl.style.cssText = 'display:flex;flex-direction:column;gap:8px';
+            bodyEl.appendChild(ta); bodyEl.appendChild(swR);
+            showSheet({ title: 'ЧСП для «' + (u.nick || '') + '»', bodyEl, confirmLabel: 'ВЫДАТЬ ЧСП', danger: true, onConfirm: async (close) => {
+              const reason = ta.value.trim();
+              if (reason.length < 10) { toast('Причина должна быть не короче 10 символов'); throw new Error('no'); }
+              const r = await api('POST','/api/chsp',{target_id: u.telegram_id, reason, allow_appeal: !swI.checked});
+              if (r.status === 200 && r.body.ok) { close(); toast('Игрок внесён в ЧСП', 'success'); }
+              else { toastError(r.body); throw new Error('no'); }
+            }});
+          });
+          chspRow.appendChild(chspBtn);
+          card.appendChild(chspRow);
+        }
         resBox.appendChild(card);
       });
     } catch(e){ toast('Ошибка'); }
@@ -1830,14 +1878,15 @@ SCREEN_RENDERERS.admin = async function () {
       const until = bn.expires_at ? ('до ' + new Date(bn.expires_at * 1000).toLocaleString('ru-RU')) : 'навсегда';
       const card = el('div', 'glass', '');
       card.style.cssText = 'padding:12px;display:flex;flex-direction:column;gap:8px;margin-bottom:8px';
-      const bnTitle = el('div', '', ''); bnTitle.style.cssText = 'font-weight:800;font-size:15px;overflow-wrap:anywhere'; bnTitle.textContent = bn.nick || '?';
+      const isChspBn = bn.type === 'chsp';
+      const bnTitle = el('div', '', ''); bnTitle.style.cssText = 'font-weight:800;font-size:15px;overflow-wrap:anywhere'; bnTitle.textContent = (bn.nick || '?') + (isChspBn ? ' · ЧСП' : '');
       const bnSub = el('div', '', ''); bnSub.style.cssText = 'font-size:12px;color:var(--muted);overflow-wrap:anywhere'; bnSub.textContent = 'ID ' + bn.user_id + ' · ' + until + (bn.reason ? ' · ' + bn.reason : '');
       card.appendChild(bnTitle); card.appendChild(bnSub);
-      const liftBtn = el('button', 'btn glass inline', 'СНЯТЬ БАН');
+      const liftBtn = el('button', 'btn ' + (isChspBn ? 'danger' : 'glass') + ' inline', isChspBn ? 'СНЯТЬ ЧСП' : 'СНЯТЬ БАН');
       liftBtn.style.alignSelf = 'flex-start';
       liftBtn.addEventListener('click', async () => {
         liftBtn.disabled = true;
-        try { const r = await api('POST', '/api/bans/' + bn.id + '/lift'); if (r.status === 200 && r.body.ok) { toast('Бан снят', 'success'); await SCREEN_RENDERERS.admin(); } else toast((r.body && r.body.error) || 'Ошибка'); } catch(e){ toast('Ошибка'); }
+        try { const r = isChspBn ? await api('POST', '/api/chsp/' + bn.user_id + '/lift', {decision: 'lift'}) : await api('POST', '/api/bans/' + bn.id + '/lift'); if (r.status === 200 && r.body.ok) { toast(isChspBn ? 'ЧСП снят' : 'Бан снят', 'success'); await SCREEN_RENDERERS.admin(); } else { toastError(r.body); liftBtn.disabled = false; } } catch(e){ toast('Ошибка соединения'); liftBtn.disabled = false; }
         liftBtn.disabled = false;
       });
       card.appendChild(liftBtn);

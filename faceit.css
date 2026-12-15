@@ -448,6 +448,21 @@ input[type="file"]::-webkit-file-upload-button {
 .bgpreset-aurora { background-image: linear-gradient(120deg, rgba(6,5,7,.88), rgba(52,211,153,.3)), linear-gradient(135deg,#059669,#22d3ee); }
 .bgpreset-ice { background-image: linear-gradient(120deg, rgba(6,5,7,.88), rgba(125,211,252,.3)), linear-gradient(135deg,#38bdf8,#e0f2fe); }
 .bgpreset-default {}
+
+/* ---------- ЧСП: длинный баннер с conic-обводкой ---------- */
+@property --chsp-angle { syntax: '<angle>'; initial-value: 0deg; inherits: false; }
+.chsp-banner {
+  position: relative; border-radius: 28px; padding: 2.5px; margin-top: 10px;
+  background: conic-gradient(from var(--chsp-angle, 0deg), rgba(255,122,26,.12) 0deg, rgba(255,122,26,.95) 60deg, rgba(255,179,71,.9) 100deg, rgba(255,122,26,.12) 170deg, rgba(255,74,61,.4) 230deg, rgba(255,122,26,.12) 300deg);
+  animation: chspSpin 5.5s linear infinite;
+  box-shadow: 0 0 32px rgba(255,122,26,.28), 0 14px 40px rgba(0,0,0,.5);
+}
+.chsp-banner-core {
+  border-radius: 26px; background: rgba(8,6,8,.92); padding: 26px 18px 20px;
+  display: flex; flex-direction: column;
+}
+@keyframes chspSpin { to { --chsp-angle: 360deg; } }
+@media (prefers-reduced-motion: reduce) { .chsp-banner { animation: none; } }
 .floaty-card { animation: floaty 5s ease-in-out infinite; }
 .mf-seg { height: 6px; border-radius: 3px; background: rgba(255,255,255,.1); animation: mfSeg 1.4s ease-in-out infinite alternate; }
 .mf-seg.on { background: var(--green); }

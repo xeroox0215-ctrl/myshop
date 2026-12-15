@@ -99,6 +99,11 @@ def init_db():
         except Exception:
             pass
     try:
+        conn.execute("ALTER TABLE chsp_entries ADD COLUMN allow_appeal INTEGER DEFAULT 1")
+        conn.commit()
+    except Exception:
+        pass
+    try:
         conn.execute("ALTER TABLE users ADD COLUMN is_bot INTEGER DEFAULT 0")
         conn.commit()
     except Exception:
@@ -416,7 +421,8 @@ CREATE TABLE IF NOT EXISTS chsp_entries (
   status TEXT DEFAULT 'active',
   ts INTEGER,
   lifted_by INTEGER,
-  lifted_ts INTEGER
+  lifted_ts INTEGER,
+  allow_appeal INTEGER DEFAULT 1
 );
 CREATE INDEX IF NOT EXISTS idx_matches_status ON matches(status);
 CREATE INDEX IF NOT EXISTS idx_notif_user ON notifications(user_id, read);
@@ -756,10 +762,17 @@ def _chsp_row(db, uid):
 def _chsp_info(db, uid):
     r = _chsp_row(db, uid)
     if not r:
-        return {"active": False, "reason": None, "appeal_ticket_id": None, "appeal_status": None, "can_appeal": False}
+        return {"active": False, "reason": None, "appeal_ticket_id": None, "appeal_status": None, "can_appeal": False, "allow_appeal": True}
+    allow_appeal = True
+    try:
+        allow_appeal = bool(r["allow_appeal"] if "allow_appeal" in r.keys() and r["allow_appeal"] is not None else 1)
+    except Exception:
+        allow_appeal = True
     appeal = db.execute("SELECT id,status,updated_at FROM tickets WHERE user_id=? AND category=? ORDER BY id DESC LIMIT 1", (uid, CHSP_CATEGORY)).fetchone()
     can = False
-    if not appeal:
+    if not allow_appeal:
+        can = False
+    elif not appeal:
         can = True
     elif appeal["status"] in ("open", "in_progress"):
         can = False
@@ -767,7 +780,7 @@ def _chsp_info(db, uid):
         cooldown = cfg_int("chsp_appeal_cooldown_days", 30) * 86400
         can = int(time.time()) - int(appeal["updated_at"] or 0) >= cooldown
     return {"active": True, "reason": r["reason"], "appeal_ticket_id": appeal["id"] if appeal else None,
-            "appeal_status": appeal["status"] if appeal else None, "can_appeal": can}
+            "appeal_status": appeal["status"] if appeal else None, "can_appeal": can, "allow_appeal": allow_appeal}
 
 
 @bp.before_request
@@ -855,8 +868,9 @@ def chsp_issue():
     if existing:
         return _json(True, unchanged=True)
     now = int(time.time())
-    db.execute("INSERT INTO chsp_entries(user_id,reason,issued_by,status,ts) VALUES(?,?,?,'active',?) ON CONFLICT(user_id) DO UPDATE SET reason=excluded.reason, issued_by=excluded.issued_by, status='active', ts=excluded.ts, lifted_by=NULL, lifted_ts=NULL",
-               (target, reason, tid, now))
+    allow_appeal = 0 if data.get("allow_appeal") is False else 1
+    db.execute("INSERT INTO chsp_entries(user_id,reason,issued_by,status,ts,allow_appeal) VALUES(?,?,?,'active',?,?) ON CONFLICT(user_id) DO UPDATE SET reason=excluded.reason, issued_by=excluded.issued_by, status='active', ts=excluded.ts, lifted_by=NULL, lifted_ts=NULL, allow_appeal=excluded.allow_appeal",
+               (target, reason, tid, now, allow_appeal))
     db.commit()
     _chsp_eject(db, target)
     audit(tid, "chsp_issue", target, None, {"reason": reason})
@@ -872,8 +886,9 @@ def chsp_lift(uid):
     tid, role, row = auth[0]
     if tid == "demo":
         return _json(False, error="demo_readonly"), 403
-    if not can_issue_chsp(role):
-        return _json(False, error="forbidden"), 403
+    # Снять ЧСП может только главный разработчик (developer_ids)
+    if not is_developer_id(tid, role):
+        return _json(False, error="no_rights"), 403
     db = get_db()
     r = _chsp_row(db, uid)
     if not r:
@@ -2405,7 +2420,14 @@ def bans_list():
     items = []
     for r in rows:
         u = db.execute("SELECT nick,short_id FROM users WHERE telegram_id=?", (r["user_id"],)).fetchone()
-        items.append({"id": r["id"], "user_id": r["user_id"], "nick": u["nick"] if u else "?", "short_id": u["short_id"] if u else None, "reason": r["reason"], "duration": r["duration"], "expires_at": r["expires_at"], "issued_by": r["issued_by"], "ts": r["ts"]})
+        items.append({"id": r["id"], "user_id": r["user_id"], "nick": u["nick"] if u else "?", "short_id": u["short_id"] if u else None, "reason": r["reason"], "duration": r["duration"], "expires_at": r["expires_at"], "issued_by": r["issued_by"], "ts": r["ts"], "type": "ban"})
+    # ЧСП тоже попадает в «Активные баны» с типом «ЧСП»
+    try:
+        for r in db.execute("SELECT * FROM chsp_entries WHERE status='active' ORDER BY ts DESC").fetchall():
+            u = db.execute("SELECT nick,short_id FROM users WHERE telegram_id=?", (r["user_id"],)).fetchone()
+            items.append({"id": "chsp" + str(r["user_id"]), "user_id": r["user_id"], "nick": u["nick"] if u else "?", "short_id": u["short_id"] if u else None, "reason": r["reason"], "duration": "permanent", "expires_at": 0, "issued_by": r["issued_by"], "ts": r["ts"], "type": "chsp"})
+    except Exception:
+        pass
     return _json(True, items=items)
 
 
@@ -2604,9 +2626,17 @@ def ticket_create():
     data = request.get_json(silent=True) or {}
     db = get_db()
     # ЧСП: разрешена только заявка обжалования; одна активная; кулдаун после отклонения
-    if _chsp_row(db, tid):
+    _chsp_r = _chsp_row(db, tid)
+    if _chsp_r:
         if data.get("category") != CHSP_CATEGORY:
             return _json(False, error="chsp_blocked"), 403
+        _allow = True
+        try:
+            _allow = bool(_chsp_r["allow_appeal"] if "allow_appeal" in _chsp_r.keys() and _chsp_r["allow_appeal"] is not None else 1)
+        except Exception:
+            _allow = True
+        if not _allow:
+            return _json(False, error="chsp_no_appeal"), 403
         active_appeal = db.execute("SELECT 1 FROM tickets WHERE user_id=? AND category=? AND status IN ('open','in_progress')", (tid, CHSP_CATEGORY)).fetchone()
         if active_appeal:
             return _json(False, error="duplicate"), 409
