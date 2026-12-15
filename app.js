@@ -368,6 +368,7 @@ async function loadMe() {
       state.isDeveloper = body.is_developer === true;
       state.myMatch = body.my_match || null;
       try { const cfg2 = await api('GET', '/api/config'); if (cfg2.body && cfg2.body.ok && cfg2.body.config) state._config = cfg2.body.config; } catch(e){}
+      try { const cat2 = await api('GET', '/api/profile/catalog'); if (cat2.body && cat2.body.ok && cat2.body.decos) { window.__DECOR_MAP__ = {}; cat2.body.decos.forEach(d => { if (d.file) { window.__DECOR_MAP__[d.id] = d.file; window.__DECOR_MAP__[d.name] = d.file; } }); state._catalog = cat2.body; } } catch(e){}
       if (state.chsp && state.chsp.active && state.currentScreen !== 'chsp' && state.currentScreen !== 'ticket') showScreen('chsp');
       state.user.is_banned = u.is_banned; state.user.is_muted = u.is_muted;
       { const eb = $('exit-bot-btn'); if (eb && localStorage.getItem('flare_test_session')) eb.textContent = 'Вы вошли как ' + (u.nick || 'бот') + ' — выйти'; }
@@ -1265,28 +1266,29 @@ SCREEN_RENDERERS.psettings = async function () {
     root.appendChild(prev);
   } else if (mode === 'deco') {
     const decos = (catalog && catalog.decos) || [];
+    if (catalog && catalog.decos) { window.__DECOR_MAP__ = window.__DECOR_MAP__ || {}; catalog.decos.forEach(d => { if (d.file) { window.__DECOR_MAP__[d.id] = d.file; window.__DECOR_MAP__[d.name] = d.file; } }); }
     if (!decos.length) {
-      root.appendChild(emptyState(icon('palette',32), 'Украшения пока недоступны: в репозитории нет файлов украшений (нужны assets/deco/*)'));
+      root.appendChild(emptyState(icon('palette',32), 'Украшения пока недоступны: в репозитории нет файлов украшений (нужны assets/decorations/*)'));
     } else {
       const owned = (catalog && catalog.owned) || [];
       const g = el('div','grid2','');
       decos.forEach(dc => {
+        const dcId = dc.id || dc.name;
         const c = el('div','glass',''); c.style.cssText = 'padding:12px;display:flex;flex-direction:column;gap:8px;align-items:center;text-align:center';
         const prevWrap = el('div',''); prevWrap.style.cssText = 'position:relative';
-        prevWrap.appendChild(avatarEl(state.user, 72));
-        if (dc.file) { const ov = el('img',''); ov.src = dc.file; ov.alt=''; ov.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none'; prevWrap.appendChild(ov); }
+        prevWrap.appendChild(avatarEl(Object.assign({}, state.user, {equipped_deco: dcId}), 72));
         c.appendChild(prevWrap);
-        const nm = el('div',''); nm.style.cssText = 'font-weight:700;font-size:14px'; nm.textContent = dc.name || '';
+        const nm = el('div',''); nm.style.cssText = 'font-weight:700;font-size:14px'; nm.textContent = (dc.name || dcId) + (dc.premium ? ' · Premium' : '');
         c.appendChild(nm);
-        const isOwned = owned.includes(dc.name);
-        const isEquipped = state.user.equipped_deco === dc.name;
+        const isOwned = owned.includes(dcId) || owned.includes(dc.name);
+        const isEquipped = state.user.equipped_deco === dcId || state.user.equipped_deco === dc.name;
         if (dc.premium && !isOwned && !isPremium) {
           const buy = el('button','btn glass inline compact','КУПИТЬ'); buy.style.alignSelf = 'center';
-          buy.addEventListener('click', () => openPurchaseSheet('Украшение «' + (dc.name||'') + '»', '199'));
+          buy.addEventListener('click', () => openPurchaseSheet('Украшение «' + (dc.name||dcId) + '»', '199'));
           c.appendChild(buy);
         } else {
           const b = el('button','btn ' + (isEquipped ? 'glass' : 'primary') + ' inline compact', isEquipped ? 'СНЯТЬ' : 'НАДЕТЬ'); b.style.alignSelf = 'center';
-          b.addEventListener('click', async () => { if (await applyUpd({equipped_deco: isEquipped ? '' : dc.name})) SCREEN_RENDERERS.psettings(); });
+          b.addEventListener('click', async () => { if (await applyUpd({equipped_deco: isEquipped ? '' : dcId})) SCREEN_RENDERERS.psettings(); });
           c.appendChild(b);
         }
         g.appendChild(c);

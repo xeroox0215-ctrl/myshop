@@ -1011,9 +1011,20 @@ FRAME_CATALOG = [
     {"key": "imperial", "name": "Империал", "premium": True},
 ]
 FRAME_KEYS = {f["key"]: f["premium"] for f in FRAME_CATALOG}
-# Файлов украшений в репозитории нет (assets/faceit содержит только level-*.svg):
-# каталог пуст, экран украшений честно показывает пустое состояние.
-DECO_CATALOG = []
+# Украшения: assets/decorations/decorations.json (из коммита 266080d, файлы assets/decor/*).
+def _load_deco_catalog():
+    try:
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "decorations", "decorations.json")
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+        if isinstance(data, list):
+            return data
+    except Exception:
+        pass
+    return []
+
+
+DECO_CATALOG = _load_deco_catalog()
 BG_PRESETS = ["default", "neon", "fire", "aurora", "ice"]
 
 
@@ -1164,10 +1175,16 @@ def user_update():
         fields["equipped_frame_color"] = v
     if "equipped_deco" in fields:
         v = str(fields["equipped_deco"] or "")
-        catalog_names = {d.get("name") for d in DECO_CATALOG}
-        if v and v not in catalog_names and v not in owned:
+        catalog_by_key = {}
+        for d in DECO_CATALOG:
+            if d.get("id"):
+                catalog_by_key[d["id"]] = d
+            if d.get("name"):
+                catalog_by_key[d["name"]] = d
+        if v and v not in catalog_by_key and v not in owned:
             return _json(False, error="invalid_deco"), 400
-        if v and not (premium or v in owned):
+        _deco_entry = catalog_by_key.get(v) or {}
+        if v and _deco_entry.get("premium") and not (premium or v in owned or _deco_entry.get("name") in owned):
             return _json(False, error="premium_required"), 403
         fields["equipped_deco"] = v
     if "equipped_bg" in fields:

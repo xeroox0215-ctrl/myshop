@@ -1,0 +1,68 @@
+[
+  {
+    "id": "d1",
+    "name": "Злость",
+    "file": "assets/decorations/d1.png",
+    "premium": false
+  },
+  {
+    "id": "d2",
+    "name": "Кибер",
+    "file": "assets/decorations/d2.png",
+    "premium": true
+  },
+  {
+    "id": "d3",
+    "name": "Гарнитура",
+    "file": "assets/decorations/d3.png",
+    "premium": false
+  },
+  {
+    "id": "d4",
+    "name": "Щит",
+    "file": "assets/decorations/d4.png",
+    "premium": true
+  },
+  {
+    "id": "d5",
+    "name": "Дракон",
+    "file": "assets/decorations/d5.png",
+    "premium": true
+  },
+  {
+    "id": "d6",
+    "name": "Воздух",
+    "file": "assets/decorations/d6.png",
+    "premium": true
+  },
+  {
+    "id": "d7",
+    "name": "Хромавейв",
+    "file": "assets/decorations/d7.png",
+    "premium": true
+  },
+  {
+    "id": "d8",
+    "name": "Гвоздика",
+    "file": "assets/decorations/d8.png",
+    "premium": true
+  },
+  {
+    "id": "d9",
+    "name": "Бабочки",
+    "file": "assets/decorations/d9.png",
+    "premium": false
+  },
+  {
+    "id": "d10",
+    "name": "Астронавт",
+    "file": "assets/decorations/d10.png",
+    "premium": true
+  },
+  {
+    "id": "d11",
+    "name": "Гёко",
+    "file": "assets/decorations/d11.png",
+    "premium": true
+  }
+]
