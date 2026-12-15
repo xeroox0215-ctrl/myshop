@@ -489,11 +489,14 @@ SCREEN_RENDERERS.home = function () {
     const lm = el('div', 'glass', '');
     lm.style.padding = '14px';
     lm.innerHTML =
+      '<div style="display:flex;flex-direction:column;gap:10px">' +
+      '<div class="lm-map-slot"></div>' +
       '<div style="display:flex;justify-content:space-between;align-items:center">' +
       '<div><div style="font-weight:700;font-size:15px">' + DEMO_MATCH.map + ' · ' + DEMO_MATCH.mode + '</div>' +
       '<div style="font-size:12px;color:var(--muted);margin-top:2px">' + DEMO_MATCH.rounds + ' раундов · ' + DEMO_MATCH.mySide + '</div></div>' +
       '<div style="text-align:right"><div style="font-weight:900;font-size:20px">' + DEMO_MATCH.score + '</div>' +
-      '<div style="font-weight:800;font-size:13px;color:' + (DEMO_MATCH.eloDelta >= 0 ? 'var(--green)' : 'var(--red)') + '">' + (DEMO_MATCH.eloDelta >= 0 ? '+' : '') + DEMO_MATCH.eloDelta + '</div></div></div>';
+      '<div style="font-weight:800;font-size:13px;color:' + (DEMO_MATCH.eloDelta >= 0 ? 'var(--green)' : 'var(--red)') + '">' + (DEMO_MATCH.eloDelta >= 0 ? '+' : '') + DEMO_MATCH.eloDelta + '</div></div></div></div>';
+    { const slot = lm.querySelector('.lm-map-slot'); if (slot) slot.appendChild(mapImgEl(DEMO_MATCH.map)); }
     root.appendChild(lm);
   } else {
     root.appendChild(makeSection('Последний матч'));
@@ -2401,6 +2404,22 @@ function playerCard(p) {
   makePlayerClickable(pc, p.telegram_id || p.tgId || null);
   return pc;
 }
+function mapImgEl(mapName) {
+  const w = el('div',''); w.style.cssText = 'width:100%;aspect-ratio:16/9;border-radius:12px;overflow:hidden;background:rgba(255,255,255,.05);display:flex;align-items:center;justify-content:center;font-weight:700;color:var(--muted);font-size:13px';
+  const im = el('img',''); im.src = 'assets/maps/' + String(mapName || '').toLowerCase() + '.jpg'; im.alt = mapName || ''; im.loading = 'lazy';
+  im.style.cssText = 'width:100%;height:100%;object-fit:cover';
+  im.onerror = () => { im.remove(); w.textContent = mapName || ''; };
+  w.appendChild(im);
+  return w;
+}
+function sideImgEl(side) {
+  const w = el('div',''); w.style.cssText = 'width:100%;aspect-ratio:16/9;border-radius:12px;overflow:hidden;background:rgba(255,255,255,.05)';
+  const im = el('img',''); im.src = 'assets/sides/' + (side === 'КТ' ? 'ct' : 't') + '.jpg'; im.alt = side || ''; im.loading = 'lazy';
+  im.style.cssText = 'width:100%;height:100%;object-fit:cover';
+  im.onerror = () => { im.remove(); };
+  w.appendChild(im);
+  return w;
+}
 function teamListEl(players, title) {
   const wrap = el('div', '', '');
   wrap.appendChild(makeSection(title));
@@ -2504,6 +2523,7 @@ SCREEN_RENDERERS.mapvote = async function () {
   const grid = el('div', 'grid2', '');
   pool.forEach(mn => {
     const c = el('div', 'glass stage-card' + (myVote === mn ? ' picked' : ''), '');
+    c.appendChild(mapImgEl(mn));
     const nm = el('div', 'stage-name', ''); nm.textContent = mn;
     const vt = el('div', 'stage-votes', ''); vt.textContent = 'Голосов: ' + (counts[mn] || 0) + (myVote === mn ? ' · ваш выбор' : '');
     c.appendChild(nm); c.appendChild(vt);
@@ -2552,6 +2572,7 @@ SCREEN_RENDERERS.side = async function () {
   ['КТ','Т'].forEach(side => {
     const c = el('div', 'glass stage-card' + (myVote === side ? ' picked' : ''), '');
     c.style.flex = '1'; c.style.textAlign = 'center';
+    c.appendChild(sideImgEl(side));
     const t = el('div', 'stage-name', ''); t.textContent = side; t.style.fontSize = '26px';
     const s2 = el('div', 'stage-votes', ''); s2.textContent = 'Голосов: ' + (counts[side] || 0) + (myVote === side ? ' · ваш выбор' : '');
     c.appendChild(t); c.appendChild(s2);
@@ -2597,7 +2618,10 @@ SCREEN_RENDERERS.match = async function () {
     const c = el('div', 'glass', ''); c.style.padding = '12px';
     const kk = el('div',''); kk.style.cssText = 'font-size:11px;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.1em'; kk.textContent = k;
     const vv = el('div',''); vv.style.cssText = 'font-weight:800;font-size:16px;margin-top:4px;overflow-wrap:anywhere'; vv.textContent = v;
-    c.appendChild(kk); c.appendChild(vv); grid.appendChild(c);
+    c.appendChild(kk);
+    if (k === 'Сторона' && mySide !== '—') { const th = sideImgEl(mySide); th.style.marginTop = '8px'; c.appendChild(th); }
+    if (String(k).indexOf('Карта') >= 0 && m.map) { const th2 = mapImgEl(m.map); th2.style.marginTop = '8px'; c.appendChild(th2); }
+    c.appendChild(vv); grid.appendChild(c);
   });
   root.appendChild(grid);
   const hostNick = el('div', 'glass', '');
@@ -2698,6 +2722,7 @@ SCREEN_RENDERERS.results = async function () {
   }
   const myTeam = myTeamOf(m);
   const win = m.winner_team === myTeam;
+  if (m.map) root.appendChild(mapImgEl(m.map));
   const card = el('div', 'glass', '');
   card.style.cssText = 'padding:22px;text-align:center;display:flex;flex-direction:column;gap:6px';
   const big = el('div',''); big.style.cssText = 'font-weight:900;font-size:26px;font-style:italic;color:' + (win ? 'var(--green)' : 'var(--red)'); big.textContent = win ? 'ПОБЕДА' : 'ПОРАЖЕНИЕ';
