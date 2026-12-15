@@ -135,6 +135,7 @@ const ERROR_MESSAGES = {
   already_in_match: 'Вы уже в матче или очереди.',
   blocked: 'Этот пользователь заблокирован.',
   player_banned: 'Игрок заблокирован — написать ему нельзя.',
+  bad_target: 'Некорректный игрок.',
   cannot_send: 'Нельзя отправить сообщение этому пользователю.',
   cannot_leave: 'Нельзя выйти из матча.',
   duplicate: 'Такая жалоба уже есть.',
@@ -515,15 +516,30 @@ function ticketStatusColor(s) {
   return 'var(--muted)';
 }
 function openUserProfile(uid) {
-  if (!uid) return;
+  if (!uid || DEMO) return;
   state.profileViewId = uid;
   showScreen('profile');
+}
+function makePlayerClickable(elm, uid) {
+  if (!elm || !uid || DEMO) return;
+  elm.style.cursor = 'pointer';
+  elm.addEventListener('click', (e) => { e.stopPropagation(); openUserProfile(uid); });
+}
+async function uploadImageFile(file) {
+  const fd = new FormData(); fd.append('file', file);
+  const opts = { method: 'POST', body: fd, headers: {} };
+  const _id = getInitData(); if (_id) opts.headers['X-Telegram-Init-Data'] = _id;
+  if (IS_TEST) { const tu = getTestUser(); if (tu) opts.headers['X-Test-User'] = tu; }
+  const ts = localStorage.getItem('flare_test_session'); if (ts) opts.headers['X-Test-Session'] = ts;
+  const r = await fetch(API_BASE + '/api/upload', opts);
+  return { status: r.status, body: await r.json().catch(() => ({})) };
 }
 
 // ---------- экран: Рейтинг ----------
 function renderRatingList(root, rawPlayers) {
   const players = [...rawPlayers].sort((a,b) => (b.elo||0) - (a.elo||0)).map(p => ({
     name: p.nick || p.name || '—', elo: p.elo || 0, level: p.level || 1,
+    tgId: p.telegram_id || p.tgId || null,
     frame: p.equipped_deco || p.frame || '',
     avatar: p.avatar || 'assets/avatar/flare-faceit-avatar.png'
   }));
@@ -543,6 +559,7 @@ function renderRatingList(root, rawPlayers) {
     '</div>' +
     '<div class="elo" style="display:flex;align-items:center;gap:6px"><img src="' + levelIcon(t1.level) + '" style="width:24px;height:24px">' + t1.elo + '</div>' +
     '</div>';
+  makePlayerClickable(top1, t1.tgId);
   root.appendChild(top1);
 
   // топ-2 и топ-3 рядом (если есть)
@@ -555,6 +572,7 @@ function renderRatingList(root, rawPlayers) {
         '<img src="' + p.avatar + '" style="width:48px;height:48px;border-radius:14px;margin:6px auto;display:block;border:2px solid rgba(255,255,255,.2)">' +
         '<div style="font-weight:700;font-size:14px;margin-top:4px;overflow-wrap:anywhere">' + p.name + '</div>' +
         '<div style="font-weight:800;font-size:16px;color:var(--accent);display:flex;align-items:center;justify-content:center;gap:4px"><img src="' + levelIcon(p.level) + '" style="width:24px;height:24px">' + p.elo + '</div>';
+      makePlayerClickable(c, p.tgId);
       row.appendChild(c);
     });
     root.appendChild(row);
@@ -570,6 +588,7 @@ function renderRatingList(root, rawPlayers) {
         '<div class="avatar-wrap"><img class="avatar" src="' + p.avatar + '" alt=""><img class="level-icon" src="' + levelIcon(p.level) + '" alt=""></div>' +
         '<div style="flex:1;min-width:0"><div class="name">' + p.name + '</div><div class="elo" style="display:flex;align-items:center;gap:4px"><img src="' + levelIcon(p.level) + '" style="width:22px;height:22px">' + p.elo + ' ELO</div></div>' +
         '<div style="font-weight:900;font-size:18px;color:var(--muted)">#' + (i + 4) + '</div>';
+      makePlayerClickable(pc, p.tgId);
       root.appendChild(pc);
     });
   }
@@ -701,6 +720,7 @@ SCREEN_RENDERERS.profile = async function () {
     name: viewUser.nick, id: viewUser.short_id, tgId: viewUser.telegram_id, elo: viewUser.elo, level: viewUser.level,
     kd: isBannedView ? null : (viewUser.stats ? viewUser.stats.kills / Math.max(viewUser.stats.deaths || 1, 1) : null),
     wins: isBannedView ? null : (viewUser.stats ? viewUser.stats.wins : null),
+    winrate: isBannedView ? null : (viewUser.stats ? (viewUser.stats.winrate != null ? viewUser.stats.winrate : null) : null),
     matches: isBannedView ? null : (viewUser.stats ? viewUser.stats.matches : null),
     avatar: viewUser.avatar, banner: viewUser.banner,
     frame: viewUser.equipped_deco, mapStats: isBannedView ? [] : (viewUser.map_stats || []),
@@ -712,15 +732,21 @@ SCREEN_RENDERERS.profile = async function () {
   // overlay
   const overlay = 'linear-gradient(120deg, rgba(6,5,7,.9) 0, rgba(6,5,7,.5) 100%)';
   card.style.backgroundImage = overlay + ', url(assets/avatar/flare-faceit-avatar.png)';
-  card.innerHTML =
-    '<div style="display:flex;gap:14px;align-items:center">' +
-    '<img src="' + (u.avatar || 'assets/avatar/flare-faceit-avatar.png') + '" style="width:84px;height:84px;border-radius:22px;border:2.5px solid var(--accent);object-fit:cover">' +
-    '<div style="flex:1;min-width:0">' +
-    '<div style="font-weight:800;font-size:18px">' + (u.name || '—') + '</div>' +
-    '<div style="font-size:12px;color:var(--muted);margin-top:2px">ID ' + (u.id || '—') + '</div>' +
-    '<div style="display:flex;align-items:center;gap:6px;margin-top:6px">' +
-    '<img src="' + levelIcon(u.level) + '" style="width:22px;height:22px">' +
-    '<span style="font-weight:900;font-size:20px;color:var(--accent)">' + (u.elo || 0) + '</span></div></div></div>';
+  {
+    const rowEl = el('div',''); rowEl.style.cssText = 'display:flex;gap:14px;align-items:center';
+    const avEl = el('img',''); avEl.src = u.avatar || 'assets/avatar/flare-faceit-avatar.png'; avEl.alt = '';
+    avEl.style.cssText = 'width:84px;height:84px;border-radius:22px;border:2.5px solid var(--accent);object-fit:cover';
+    const bodyEl = el('div',''); bodyEl.style.cssText = 'flex:1;min-width:0';
+    const nmEl = el('div',''); nmEl.style.cssText = 'font-weight:800;font-size:18px;overflow-wrap:anywhere'; nmEl.textContent = u.name || '—';
+    const idEl = el('div',''); idEl.style.cssText = 'font-size:12px;color:var(--muted);margin-top:2px'; idEl.textContent = 'ID ' + (u.id || '—');
+    const eloRow = el('div',''); eloRow.style.cssText = 'display:flex;align-items:center;gap:6px;margin-top:6px';
+    eloRow.innerHTML = '<img src="' + levelIcon(u.level) + '" style="width:22px;height:22px">';
+    const eloEl = el('span',''); eloEl.style.cssText = 'font-weight:900;font-size:20px;color:var(--accent);font-variant-numeric:tabular-nums'; eloEl.textContent = String(u.elo || 0);
+    eloRow.appendChild(eloEl);
+    bodyEl.appendChild(nmEl); bodyEl.appendChild(idEl); bodyEl.appendChild(eloRow);
+    rowEl.appendChild(avEl); rowEl.appendChild(bodyEl);
+    card.appendChild(rowEl);
+  }
   if (viewBlockedByMe) {
     const bl = el('div',''); bl.style.cssText = 'font-size:11px;font-weight:800;color:var(--red);margin-bottom:8px;text-transform:uppercase;letter-spacing:.06em';
     bl.textContent = 'Он заблокирован у вас';
@@ -746,10 +772,10 @@ SCREEN_RENDERERS.profile = async function () {
   // плитки K/D / Побед / Матчей
   const tiles = el('div', 'grid2', '');
   const kd = u.kd == null ? '—' : u.kd;
-  const wins = u.wins == null ? '—' : u.wins;
+  const wins = u.winrate != null ? (Math.round(u.winrate) + '%') : (u.wins == null ? '—' : u.wins);
   const matches = u.matches == null ? '—' : u.matches;
   tiles.appendChild(statTile(icon('bolt',20), 'K/D', kd));
-  tiles.appendChild(statTile(icon('trophy',20), 'Побед', wins));
+  tiles.appendChild(statTile(icon('trophy',20), '% побед', wins));
   const mTile = statTile(icon('play',20), 'Матчей', matches);
   tiles.appendChild(mTile);
   root.appendChild(tiles);
@@ -802,15 +828,84 @@ SCREEN_RENDERERS.profile = async function () {
     root.appendChild(b);
   });
   } else {
+    // Действия с чужим профилем: жалоба / ЛС / блокировка (+ хелперские)
+    root.appendChild(makeSection('Действия'));
+    const actBox = el('div','glass',''); actBox.style.cssText = 'padding:14px;display:flex;flex-direction:column;gap:8px';
+    const mkAct = (label, cls, fn) => { const b = el('button','btn ' + cls, label); b.addEventListener('click', fn); actBox.appendChild(b); return b; };
+    // --- жалоба: мини-форма (причина, комментарий, скриншот по желанию) ---
+    const reportForm = el('div',''); reportForm.style.cssText = 'display:none;flex-direction:column;gap:8px';
+    const repReason = el('input','input',''); repReason.placeholder = 'Причина жалобы *';
+    const repComment = el('textarea','input',''); repComment.placeholder = 'Комментарий (необязательно)'; repComment.style.cssText = 'min-height:64px;resize:none';
+    const repFile = el('input','input',''); repFile.type = 'file'; repFile.accept = 'image/*';
+    const repSubmit = el('button','btn primary','ОТПРАВИТЬ ЖАЛОБУ');
+    repSubmit.addEventListener('click', async () => {
+      const reason = repReason.value.trim();
+      if (!reason) { toast('Укажите причину жалобы'); return; }
+      repSubmit.disabled = true;
+      try {
+        let shot = null;
+        if (repFile.files && repFile.files[0]) {
+          const up = await uploadImageFile(repFile.files[0]);
+          if (up.status === 200 && up.body.ok) shot = up.body.url; else { toastError(up.body); repSubmit.disabled = false; return; }
+        }
+        const r = await api('POST','/api/complaints',{target_id: u.tgId, reason, comment: repComment.value.trim() || null, screenshot: shot});
+        if (r.status === 200 && r.body.ok) { toast('Жалоба отправлена', 'success'); reportForm.style.display = 'none'; }
+        else toastError(r.body);
+      } catch(e){ toast('Ошибка соединения'); }
+      repSubmit.disabled = false;
+    });
+    reportForm.appendChild(repReason); reportForm.appendChild(repComment); reportForm.appendChild(repFile); reportForm.appendChild(repSubmit);
+    mkAct('ПОЖАЛОВАТЬСЯ НА ИГРОКА','glass', () => { reportForm.style.display = reportForm.style.display === 'none' ? 'flex' : 'none'; });
+    actBox.appendChild(reportForm);
+    if (!isBannedView) mkAct('НАПИСАТЬ В ЛИЧНЫЕ СООБЩЕНИЯ','primary', async () => {
+      try { const r = await api('POST','/api/dm/open', {user_id: u.tgId}); if (r.status === 200 && r.body.ok) { state.currentDm = r.body.thread_id; state.currentDmOther = {telegram_id: u.tgId, nick: u.name, avatar: u.avatar, level: u.level, is_banned: !!u.is_banned}; state.profileViewId = null; showScreen('dmchat'); } else toastError(r.body); } catch(e){ toast('Ошибка соединения'); }
+    });
+    const blockBtn = el('button','btn glass', viewBlockedByMe ? 'РАЗБЛОКИРОВАТЬ' : 'ЗАБЛОКИРОВАТЬ');
+    blockBtn.addEventListener('click', async () => {
+      blockBtn.disabled = true;
+      try {
+        const r = viewBlockedByMe ? await api('POST','/api/blocks/unblock',{target_id: u.tgId}) : await api('POST','/api/blocks',{target_id: u.tgId});
+        if (r.status === 200 && r.body.ok) { toast(viewBlockedByMe ? 'Разблокировано' : 'Пользователь заблокирован', 'success'); SCREEN_RENDERERS.profile(); }
+        else { toastError(r.body); blockBtn.disabled = false; }
+      } catch(e){ toast('Ошибка соединения'); blockBtn.disabled = false; }
+    });
+    actBox.appendChild(blockBtn);
+    // --- хелперские действия ---
+    const isStaffViewer = ['helper','admin','developer'].includes(state.role);
+    if (isStaffViewer && !isBannedView) {
+      const armed = (btn, label, fn) => btn.addEventListener('click', async () => {
+        if (!btn._armed) { btn._armed = true; btn.textContent = 'ТОЧНО?'; setTimeout(() => { btn._armed = false; btn.textContent = label; }, 4000); return; }
+        btn.disabled = true;
+        try { await fn(); } catch(e){ toast('Ошибка соединения'); }
+        btn.disabled = false; btn._armed = false; btn.textContent = label;
+      });
+      mkAct('ВЫЗВАТЬ НА ПРОВЕРКУ ЧИТОВ','glass', async () => {
+        const disc = prompt('Discord игрока (необязательно)') || '';
+        try { const r = await api('POST','/api/cheat_checks',{target_id: u.tgId, discord: disc.trim()}); if (r.status === 200 && r.body.ok) toast('Игрок вызван на проверку', 'success'); else toastError(r.body); } catch(e){ toast('Ошибка соединения'); }
+      });
+      const banBtn = el('button','btn danger','ЗАБАНИТЬ'); actBox.appendChild(banBtn);
+      armed(banBtn, 'ЗАБАНИТЬ', async () => {
+        const reason = prompt('Причина бана *'); if (!reason || !reason.trim()) { toast('Укажите причину'); return; }
+        const durTxt = prompt('Срок: 1ч / 1д / 7д / 30д / навсегда', '1д') || '1д';
+        const durMap = {'1ч':'hour','час':'hour','1д':'day','день':'day','7д':'7d','30д':'30d','навсегда':'permanent'};
+        const r = await api('POST','/api/bans',{target_id: u.tgId, reason: reason.trim(), duration: durMap[durTxt.trim().toLowerCase()] || 'day'});
+        if (r.status === 200 && r.body.ok) { toast('Игрок забанен', 'success'); SCREEN_RENDERERS.profile(); } else toastError(r.body);
+      });
+      const muteBtn = el('button','btn glass','ЗАМУТИТЬ'); actBox.appendChild(muteBtn);
+      armed(muteBtn, 'ЗАМУТИТЬ', async () => {
+        const reason = prompt('Причина мута *'); if (!reason || !reason.trim()) { toast('Укажите причину'); return; }
+        const durTxt = prompt('Срок: 1ч / 1д / 7д / 30д', '1д') || '1д';
+        const durMap = {'1ч':'hour','час':'hour','1д':'day','день':'day','7д':'7d','30д':'30d'};
+        const r = await api('POST','/api/mutes',{target_id: u.tgId, reason: reason.trim(), duration: durMap[durTxt.trim().toLowerCase()] || 'day'});
+        if (r.status === 200 && r.body.ok) { toast('Игрок замучен', 'success'); SCREEN_RENDERERS.profile(); } else toastError(r.body);
+      });
+      // ЧСП — кнопка добавляется в шаге 5 (место рядом с «Забанить»)
+      const chspSlot = el('div',''); chspSlot.id = 'profile-chsp-slot'; actBox.appendChild(chspSlot);
+    }
+    root.appendChild(actBox);
     const back = el('button','btn','НАЗАД');
     back.style.marginTop = '8px';
-    const writeBtn = el('button','btn primary','НАПИСАТЬ');
-    writeBtn.style.marginTop = '8px';
-    writeBtn.addEventListener('click', async () => {
-      try { const r = await api('POST','/api/dm/open', {user_id: u.tgId}); if (r.status === 200 && r.body.ok) { state.currentDm = r.body.thread_id; state.currentDmOther = {telegram_id: u.tgId, nick: u.name, avatar: u.avatar, level: u.level}; state.profileViewId = null; showScreen('dmchat'); } else toastError(r.body); } catch(e){ toast('Ошибка соединения'); }
-    });
-    root.appendChild(writeBtn);
-    back.addEventListener('click', () => { state.profileViewId = null; showScreen(state.prevScreen || 'ticket'); });
+    back.addEventListener('click', () => { state.profileViewId = null; showScreen(state.prevScreen || 'home'); });
     root.appendChild(back);
   }
 };
@@ -894,6 +989,7 @@ SCREEN_RENDERERS.helper = async function () {
     const statusColor = c.status === 'resolved' ? 'var(--muted)' : c.status === 'open' ? 'var(--red)' : 'var(--amber)';
     const b = banner({ icon: icon('flag',22), title: 'Жалоба #' + c.id, sub: c.reason || '', right: '<span style="color:' + statusColor + ';font-weight:800">' + (c.status||'') + '</span>', noChevron: true });
     const ch = b.querySelector('.chev'); if (ch) ch.remove();
+    if (c.target_id) makePlayerClickable(b, c.target_id);
     complaintsBox.appendChild(b);
     if (c.status === 'open') {
       const btn = el('button', 'btn primary inline', 'ВЗЯТЬ');
@@ -1621,7 +1717,7 @@ SCREEN_RENDERERS.dm = async function () {
         if (!items.length) { searchRes.appendChild(emptyState(icon('user',32), 'Не найдено')); return; }
         items.forEach(u => {
           const row = el('div', 'glass dm-row', '');
-          row.appendChild(dmAvatarEl(u.avatar, u.level, u.is_banned));
+          const _av = dmAvatarEl(u.avatar, u.level, u.is_banned); makePlayerClickable(_av, u.telegram_id); row.appendChild(_av);
           const b = el('div', 'dm-body', '');
           const nm = el('div', 'dm-name', ''); nm.textContent = u.is_banned ? 'Игрок заблокирован' : (u.nick || '—');
           const sb = el('div', '', ''); sb.style.cssText = 'font-size:12px;color:var(--muted)'; sb.textContent = u.is_banned ? 'заблокирован · ID ' + (u.short_id || '—') : 'ID ' + (u.short_id || '—');
@@ -1644,7 +1740,7 @@ SCREEN_RENDERERS.dm = async function () {
   if (!threads.length) listBox.appendChild(emptyState(icon('chat',32), 'Чатов пока нет. Найдите игрока выше.'));
   threads.forEach(th => {
     const row = el('div', 'glass dm-row', '');
-    row.appendChild(dmAvatarEl(th.other_avatar, th.other_level, th.other_is_banned));
+    const _av2 = dmAvatarEl(th.other_avatar, th.other_level, th.other_is_banned); makePlayerClickable(_av2, th.other_id); row.appendChild(_av2);
     const b = el('div', 'dm-body', '');
     const nm = el('div', 'dm-name', ''); nm.textContent = th.other_is_banned ? 'Игрок заблокирован' : (th.other_nick || '—');
     const lt = el('div', 'dm-last', ''); lt.textContent = th.other_is_banned ? 'заблокирован' : (th.last_text || 'Нет сообщений');
@@ -1693,7 +1789,7 @@ SCREEN_RENDERERS.dmchat = async function () {
   const isBannedOther = !!other.is_banned;
   const head = el('div', 'glass', '');
   head.style.cssText = 'padding:10px 12px;display:flex;align-items:center;gap:10px';
-  head.appendChild(dmAvatarEl(other.avatar, other.level, isBannedOther));
+  const _headAv = dmAvatarEl(other.avatar, other.level, isBannedOther); makePlayerClickable(_headAv, other.telegram_id); head.appendChild(_headAv);
   const hb = el('div', ''); hb.style.cssText = 'flex:1;min-width:0';
   const hn = el('div', ''); hn.style.cssText = 'font-weight:800;font-size:15px;overflow-wrap:anywhere'; hn.textContent = isBannedOther ? 'Игрок заблокирован' : (other.nick || '—');
   hb.appendChild(hn);
@@ -1963,6 +2059,20 @@ async function fetchMyMatch() {
   } catch(e){}
   return null;
 }
+function playerCard(p) {
+  const pc = el('div', 'player-card', '');
+  pc.style.backgroundImage = 'url(assets/avatar/flare-faceit-avatar.png)';
+  const aw = el('div', 'avatar-wrap', '');
+  const avImg = el('img', 'avatar', ''); avImg.src = p.avatar || 'assets/avatar/flare-faceit-avatar.png'; avImg.alt = '';
+  const lv = el('img', 'level-icon', ''); lv.src = levelIcon(p.level || 1); lv.alt = '';
+  aw.appendChild(avImg); aw.appendChild(lv); pc.appendChild(aw);
+  const mid = el('div', ''); mid.style.cssText = 'flex:1;min-width:0';
+  const nm = el('div', 'name', ''); nm.textContent = p.nick || p.name || '—';
+  const el2 = el('div', 'elo', ''); el2.textContent = (p.elo || 0) + ' ELO';
+  mid.appendChild(nm); mid.appendChild(el2); pc.appendChild(mid);
+  makePlayerClickable(pc, p.telegram_id || p.tgId || null);
+  return pc;
+}
 function teamListEl(players, title) {
   const wrap = el('div', '', '');
   wrap.appendChild(makeSection(title));
@@ -1977,6 +2087,7 @@ function teamListEl(players, title) {
     const nm = el('div', 'name', ''); nm.textContent = p.nick || '—';
     const el2 = el('div', 'elo', ''); el2.textContent = (p.elo || 0) + ' ELO';
     mid.appendChild(nm); mid.appendChild(el2); pc.appendChild(mid);
+    makePlayerClickable(pc, p.telegram_id || p.tgId || null);
     wrap.appendChild(pc);
   });
   return wrap;

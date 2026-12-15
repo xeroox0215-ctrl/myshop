@@ -1391,7 +1391,7 @@ def complaint_create():
     match_id = data.get("match_id")
     db = get_db()
     # one active complaint per pair
-    existing = db.execute("SELECT 1 FROM complaints WHERE reporter_id=? AND target_id=? AND match_id=? AND status='active'", (tid, target, match_id)).fetchone()
+    existing = db.execute("SELECT 1 FROM complaints WHERE reporter_id=? AND target_id=? AND match_id IS ? AND status='active'", (tid, target, match_id)).fetchone()
     if existing:
         return _json(False, error="duplicate"), 409
     db.execute("INSERT INTO complaints(reporter_id,target_id,match_id,reason,comment,screenshot,status,ts) VALUES(?,?,?,?,?,?,?,?)",
@@ -2114,6 +2114,25 @@ def block_user():
     db = get_db()
     db.execute("INSERT OR IGNORE INTO blocks(blocker_id,blocked_id,ts) VALUES(?,?,?)", (tid, target, int(time.time())))
     db.commit()
+    return _json(True)
+
+
+@bp.route("/api/blocks/unblock", methods=["POST"])
+def unblock_user():
+    auth = _require_auth()
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True)
+    data = request.get_json(silent=True) or {}
+    target = data.get("target_id")
+    if not target or str(target) == str(tid):
+        return _json(False, error="bad_target"), 400
+    db = get_db()
+    db.execute("DELETE FROM blocks WHERE blocker_id=? AND blocked_id=?", (tid, target))
+    db.commit()
+    audit(tid, "unblock", target, None, None)
     return _json(True)
 
 
