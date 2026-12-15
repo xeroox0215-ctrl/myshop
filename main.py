@@ -2158,7 +2158,9 @@ def static_files(filename):
     ext = os.path.splitext(full)[1].lower()
     if not os.path.isfile(full) or ext not in STATIC_EXTS:
         abort(404)
-    return send_file(full)
+    resp = send_file(full)
+    resp.headers['Cache-Control'] = 'no-cache'
+    return resp
 
 
 @app.route('/set_webhook')

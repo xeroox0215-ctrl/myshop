@@ -62,6 +62,7 @@ def main():
     step("after code status host + code visible", m.get("status") == "host" and m.get("room_code") == "TEST-CODE" and not m.get("started_at"))
     s, b = call("POST", "/api/match/start", {"match_id": mid}, user=nonhost)
     step("non-host start -> 403", s == 403)
+    _c2 = sqlite3.connect(_db); _c2.execute("UPDATE matches SET code_at=? WHERE id=?", (int(time.time()) - 121, mid)); _c2.commit(); _c2.close()
     s, b = call("POST", "/api/match/start", {"match_id": mid}, user=host)
     step("host starts match", ok(s, b))
     s, b = call("GET", "/api/match/state", params={"match_id": mid}, user=PLAYERS[0])

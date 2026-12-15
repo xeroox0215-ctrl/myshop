@@ -1,4 +1,4 @@
-import sys, os, sqlite3, json
+import sys, os, sqlite3, json, time
 sys.path.insert(0, os.path.dirname(__file__))
 from common import call, ok
 
@@ -73,6 +73,7 @@ def main():
     s, b = call("GET", "/api/match/state", params={"match_id": mid}, user=PLAYERS[0])
     m = b.get("match") or {}
     step("after code: host stage + code visible to all", m.get("status") == "host" and m.get("room_code") == "ADMIN-CODE-42")
+    c = sqlite3.connect(_db); c.execute("UPDATE matches SET code_at=? WHERE id=?", (int(time.time()) - 121, mid)); c.commit(); c.close()
     s, b = call("POST", "/api/match/start", {"match_id": mid}, user=ADMIN)
     step("admin (host) starts match", ok(s, b))
     s, b = call("GET", "/api/match/state", params={"match_id": mid}, user=PLAYERS[0])

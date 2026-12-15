@@ -1515,6 +1515,8 @@ SCREEN_RENDERERS.helper = async function () {
           rowW.appendChild(wb);
         });
         archiveBox.appendChild(rowW);
+      }
+      if (mH.status !== 'cancelled') {
         const cancelBtn = el('button','btn danger','ОТМЕНИТЬ МАТЧ С ПРИЧИНОЙ'); cancelBtn.style.marginTop = '8px';
         const cancelForm = el('div','glass',''); cancelForm.style.cssText = 'display:none;flex-direction:column;gap:8px;padding:14px;margin-top:8px';
         const cancelTxt = el('textarea','input',''); cancelTxt.placeholder = 'Причина отмены матча *'; cancelTxt.style.cssText = 'min-height:64px;resize:none';
@@ -2512,6 +2514,7 @@ SCREEN_RENDERERS.search = function () {
     };
     poll();
     _matchPoll = setInterval(poll, 2000);
+    setTimeout(() => tickCountdowns(), 50);
   }
   // карты в пуле — сетка 2x2
   root.appendChild(makeSection('Карты в пуле'));
@@ -2720,6 +2723,32 @@ function startStageCountdown(elmId, deadline, serverNowAtRender, screenName) {
   tick();
   state[key] = setInterval(() => { if (!document.hidden) tick(); }, 1000);
 }
+// Глобальный тикер обратных отсчётов: раз в секунду обновляет ТОЛЬКО тексты элементов с data-атрибутами.
+// Переживает перерисовки (ищет элементы заново), экран при этом не пересоздаётся — мигания нет.
+function tickCountdowns() {
+  const now = Math.floor(Date.now() / 1000);
+  const mmss = (s) => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+  document.querySelectorAll('[data-cd]').forEach(elm => {
+    const deadline = +elm.dataset.cd; if (!deadline) return;
+    const off = +(elm.dataset.off || 0);
+    const left = Math.max(0, deadline - (now + off));
+    const kind = elm.dataset.kind || 'sec';
+    if (kind === 'sec') elm.textContent = 'Осталось: ' + left + ' с';
+    else if (kind === 'ms') elm.textContent = (elm.dataset.prefix || '') + mmss(left);
+    else if (kind === 'start') { elm.disabled = left > 0; elm.textContent = left > 0 ? ('НАЧАТЬ МАТЧ ЧЕРЕЗ ' + mmss(left)) : 'НАЧАТЬ МАТЧ'; }
+    else if (kind === 'attach') { if (!state._resFormOpen) { elm.disabled = left > 0; elm.style.opacity = left > 0 ? '0.55' : ''; elm.textContent = left > 0 ? ('Прикрепить результаты · откроется через ' + mmss(left)) : 'ПРИКРЕПИТЬ РЕЗУЛЬТАТЫ'; } }
+    else if (kind === 'waitnote') elm.textContent = left > 0 ? ('Ждём, пока все подтвердят итоги. Через ' + mmss(left) + ' бот автоматически отправит матч на проверку хелперам.') : 'Бот передаёт матч на проверку хелперам…';
+    else if (kind === 'resin') elm.textContent = left > 0 ? ('Итоги откроются через ' + mmss(left)) : 'Итоги уже можно отправить';
+  });
+  document.querySelectorAll('[data-dur]').forEach(elm => {
+    const start = +elm.dataset.dur; if (!start) return;
+    const off = +(elm.dataset.off || 0);
+    const sec = Math.max(0, (now + off) - start);
+    elm.textContent = Math.floor(sec / 3600) + ':' + String(Math.floor((sec % 3600) / 60)).padStart(2, '0') + ':' + String(sec % 60).padStart(2, '0');
+  });
+}
+setInterval(() => { if (!document.hidden) tickCountdowns(); }, 1000);
+
 function stageSig(m) {
   if (!m) return '';
   const vc = {}; Object.values(m.map_votes || {}).forEach(v => { vc[v] = (vc[v] || 0) + 1; });
@@ -2849,6 +2878,7 @@ function startStagePoll(screenName) {
         await (SCREEN_RENDERERS[screenName] && SCREEN_RENDERERS[screenName]());
         restoreViewState(saved);
       }
+      tickCountdowns();
     } catch(e){}
   }, 2500);
 }
@@ -2951,7 +2981,7 @@ SCREEN_RENDERERS.matchfound = async function () {
   const left = mfLeftNow();
   const ring = el('div', 'glass floaty-card', '');
   ring.style.cssText = 'padding:18px;text-align:center';
-  const big = el('div', ''); big.id = 'mf-left'; big.style.cssText = 'font-weight:900;font-size:32px;color:var(--green)'; big.textContent = left;
+  const big = el('div', ''); big.id = 'mf-left'; big.dataset.cd = mfDeadline || ''; big.dataset.off = mfOffset; big.dataset.kind = 'sec'; big.style.cssText = 'font-weight:900;font-size:32px;color:var(--green)'; big.textContent = left;
   const sub = el('div', ''); sub.id = 'mf-conf'; sub.style.cssText = 'font-size:12px;color:var(--muted)'; sub.textContent = 'Подтвердили ' + conf + '/10';
   ring.appendChild(big); ring.appendChild(sub);
   const segs = el('div', ''); segs.style.cssText = 'display:flex;gap:4px;margin-top:10px;justify-content:center';
@@ -3062,7 +3092,7 @@ SCREEN_RENDERERS.mapvote = async function () {
   const sub = el('div', ''); sub.style.cssText = 'font-size:13px;color:var(--muted);text-align:center';
   sub.textContent = (m.mode || 'Премьер') + ' · Премьер · команда ' + (m.vote_map_team || 1) + ' выбирает карту · матч до 13 раундов';
   root.appendChild(sub);
-  const mvLeft = el('div',''); mvLeft.id = 'mv-left'; mvLeft.style.cssText = 'text-align:center;font-weight:900;font-size:20px;font-variant-numeric:tabular-nums'; root.appendChild(mvLeft);
+  const mvLeft = el('div',''); mvLeft.id = 'mv-left'; if (m.map_vote_at) { mvLeft.dataset.cd = m.map_vote_at + ((state._config && parseInt(state._config.map_vote_timeout, 10)) || 30); mvLeft.dataset.off = m.server_now ? (m.server_now - Math.floor(Date.now() / 1000)) : 0; mvLeft.dataset.kind = 'sec'; } mvLeft.style.cssText = 'text-align:center;font-weight:900;font-size:20px;font-variant-numeric:tabular-nums'; root.appendChild(mvLeft);
   startStageCountdown('mv-left', m.map_vote_at ? m.map_vote_at + ((state._config && parseInt(state._config.map_vote_timeout, 10)) || 30) : null, m.server_now, 'mapvote');
   const grid = el('div', 'grid2', '');
   pool.forEach(mn => {
@@ -3115,7 +3145,7 @@ SCREEN_RENDERERS.side = async function () {
   const info = el('div', ''); info.style.cssText = 'font-size:13px;color:var(--muted);text-align:center';
   info.textContent = 'Карта: ' + (m.map || '—') + ' · ' + (m.mode || 'Премьер') + ' · Премьер · до 13 раундов · сторону выбирает команда ' + ((m.vote_map_team || 1) === 1 ? 2 : 1);
   root.appendChild(info);
-  const sideLeft = el('div',''); sideLeft.id = 'side-left'; sideLeft.style.cssText = 'text-align:center;font-weight:900;font-size:20px;font-variant-numeric:tabular-nums'; root.appendChild(sideLeft);
+  const sideLeft = el('div',''); sideLeft.id = 'side-left'; if (m.side_vote_at) { sideLeft.dataset.cd = m.side_vote_at + ((state._config && parseInt(state._config.side_vote_timeout, 10)) || 30); sideLeft.dataset.off = m.server_now ? (m.server_now - Math.floor(Date.now() / 1000)) : 0; sideLeft.dataset.kind = 'sec'; } sideLeft.style.cssText = 'text-align:center;font-weight:900;font-size:20px;font-variant-numeric:tabular-nums'; root.appendChild(sideLeft);
   startStageCountdown('side-left', m.side_vote_at ? m.side_vote_at + ((state._config && parseInt(state._config.side_vote_timeout, 10)) || 30) : null, m.server_now, 'side');
   const wrap = el('div', 'row', '');
   ['КТ','Т'].forEach(side => {
@@ -3218,6 +3248,7 @@ SCREEN_RENDERERS.match = async function () {
     if (m.status === 'host' && String(m.host_id) === String(state.user.tgId)) {
       const _soff = m.server_now ? (m.server_now - Math.floor(Date.now() / 1000)) : 0;
       const startBtn = el('button', 'btn primary', 'НАЧАТЬ МАТЧ');
+      if (m.start_available_at) { startBtn.dataset.cd = m.start_available_at; startBtn.dataset.off = _soff; startBtn.dataset.kind = 'start'; }
       startBtn.style.marginTop = '4px';
       const updStartBtn = () => {
         const leftS = m.start_available_at ? Math.max(0, m.start_available_at - (Math.floor(Date.now() / 1000) + _soff)) : 0;
@@ -3245,14 +3276,14 @@ SCREEN_RENDERERS.match = async function () {
     const srvNow = () => Math.floor(Date.now() / 1000) + _srvOff;
     const durCard = el('div', 'glass', '');
     durCard.style.cssText = 'padding:12px;text-align:center;display:flex;flex-direction:column;gap:4px';
-    const durVal = el('div',''); durVal.id = 'match-duration-val'; durVal.style.cssText = 'font-weight:900;font-size:22px;font-variant-numeric:tabular-nums';
-    const resIn = el('div',''); resIn.id = 'match-results-in'; resIn.style.cssText = 'font-size:12px;color:var(--muted)';
+    const durVal = el('div',''); durVal.id = 'match-duration-val'; if (m.started_at) { durVal.dataset.dur = m.started_at; durVal.dataset.off = _srvOff; } durVal.style.cssText = 'font-weight:900;font-size:22px;font-variant-numeric:tabular-nums';
+    const resIn = el('div',''); resIn.id = 'match-results-in'; if (m.results_open_at) { resIn.dataset.cd = m.results_open_at; resIn.dataset.off = _srvOff; resIn.dataset.kind = 'resin'; } resIn.style.cssText = 'font-size:12px;color:var(--muted)';
     durCard.appendChild(durVal); durCard.appendChild(resIn);
     const progWrap = el('div',''); progWrap.style.cssText = 'margin-top:8px';
     const progText = el('div',''); progText.id = 'res-count-text'; progText.style.cssText = 'font-size:13px;font-weight:700;margin-bottom:4px'; progText.textContent = 'Итоги подтвердили ' + (m.submitted_count || 0) + '/10';
     const progBar = el('div',''); progBar.style.cssText = 'height:8px;border-radius:4px;background:rgba(255,255,255,.1);overflow:hidden';
     const progFill = el('span',''); progFill.id = 'res-progress-fill'; progFill.style.cssText = 'display:block;height:100%;width:' + Math.min(100, (m.submitted_count || 0) * 10) + '%;background:linear-gradient(90deg,var(--accent),var(--amber));transition:width .6s';
-    const waitNote = el('div',''); waitNote.id = 'res-wait-note'; waitNote.style.cssText = 'font-size:12px;color:var(--muted);margin-top:6px;line-height:1.45';
+    const waitNote = el('div',''); waitNote.id = 'res-wait-note'; if (m.verify_at) { waitNote.dataset.cd = m.verify_at; waitNote.dataset.off = _srvOff; waitNote.dataset.kind = 'waitnote'; } waitNote.style.cssText = 'font-size:12px;color:var(--muted);margin-top:6px;line-height:1.45';
     progBar.appendChild(progFill); progWrap.appendChild(progText); progWrap.appendChild(progBar); progWrap.appendChild(waitNote);
     durCard.appendChild(progWrap);
     root.appendChild(durCard);
@@ -3278,7 +3309,7 @@ SCREEN_RENDERERS.match = async function () {
     const resultsOpen = m.results_open_at && srvNow() >= m.results_open_at;
     if (!m.my_submitted) {
       const attachBtn = el('button', 'btn primary', resultsOpen ? 'ПРИКРЕПИТЬ РЕЗУЛЬТАТЫ' : 'Прикрепить результаты');
-      attachBtn.id = 'res-attach-btn'; attachBtn.style.marginTop = '10px';
+      attachBtn.id = 'res-attach-btn'; if (m.results_open_at) { attachBtn.dataset.cd = m.results_open_at; attachBtn.dataset.off = _srvOff; attachBtn.dataset.kind = 'attach'; } attachBtn.style.marginTop = '10px';
       if (!resultsOpen) { attachBtn.disabled = true; attachBtn.style.opacity = '0.55'; attachBtn.classList.remove('primary'); attachBtn.classList.add('glass'); }
       attachBtn.addEventListener('click', () => { state._resFormOpen = true; const fw = document.getElementById('res-form-wrap'); if (fw) fw.style.display = 'flex'; attachBtn.style.display = 'none'; const k = document.getElementById('res-kills'); if (k) k.focus(); });
       root.appendChild(attachBtn);

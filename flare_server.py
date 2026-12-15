@@ -1899,8 +1899,20 @@ def match_helper_cancel(mid):
     m = db.execute("SELECT * FROM matches WHERE id=?", (mid,)).fetchone()
     if not m:
         return _json(False, error="not_found"), 404
-    if m["status"] in ("finished", "cancelled"):
+    if m["status"] == "cancelled":
         return _json(False, error="bad_state"), 409
+    # Завершённый матч: сначала откатить уже начисленное ELO по elo_log (игрокам в итоге +0)
+    if m["status"] == "finished" and m["elo_applied"]:
+        _t1 = json.loads(m["team1_ids"] or "[]"); _t2 = json.loads(m["team2_ids"] or "[]")
+        for lg in db.execute("SELECT user_id,delta FROM elo_log WHERE match_id=?", (mid,)).fetchall():
+            urow = db.execute("SELECT elo FROM users WHERE telegram_id=?", (lg["user_id"],)).fetchone()
+            if not urow:
+                continue
+            db.execute("UPDATE users SET elo=?, level=? WHERE telegram_id=?", (urow["elo"] - lg["delta"], elo_to_level(urow["elo"] - lg["delta"]), lg["user_id"]))
+            db.execute("UPDATE user_stats SET matches=max(matches-1,0), wins=max(wins-?,0) WHERE user_id=?",
+                       (1 if (m["winner_team"] == 1 and lg["user_id"] in _t1) or (m["winner_team"] == 2 and lg["user_id"] in _t2) else 0, lg["user_id"]))
+        db.execute("DELETE FROM elo_log WHERE match_id=?", (mid,))
+        db.execute("UPDATE matches SET elo_applied=0 WHERE id=?", (mid,))
     db.execute("UPDATE matches SET status='cancelled', cancel_reason=?, helper_id=COALESCE(helper_id,?) WHERE id=?",
                ("helper_cancel: " + reason, tid, mid))
     db.commit()
