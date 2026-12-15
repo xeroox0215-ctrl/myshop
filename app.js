@@ -2005,6 +2005,7 @@ SCREEN_RENDERERS.ticket = async function () {
   if (state._ticketPoll) clearInterval(state._ticketPoll);
   state._ticketPoll = setInterval(async () => {
     if (state.currentScreen !== 'ticket' || state.currentTicket !== tid) { clearInterval(state._ticketPoll); state._ticketPoll = null; return; }
+    if (document.hidden) return;
     try {
       const {body} = await api('GET','/api/tickets/' + tid + '/messages');
       if (!body || !body.ok) return;
@@ -2205,6 +2206,7 @@ SCREEN_RENDERERS.dmchat = async function () {
   if (state._dmPoll) clearInterval(state._dmPoll);
   state._dmPoll = setInterval(async () => {
     if (state.currentScreen !== 'dmchat' || state.currentDm !== tidThread) { clearInterval(state._dmPoll); state._dmPoll = null; return; }
+    if (document.hidden) return;
     try {
       const {body} = await api('GET', '/api/dm/' + tidThread + '/messages');
       if (!body || !body.ok) return;
@@ -2212,7 +2214,9 @@ SCREEN_RENDERERS.dmchat = async function () {
       const sig = nm.length + ':' + (nm.length ? nm[nm.length - 1].id : 0) + ':' + (body.other_is_banned ? 1 : 0);
       if (sig === state._dmSig) return;
       state._dmSig = sig;
+      const _sv = captureViewState();
       await SCREEN_RENDERERS.dmchat();
+      restoreViewState(_sv);
     } catch(e){}
   }, 3000);
 };
@@ -2292,6 +2296,7 @@ SCREEN_RENDERERS.search = function () {
       t.textContent = fmtElapsed(Math.max(0, nowServer - (searchQueuedAt || searchOpenedAt)));
     }, 1000);
     const poll = async () => {
+      if (document.hidden) return;
       try {
         const {body} = await api('GET','/api/match/state');
         if (body && body.ok && body.match) {
@@ -2366,11 +2371,70 @@ function stageSig(m) {
   return [m.status, (m.confirmed || []).length, JSON.stringify(vc), JSON.stringify(sc), m.map || '', m.side || '', m.room_code || '', m.host_id || '', m.winner_team || ''].join('|');
 }
 let _stagePoll = null;
+// Сохранение вида при перерисовке: скролл, фокус, введённый текст (A1: обновление без мигания)
+function captureViewState() {
+  const st = { scrollY: window.scrollY || 0, focused: null, scrollers: {} };
+  const ae = document.activeElement;
+  if (ae && ae.id) {
+    try { st.focused = { id: ae.id, value: ae.value, selStart: ae.selectionStart, selEnd: ae.selectionEnd }; } catch(e) { st.focused = { id: ae.id }; }
+  }
+  document.querySelectorAll('[id="dm-msg-list"],[id="ticket-msg-list"],[id="mc-msg-list"]').forEach(elm => { st.scrollers[elm.id] = elm.scrollTop; });
+  return st;
+}
+function restoreViewState(st) {
+  if (!st) return;
+  try { window.scrollTo(0, st.scrollY || 0); } catch(e){}
+  Object.keys(st.scrollers || {}).forEach(id => { const elm = $(id); if (elm) elm.scrollTop = st.scrollers[id]; });
+  if (st.focused) {
+    const elm = $(st.focused.id);
+    if (elm) {
+      if (st.focused.value != null && 'value' in elm && elm.value !== st.focused.value) elm.value = st.focused.value;
+      try { elm.focus({ preventScroll: true }); if (st.focused.selStart != null && elm.setSelectionRange) elm.setSelectionRange(st.focused.selStart, st.focused.selEnd); } catch(e){}
+    }
+  }
+}
+// Точечное обновление узлов по месту. true = обновили без перерисовки экрана.
+function patchStageScreen(screenName, m) {
+  const setText = (id, txt) => { const elm = $(id); if (elm && elm.textContent !== String(txt)) elm.textContent = txt; };
+  if (screenName === 'matchfound') {
+    const conf = (m.confirmed || []).length;
+    const already = (m.confirmed || []).some(id => String(id) === String(state.user.tgId));
+    setText('mf-conf', 'Подтвердили ' + conf + '/10');
+    document.querySelectorAll('.mf-seg').forEach((s, i) => s.classList.toggle('on', i < conf));
+    const btn = $('mf-confirm-btn');
+    if (btn) { btn.textContent = already ? 'УЧАСТИЕ ПОДТВЕРЖДЕНО' : 'ПОДТВЕРДИТЬ УЧАСТИЕ'; btn.disabled = already; }
+    return true;
+  }
+  if (screenName === 'mapvote' || screenName === 'side') {
+    const votes = (screenName === 'mapvote' ? m.map_votes : m.side_votes) || {};
+    const counts = {};
+    Object.entries(votes).forEach(([uid, v]) => { counts[v] = (counts[v] || 0) + 1; });
+    const myVote = votes[String(state.user.tgId)] || null;
+    const attr = screenName === 'mapvote' ? 'data-map' : 'data-side';
+    let ok = true;
+    document.querySelectorAll('[' + attr + ']').forEach(card => {
+      const key = card.getAttribute(attr);
+      const vt = card.querySelector('.stage-votes');
+      if (vt) vt.textContent = 'Голосов: ' + (counts[key] || 0) + (myVote === key ? ' · ваш выбор' : '');
+      card.classList.toggle('picked', myVote === key);
+    });
+    return ok;
+  }
+  if (screenName === 'match') {
+    setText('match-code-val', m.room_code || '—');
+    const hostPlayers = (((m.teams_detail || {}).team1 || []).concat((m.teams_detail || {}).team2 || []));
+    const hostP = hostPlayers.find(p => String(p.telegram_id) === String(m.host_id));
+    setText('match-host-nick', 'Хост: ' + (hostP ? hostP.nick : '—') + (hostP && String(m.host_id) === String(state.user.tgId) ? ' (это вы)' : ''));
+    return true;
+  }
+  return false;
+}
 function startStagePoll(screenName) {
   if (_stagePoll) clearInterval(_stagePoll);
   state._stageSig = null;
   _stagePoll = setInterval(async () => {
     if (state.currentScreen !== screenName) { clearInterval(_stagePoll); _stagePoll = null; return; }
+    if (document.hidden) return; // опрос только на открытом экране
     try {
       const {body} = await api('GET', '/api/match/state' + (state.currentMatchId ? '?match_id=' + state.currentMatchId : ''));
       if (!body || !body.ok || !body.match) return;
@@ -2379,9 +2443,16 @@ function startStagePoll(screenName) {
       const nxt = matchNextScreen(m);
       if (nxt && nxt !== screenName) { showScreen(nxt); return; }
       const sig = stageSig(m);
-      if (sig !== state._stageSig) { state._stageSig = sig; SCREEN_RENDERERS[screenName] && SCREEN_RENDERERS[screenName](); }
+      if (sig !== state._stageSig) {
+        const first = state._stageSig === null;
+        state._stageSig = sig;
+        if (!first && patchStageScreen(screenName, m)) return; // изменились только тексты/классы — без перерисовки
+        const saved = captureViewState();
+        await (SCREEN_RENDERERS[screenName] && SCREEN_RENDERERS[screenName]());
+        restoreViewState(saved);
+      }
     } catch(e){}
-  }, 2000);
+  }, 2500);
 }
 async function fetchMyMatch() {
   try {
@@ -2474,8 +2545,8 @@ SCREEN_RENDERERS.matchfound = async function () {
   const left = m.found_at ? Math.max(0, 30 - (Math.floor(Date.now() / 1000) - m.found_at)) : 30;
   const ring = el('div', 'glass floaty-card', '');
   ring.style.cssText = 'padding:18px;text-align:center';
-  const big = el('div', ''); big.style.cssText = 'font-weight:900;font-size:32px;color:var(--green)'; big.textContent = left;
-  const sub = el('div', ''); sub.style.cssText = 'font-size:12px;color:var(--muted)'; sub.textContent = 'Подтвердили ' + conf + '/10';
+  const big = el('div', ''); big.id = 'mf-left'; big.style.cssText = 'font-weight:900;font-size:32px;color:var(--green)'; big.textContent = left;
+  const sub = el('div', ''); sub.id = 'mf-conf'; sub.style.cssText = 'font-size:12px;color:var(--muted)'; sub.textContent = 'Подтвердили ' + conf + '/10';
   ring.appendChild(big); ring.appendChild(sub);
   const segs = el('div', ''); segs.style.cssText = 'display:flex;gap:4px;margin-top:10px;justify-content:center';
   for (let i = 0; i < 10; i++) {
@@ -2488,6 +2559,7 @@ SCREEN_RENDERERS.matchfound = async function () {
   root.appendChild(teamListEl(td.team1, 'Команда 1'));
   root.appendChild(teamListEl(td.team2, 'Команда 2'));
   const sticky = el('button', 'btn primary', already ? 'УЧАСТИЕ ПОДТВЕРЖДЕНО' : 'ПОДТВЕРДИТЬ УЧАСТИЕ');
+  sticky.id = 'mf-confirm-btn';
   sticky.style.position = 'sticky'; sticky.style.bottom = '0'; sticky.disabled = already;
   sticky.addEventListener('click', async () => {
     haptic(); sticky.disabled = true;
@@ -2523,6 +2595,7 @@ SCREEN_RENDERERS.mapvote = async function () {
   const grid = el('div', 'grid2', '');
   pool.forEach(mn => {
     const c = el('div', 'glass stage-card' + (myVote === mn ? ' picked' : ''), '');
+    c.dataset.map = mn;
     c.appendChild(mapImgEl(mn));
     const nm = el('div', 'stage-name', ''); nm.textContent = mn;
     const vt = el('div', 'stage-votes', ''); vt.textContent = 'Голосов: ' + (counts[mn] || 0) + (myVote === mn ? ' · ваш выбор' : '');
@@ -2571,6 +2644,7 @@ SCREEN_RENDERERS.side = async function () {
   const wrap = el('div', 'row', '');
   ['КТ','Т'].forEach(side => {
     const c = el('div', 'glass stage-card' + (myVote === side ? ' picked' : ''), '');
+    c.dataset.side = side;
     c.style.flex = '1'; c.style.textAlign = 'center';
     c.appendChild(sideImgEl(side));
     const t = el('div', 'stage-name', ''); t.textContent = side; t.style.fontSize = '26px';
@@ -2625,13 +2699,14 @@ SCREEN_RENDERERS.match = async function () {
   });
   root.appendChild(grid);
   const hostNick = el('div', 'glass', '');
+  hostNick.id = 'match-host-nick';
   hostNick.style.cssText = 'padding:12px;font-size:13px;color:var(--muted)';
   hostNick.textContent = 'Хост: ' + (hostPlayer ? hostPlayer.nick : '—') + (String(m.host_id) === String(state.user.tgId) ? ' (это вы)' : '');
   root.appendChild(hostNick);
 
   if (m.status === 'host') {
     if (String(m.host_id) === String(state.user.tgId) || state.role === 'admin' || state.role === 'developer') {
-      const codeInp = el('input', 'input', ''); codeInp.placeholder = 'Код комнаты CS2'; codeInp.style.marginTop = '4px';
+      const codeInp = el('input', 'input', ''); codeInp.id = 'match-code-input'; codeInp.placeholder = 'Код комнаты CS2'; codeInp.style.marginTop = '4px';
       codeInp.style.textTransform = 'uppercase';
       root.appendChild(codeInp);
       const submit = el('button', 'btn primary', 'ВСТАВИТЬ КОД');
@@ -2654,7 +2729,7 @@ SCREEN_RENDERERS.match = async function () {
     const codeCard = el('div', 'glass', '');
     codeCard.style.cssText = 'padding:16px;text-align:center;display:flex;flex-direction:column;gap:8px';
     const cl = el('div',''); cl.style.cssText = 'font-size:12px;color:var(--muted)'; cl.textContent = 'Код сервера · игра до 13 раундов';
-    const cv = el('div',''); cv.style.cssText = 'font-weight:900;font-size:26px;letter-spacing:.08em;overflow-wrap:anywhere'; cv.textContent = m.room_code || '—';
+    const cv = el('div',''); cv.id = 'match-code-val'; cv.style.cssText = 'font-weight:900;font-size:26px;letter-spacing:.08em;overflow-wrap:anywhere'; cv.textContent = m.room_code || '—';
     codeCard.appendChild(cl); codeCard.appendChild(cv);
     const copyBtn = el('button', 'btn glass', icon('copy',18) + ' Скопировать');
     copyBtn.addEventListener('click', async () => { try { await navigator.clipboard.writeText(m.room_code || ''); toast('Скопировано', 'success'); } catch(e){ toast('Код: ' + (m.room_code || '—')); } });
@@ -2674,8 +2749,8 @@ SCREEN_RENDERERS.match = async function () {
       row.appendChild(winBtn); row.appendChild(loseBtn);
       root.appendChild(row);
       const kdRow = el('div', 'row', ''); kdRow.style.marginTop = '8px';
-      const killsInp = el('input', 'input', ''); killsInp.placeholder = 'Kills'; killsInp.inputMode = 'numeric';
-      const deathsInp = el('input', 'input', ''); deathsInp.placeholder = 'Deaths'; deathsInp.inputMode = 'numeric';
+      const killsInp = el('input', 'input', ''); killsInp.id = 'res-kills'; killsInp.placeholder = 'Kills'; killsInp.inputMode = 'numeric';
+      const deathsInp = el('input', 'input', ''); deathsInp.id = 'res-deaths'; deathsInp.placeholder = 'Deaths'; deathsInp.inputMode = 'numeric';
       kdRow.appendChild(killsInp); kdRow.appendChild(deathsInp);
       root.appendChild(kdRow);
       const sendRes = el('button', 'btn primary', 'ОТПРАВИТЬ РЕЗУЛЬТАТ');
@@ -2809,13 +2884,19 @@ SCREEN_RENDERERS.matchadmin = async function () {
   if (state._matchAdminPoll) clearInterval(state._matchAdminPoll);
   state._matchAdminPoll = setInterval(async () => {
     if (state.currentScreen !== 'matchadmin') { clearInterval(state._matchAdminPoll); state._matchAdminPoll = null; return; }
+    if (document.hidden) return;
     try {
       const {body} = await api('GET', '/api/match/state?match_id=' + state.adminMatchId);
       if (!body || !body.ok || !body.match) return;
       const sig = stageSig(body.match);
-      if (sig !== state._maSig) { state._maSig = sig; SCREEN_RENDERERS.matchadmin(); }
+      if (sig !== state._maSig) {
+        state._maSig = sig;
+        const saved = captureViewState();
+        await SCREEN_RENDERERS.matchadmin();
+        restoreViewState(saved);
+      }
     } catch(e){}
-  }, 2000);
+  }, 2500);
   state._maSig = stageSig(m);
 };
 
