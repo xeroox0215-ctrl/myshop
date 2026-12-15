@@ -233,6 +233,94 @@ function fillNavIcons() {
   $('icon-bell').innerHTML = icon('bell', 18);
 }
 
+// ---------- i18n: словарь интерфейса RU↔EN + проход по видимому тексту ----------
+const I18N = {
+  'Главная': 'Home', 'Рейтинг': 'Rating', 'Чаты': 'Chats', 'Магазин': 'Shop', 'Профиль': 'Profile', 'Ещё': 'More',
+  'Поиск матча': 'Match search', 'Ищем игроков…': 'Searching for players…', 'Подберём матч вашего уровня': 'We will find a match at your level',
+  'игроков найдено': 'players found', 'ОТМЕНА': 'CANCEL', 'ИГРАТЬ': 'PLAY', 'ВЕРНУТЬСЯ В ПОДБОР': 'RETURN TO SEARCH', 'ВЕРНУТЬСЯ В МАТЧ': 'RETURN TO MATCH',
+  'Режим': 'Mode', 'Квалификация': 'Qualification', 'Премьер-лига': 'Premier League', 'СВОДКА': 'SUMMARY', 'В ПОИСКЕ': 'IN QUEUE', 'ЭЛО': 'ELO', 'УРОВЕНЬ': 'LEVEL',
+  'Последний матч': 'Last match', 'Матчей пока нет': 'No matches yet', 'Сообщество Flare Faceit': 'Flare Faceit Community',
+  'Новости, ивенты, розыгрыши — в нашем Telegram': 'News, events and draws in our Telegram', 'ПЕРЕЙТИ В НАШ ТГК': 'JOIN OUR TELEGRAM',
+  'Зал славы': 'Hall of Fame', 'Сообщения': 'Messages', 'Подтверждение': 'Confirmation', 'Матч найден': 'Match found',
+  'Подтверди участие': 'Confirm your participation', 'Открыть': 'Open', 'ПОДТВЕРДИТЬ УЧАСТИЕ': 'CONFIRM PARTICIPATION',
+  'УЧАСТИЕ ПОДТВЕРЖДЕНО': 'PARTICIPATION CONFIRMED', 'ПОКИНУТЬ МАТЧ': 'LEAVE MATCH', 'ВЫЙТИ ИЗ МАТЧА': 'LEAVE MATCH',
+  'Голосование за карту': 'Map vote', 'Выбор стороны': 'Side selection', 'Матч': 'Match', 'Итоги матча': 'Match results',
+  'Уведомления': 'Notifications', 'Поддержка': 'Support', 'Настройки': 'Settings', 'Действия': 'Actions',
+  'Пожаловаться на игрока': 'Report player', 'Написать в личные сообщения': 'Message', 'НАПИСАТЬ В ЛИЧНЫЕ СООБЩЕНИЯ': 'MESSAGE',
+  'Заблокировать': 'Block', 'ЗАБЛОКИРОВАТЬ': 'BLOCK', 'Разблокировать': 'Unblock', 'РАЗБЛОКИРОВАТЬ': 'UNBLOCK',
+  'Вызвать на проверку читов': 'Call for cheat check', 'Забанить': 'Ban', 'ЗАБАНИТЬ': 'BAN', 'Замутить': 'Mute', 'ЗАМУТИТЬ': 'MUTE',
+  'НАЧАТЬ МАТЧ': 'START MATCH', 'ВСТАВИТЬ КОД': 'ENTER CODE', 'ОТПРАВИТЬ РЕЗУЛЬТАТ': 'SUBMIT RESULT', 'ОТПРАВИТЬ': 'SEND',
+  'НАЗАД': 'BACK', 'ВЫБРАТЬ': 'SELECT', 'ВЫБРАНО': 'SELECTED', 'КУПИТЬ': 'BUY', 'НАДЕТЬ': 'EQUIP', 'СНЯТЬ': 'REMOVE',
+  'АКТИВИРОВАТЬ': 'ACTIVATE', 'Промокод': 'Promo code', 'Язык': 'Language', 'Аватар': 'Avatar', 'Украшение аватара': 'Avatar decoration',
+  'Цвет обводки': 'Frame color', 'Фон профиля': 'Profile background', 'Мои заявки': 'My tickets', 'Поддержка 24/7': 'Support 24/7',
+  'Чат с оператором': 'Chat with support', 'История матчей': 'Match history', 'Все ваши матчи': 'All your matches', 'О нас': 'About us', 'Правила': 'Rules',
+  'Прикрепить файл': 'Attach file', 'Прикрепить скриншот': 'Attach screenshot', 'Файл не выбран': 'No file selected',
+  'Команда 1': 'Team 1', 'Команда 2': 'Team 2', 'Ваша команда': 'Your team', 'Чат матча': 'Match chat', 'Проблемы с матчем? Поддержка 24/7': 'Problems with the match? Support 24/7',
+  'Карты в пуле': 'Maps in pool', 'Обычная': 'Casual', 'Загрузить аватар': 'Upload avatar', 'Загрузить свой фон': 'Upload background',
+  'Ранее активированные': 'Previously activated', 'Нет данных': 'No data', 'Загрузка...': 'Loading...', 'Ошибка соединения': 'Connection error',
+  'Выйти в главное меню': 'Go to main menu', 'ВЫЙТИ В ГЛАВНОЕ МЕНЮ': 'GO TO MAIN MENU', 'Вернуться в матч': 'Return to match',
+  'Вернуться в главное меню': 'Back to main menu', 'К матчу': 'To match', 'К МАТЧУ': 'TO MATCH', 'Понятно': 'Got it',
+  'Подтвердили участие': 'Participation confirmed', 'Матч начался': 'Match started', 'Код сервера': 'Server code',
+  'Жалоба': 'Complaint', 'Жалобы': 'Complaints', 'Баны': 'Bans', 'Профиль автора': 'Author profile', 'Профиль обвиняемого': 'Accused profile',
+};
+const I18N_PATTERNS_EN = [
+  [/^Подтвердили (\d+)\/10$/, 'Confirmed $1/10'],
+  [/^Итоги подтвердили (\d+)\/10$/, 'Submitted results $1/10'],
+  [/^Осталось: (\d+) с$/, 'Left: $1 s'],
+  [/^Осталось (\d+) с$/, '$1 s left'],
+  [/^Ваше эло: (.+)$/, 'Your ELO: $1'],
+  [/^Ожидание подтверждения…$/, 'Waiting for confirmation…'],
+  [/^Прикрепить результаты · откроется через (.+)$/, 'Attach results · opens in $1'],
+];
+const I18N_PATTERNS_RU = I18N_PATTERNS_EN.map(([re, en]) => [new RegExp('^' + en.replace('$1', '(\\d+)').replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace('\\\\d\\+', '\\d+') + '$'), null]).filter(x => x[0]);
+let _langApplying = false;
+function applyLangPass() {
+  const lang = (state.user && state.user.lang) || 'ru';
+  if (_langApplying) return;
+  _langApplying = true;
+  const toEn = lang === 'en';
+  const dict = toEn ? I18N : Object.fromEntries(Object.entries(I18N).map(([k, v]) => [v, k]));
+  // (шаблонные строки обрабатываются внутри tr)
+  const tr = (txt) => {
+    const t = txt.trim();
+    if (dict[t]) return txt.replace(t, dict[t]);
+    if (toEn) {
+      for (const [re, rep] of I18N_PATTERNS_EN) { if (re.test(t)) return txt.replace(t, t.replace(re, rep)); }
+    } else {
+      const rev = { 'Confirmed (\\d+)/10': 'Подтвердили $1/10', 'Submitted results (\\d+)/10': 'Итоги подтвердили $1/10', 'Left: (\\d+) s': 'Осталось: $1 с', '(\\d+) s left': 'Осталось $1 с' };
+      for (const [enPat, ruRep] of Object.entries(rev)) {
+        const re2 = new RegExp('^' + enPat + '$');
+        if (re2.test(t)) return txt.replace(t, t.replace(re2, ruRep));
+      }
+      if (/^Your ELO: (.+)$/.test(t)) return txt.replace(t, t.replace(/^Your ELO: (.+)$/, 'Ваше эло: $1'));
+      if (t === 'Waiting for confirmation…') return txt.replace(t, 'Ожидание подтверждения…');
+    }
+    return txt;
+  };
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, { acceptNode: (n) => {
+    const p = n.parentElement;
+    if (!p || ['SCRIPT','STYLE','TEXTAREA'].includes(p.tagName) || p.closest('input,textarea')) return NodeFilter.FILTER_REJECT;
+    return NodeFilter.FILTER_ACCEPT;
+  }});
+  const nodes = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode);
+  nodes.forEach(n => { const nv = tr(n.nodeValue); if (nv !== n.nodeValue) n.nodeValue = nv; });
+  document.querySelectorAll('[placeholder]').forEach(elm => {
+    const ph = elm.getAttribute('placeholder');
+    if (ph && dict[ph]) elm.setAttribute('placeholder', dict[ph]);
+  });
+  _langApplying = false;
+}
+let _langTimer = null;
+function startLangObserver() {
+  const obs = new MutationObserver(() => {
+    if (_langApplying) return;
+    clearTimeout(_langTimer);
+    _langTimer = setTimeout(applyLangPass, 120);
+  });
+  obs.observe(document.body, { childList: true, subtree: true, characterData: true });
+}
+
 // ---------- роутер ----------
 const FULLSCREEN = new Set(['search','matchfound','mapvote','side','match','results','check','verdict','matchadmin','chsp']);
 function showScreen(name) {
@@ -331,7 +419,10 @@ function updateTopbar() {
   const lvSlot = $('tb-level-slot');
   if (lvSlot) { lvSlot.innerHTML = ''; const li = el('img',''); li.src = levelIcon(u.level || 1); li.alt = ''; li.style.cssText = 'width:24px;height:24px'; lvSlot.appendChild(li); }
   const avSlot = $('tb-avatar-slot');
-  if (avSlot) { avSlot.innerHTML = ''; avSlot.appendChild(PlayerAvatar(u, 60)); }
+  if (avSlot) {
+    const avKey = [u.avatar || '', u.equipped_frame_color || '', u.equipped_deco || ''].join('|');
+    if (avSlot.dataset.avKey !== avKey) { avSlot.dataset.avKey = avKey; avSlot.innerHTML = ''; avSlot.appendChild(PlayerAvatar(u, 60)); }
+  }
   const tb = $('topbar');
   if (tb) { tb.querySelectorAll('.card-bg-video').forEach(v => v.remove()); tb.classList.remove('bgpreset-neon','bgpreset-fire','bgpreset-aurora','bgpreset-ice'); tb.style.backgroundImage = ''; applyPlayerBg(tb, u.equipped_bg || ''); }
   const badge = $('tb-bell-badge');
@@ -747,7 +838,7 @@ function renderRatingList(root, rawPlayers) {
   // топ-1
   const t1 = players[0];
   const top1 = el('div', 'top1-card', '');
-  top1.style.backgroundImage = 'url(assets/avatar/flare-faceit-avatar.png)';
+  top1.style.backgroundImage = 'linear-gradient(135deg, rgba(255,122,26,.16), rgba(255,255,255,.03) 55%, rgba(0,0,0,.3))';
   top1.innerHTML =
     '<div class="shimmer"></div>' +
     '<div style="display:flex;gap:10px;align-items:center">' +
@@ -825,215 +916,89 @@ SCREEN_RENDERERS.rating = function () {
 };
 
 // ---------- экран: Магазин ----------
-SCREEN_RENDERERS.shop = function () {
+SCREEN_RENDERERS.shop = async function () {
   const root = $('screen-shop');
   root.innerHTML = '';
   root.appendChild(el('div', 'screen-title', 'Магазин'));
-  // Flare Premium баннер
+  const hasPremium = (state.user.premiumUntil && state.user.premiumUntil > Math.floor(Date.now() / 1000)) || state.role === 'developer';
+  // Flare Premium: вытянутый стеклянный баннер в одну строку
   const prem = el('div', 'glass', '');
-  prem.style.cssText = 'padding:16px;display:flex;flex-direction:column;gap:8px';
+  prem.style.cssText = 'padding:14px 16px;display:flex;align-items:center;gap:12px;border:1.5px solid rgba(255,122,26,.45);box-shadow:0 0 22px rgba(255,122,26,.16)';
   prem.innerHTML =
-    '<div style="display:flex;align-items:center;gap:10px">' +
-    '<div class="tile" style="width:44px;height:44px;border-radius:14px;background:rgba(0,0,0,.35);border:1px solid rgba(255,255,255,.1);display:flex;align-items:center;justify-content:center">' + icon('star',22) + '</div>' +
-    '<div style="flex:1"><div style="font-weight:800;font-size:16px">Flare Premium</div><div style="font-size:12px;color:var(--muted)">30 дней · все украшения</div></div>' +
-    '<div style="font-weight:900;font-size:18px;color:var(--amber);display:flex;align-items:center;gap:4px">' + icon('star',18) + '499</div></div>' +
-    '<div style="font-size:13px;color:var(--muted)">Премиум открывает украшения аватара и цветные обводки.</div>' +
-    '<button class="btn primary" style="margin-top:4px">КУПИТЬ</button>';
+    '<div class="tile" style="width:48px;height:48px;flex:0 0 48px;border-radius:16px;background:rgba(0,0,0,.35);border:1px solid rgba(255,122,26,.35);display:flex;align-items:center;justify-content:center;color:var(--amber)">' + icon('star',24) + '</div>' +
+    '<div style="flex:1;min-width:0"><div style="font-weight:800;font-size:17px;line-height:1.2">Flare Premium</div><div style="font-size:12px;color:var(--muted);line-height:1.4">30 дней · премиум-украшения и обводки</div></div>' +
+    '<div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex:0 0 auto">' +
+    '<div style="font-weight:900;font-size:19px;color:var(--amber);display:flex;align-items:center;gap:5px"><span class="f-coin">F</span>499</div>' +
+    '<button class="btn primary inline compact">КУПИТЬ</button></div>';
   root.appendChild(prem);
   const premBuy = prem.querySelector('button');
   if (premBuy) premBuy.addEventListener('click', () => openPurchaseSheet('Flare Premium', '499'));
 
+  let catalog = state._catalog;
+  if (!DEMO && !catalog) {
+    try { const {body} = await api('GET', '/api/profile/catalog'); if (body && body.ok) { catalog = body; state._catalog = body; } } catch(e){}
+  }
+  const decos = DEMO ? [
+    {id:'d5', name:'Дракон', premium:true}, {id:'d10', name:'Астронавт', premium:true}, {id:'d8', name:'Гвоздика', premium:true},
+    {id:'d1', name:'Злость', premium:false}, {id:'d3', name:'Гарнитура', premium:false}, {id:'d9', name:'Бабочки', premium:false},
+    {id:'d2', name:'Кибер', premium:true}, {id:'d4', name:'Щит', premium:true},
+  ] : ((catalog && catalog.decos) || []);
+  if (catalog && catalog.decos) { window.__DECOR_MAP__ = window.__DECOR_MAP__ || {}; catalog.decos.forEach(d => { if (d.file) { window.__DECOR_MAP__[d.id] = d.file; window.__DECOR_MAP__[d.name] = d.file; } }); }
+  const owned = (catalog && catalog.owned) || [];
+  const FEATURED = ['d5', 'd10', 'd8'];
+  const featured = decos.filter(d => FEATURED.includes(d.id || d.name));
+  const rest = decos.filter(d => !FEATURED.includes(d.id || d.name));
+  const decoCard = (dc, mode) => {
+    const dcId = dc.id || dc.name;
+    const isOwned = owned.includes(dcId) || owned.includes(dc.name);
+    const isEquipped = state.user.equipped_deco === dcId || state.user.equipped_deco === dc.name;
+    const c = el('div','glass','');
+    c.style.cssText = 'padding:12px;display:flex;flex-direction:column;gap:8px;align-items:center;text-align:center';
+    const prevW = el('div',''); prevW.style.cssText = 'position:relative';
+    prevW.appendChild(avatarEl(Object.assign({}, state.user, {equipped_deco: dcId}), 72));
+    c.appendChild(prevW);
+    const nm = el('div',''); nm.style.cssText = 'font-weight:700;font-size:14px;overflow-wrap:anywhere';
+    nm.textContent = dc.name || dcId;
+    c.appendChild(nm);
+    if (mode === 'rest' && !isOwned) {
+      const pr = el('div',''); pr.style.cssText = 'font-weight:900;font-size:15px;color:var(--amber);display:flex;align-items:center;gap:5px';
+      pr.innerHTML = '<span class="f-coin">F</span>100';
+      c.appendChild(pr);
+    }
+    let btn;
+    if (isOwned || (mode === 'featured' && hasPremium) || (mode === 'rest' && dc.premium === false)) {
+      btn = el('button','btn ' + (isEquipped ? 'glass' : 'primary') + ' inline compact', isEquipped ? 'СНЯТЬ' : 'НАДЕТЬ');
+      btn.addEventListener('click', async () => {
+        if (DEMO) { toast(isEquipped ? 'Снято' : 'Надето', 'success'); return; }
+        btn.disabled = true;
+        try {
+          const r = await api('POST', '/api/user/update', {equipped_deco: isEquipped ? '' : dcId});
+          if (r.status === 200 && r.body.ok) { state.user.equipped_deco = isEquipped ? '' : dcId; toast(isEquipped ? 'Украшение снято' : 'Украшение надето', 'success'); SCREEN_RENDERERS.shop(); }
+          else { toastError(r.body); btn.disabled = false; }
+        } catch(e){ toast('Ошибка соединения'); btn.disabled = false; }
+      });
+    } else if (mode === 'featured') {
+      btn = el('button','btn glass inline compact','С PREMIUM');
+      btn.addEventListener('click', () => openPurchaseSheet('Flare Premium', '499'));
+    } else {
+      btn = el('button','btn primary inline compact','КУПИТЬ · 100 F');
+      btn.addEventListener('click', () => openPurchaseSheet('Украшение «' + (dc.name || dcId) + '»', '100'));
+    }
+    btn.style.alignSelf = 'center';
+    c.appendChild(btn);
+    return c;
+  };
   root.appendChild(makeSection('Украшения премиума'));
-  const premDecos = DEMO ? ['Аврора','Феникс','Дракон'] : [];
-  if (premDecos.length === 0) { root.appendChild(emptyState(icon('palette',32), 'Нет данных')); }
-  else {
-    const g = el('div', 'grid2', '');
-    premDecos.forEach(n => { g.appendChild(shopItem(n, '199')); });
-    root.appendChild(g);
-  }
-
+  if (!featured.length) root.appendChild(emptyState(icon('palette',32), 'Нет данных'));
+  else { const g = el('div','grid2',''); featured.forEach(dc => g.appendChild(decoCard(dc, 'featured'))); root.appendChild(g); }
   root.appendChild(makeSection('Все украшения'));
-  const allDecos = DEMO ? ['Империал','Алмаз','Неон','Аврора','Феникс','Дракон'] : [];
-  if (allDecos.length === 0) { root.appendChild(emptyState(icon('palette',32), 'Нет данных')); }
-  else {
-    const g2 = el('div', 'grid2', '');
-    allDecos.forEach(n => { g2.appendChild(shopItem(n, '99')); });
-    root.appendChild(g2);
-  }
-  const note = el('div', '', 'Оплата через менеджера @xeroox9. Средства не возвращаются.');
-  note.style.cssText = 'font-size:11px;color:var(--muted);text-align:center;margin-top:6px';
+  if (!rest.length) root.appendChild(emptyState(icon('palette',32), 'Нет данных'));
+  else { const g2 = el('div','grid2',''); rest.forEach(dc => g2.appendChild(decoCard(dc, 'rest'))); root.appendChild(g2); }
+  const note = el('div', '', 'Оплата через менеджера @FlareFaceitManager. 1 F = 1 звезда · 1 грн · 1 рубль. Средства не возвращаются.');
+  note.style.cssText = 'font-size:11px;color:var(--muted);text-align:center;margin-top:10px;line-height:1.5';
   root.appendChild(note);
 };
-function shopItem(name, price) {
-  const d = el('div', 'glass', '');
-  d.style.cssText = 'padding:12px;text-align:center;display:flex;flex-direction:column;gap:8px;align-items:center';
-  d.innerHTML =
-    '<div style="width:84px;height:84px;border-radius:14px;background:rgba(0,0,0,.35);border:1px solid rgba(255,255,255,.1);display:flex;align-items:center;justify-content:center">' + icon('palette',32) + '</div>' +
-    '<div style="font-weight:700;font-size:14px">' + name + '</div>' +
-    '<div style="font-weight:800;font-size:13px;color:var(--amber);display:flex;align-items:center;gap:4px">' + icon('star',14) + price + '</div>';
-  const buy = el('button','btn glass inline','КУПИТЬ');
-  buy.style.alignSelf = 'center';
-  buy.addEventListener('click', () => openPurchaseSheet('Украшение «' + name + '»', price));
-  d.appendChild(buy);
-  return d;
-}
-// Единый компонент «Прикрепить файл»: скрытый нативный input, превью, крестик, лимит/тип с русской ошибкой
-function attachFileEl(opts) {
-  opts = opts || {};
-  const accept = opts.accept || 'image/*';
-  const maxMB = opts.maxMB || 10;
-  let curFile = null;
-  const root = el('div','glass','');
-  root.style.cssText = 'padding:10px 12px;display:flex;flex-direction:column;gap:8px';
-  const inp = el('input','','');
-  inp.type = 'file'; inp.accept = accept; inp.style.display = 'none';
-  if (opts.id) inp.id = opts.id;
-  const row = el('div',''); row.style.cssText = 'display:flex;align-items:center;gap:8px';
-  const btn = el('button','btn glass inline compact', icon('upload',16) + ' ' + (opts.label || 'Прикрепить файл'));
-  btn.type = 'button';
-  const nameEl = el('div',''); nameEl.style.cssText = 'flex:1;min-width:0;font-size:13px;color:var(--muted);overflow-wrap:anywhere';
-  nameEl.textContent = opts.placeholder || 'Файл не выбран';
-  const xBtn = el('button','btn glass inline compact','✕');
-  xBtn.style.display = 'none'; xBtn.setAttribute('aria-label', 'Убрать файл');
-  const prev = el('img',''); prev.alt = '';
-  prev.style.cssText = 'display:none;width:100%;max-height:160px;object-fit:contain;border-radius:12px;background:rgba(0,0,0,.3)';
-  const hint = el('div',''); hint.style.cssText = 'font-size:11px;color:var(--muted)';
-  hint.textContent = opts.hint || ('До ' + maxMB + ' МБ');
-  const typeOk = (f) => {
-    if (!f) return true;
-    return accept.split(',').map(s => s.trim()).some(tok => {
-      if (tok.endsWith('/*')) return (f.type || '').startsWith(tok.slice(0, -1));
-      if (tok.startsWith('.')) return f.name.toLowerCase().endsWith(tok);
-      return f.type === tok || f.name.toLowerCase().endsWith('.mp4') && tok === 'video/mp4';
-    });
-  };
-  const clear = () => {
-    curFile = null; inp.value = '';
-    nameEl.textContent = opts.placeholder || 'Файл не выбран';
-    prev.style.display = 'none'; prev.removeAttribute('src'); xBtn.style.display = 'none';
-  };
-  btn.addEventListener('click', () => inp.click());
-  xBtn.addEventListener('click', clear);
-  inp.addEventListener('change', () => {
-    const f = inp.files && inp.files[0];
-    if (!f) return;
-    if (f.size > maxMB * 1024 * 1024) { toast(errText('too_large')); inp.value = ''; return; }
-    if (!typeOk(f)) { toast(errText('bad_type')); inp.value = ''; return; }
-    curFile = f;
-    nameEl.textContent = f.name;
-    xBtn.style.display = '';
-    if ((f.type || '').startsWith('image/')) {
-      prev.src = URL.createObjectURL(f);
-      prev.style.display = '';
-    } else prev.style.display = 'none';
-  });
-  row.appendChild(btn); row.appendChild(nameEl); row.appendChild(xBtn);
-  root.appendChild(inp); root.appendChild(row); root.appendChild(prev); root.appendChild(hint);
-  return { root, input: inp, getFile: () => curFile, clear };
-}
-
-// Стильная модалка подтверждения/информации в общем стиле (стеклянная карточка, крестик)
-function showSheet(opts) {
-  const old = $('app-sheet'); if (old) old.remove();
-  const wrap = el('div',''); wrap.id = 'app-sheet';
-  wrap.style.cssText = 'position:fixed;inset:0;z-index:400;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(0,0,0,.6)';
-  const card = el('div','glass','');
-  card.style.cssText = 'width:100%;max-width:400px;padding:20px;display:flex;flex-direction:column;gap:12px;animation:floaty .3s ease-in-out';
-  const head = el('div',''); head.style.cssText = 'display:flex;align-items:flex-start;justify-content:space-between;gap:10px';
-  const ttl = el('div',''); ttl.style.cssText = 'font-weight:900;font-size:18px;line-height:1.3'; ttl.textContent = opts.title || '';
-  const x = el('button','screen-close-x static-x', icon('close', 18)); x.setAttribute('aria-label', 'Закрыть');
-  x.addEventListener('click', () => wrap.remove());
-  head.appendChild(ttl); head.appendChild(x);
-  card.appendChild(head);
-  if (opts.text) {
-    const tx = el('div',''); tx.style.cssText = 'font-size:14px;color:var(--muted);line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere';
-    tx.textContent = opts.text;
-    card.appendChild(tx);
-  }
-  if (opts.bodyEl) card.appendChild(opts.bodyEl);
-  const row = el('div','row','');
-  if (opts.cancelLabel !== null) {
-    const cb = el('button','btn glass','ОТМЕНА');
-    cb.style.flex = '1';
-    cb.addEventListener('click', () => wrap.remove());
-    row.appendChild(cb);
-  }
-  if (opts.confirmLabel) {
-    const ok = el('button','btn ' + (opts.danger ? 'danger' : 'primary'), opts.confirmLabel);
-    ok.style.flex = '1';
-    ok.addEventListener('click', async () => { ok.disabled = true; try { await opts.onConfirm(() => wrap.remove(), ok); } catch(e){ ok.disabled = false; } });
-    row.appendChild(ok);
-  }
-  card.appendChild(row);
-  wrap.appendChild(card);
-  wrap.addEventListener('click', (e) => { if (e.target === wrap && !opts.modal) wrap.remove(); });
-  document.body.appendChild(wrap);
-  return wrap;
-}
-// Форма-диалог в стиле приложения (замена prompt): поля + кнопки из showSheet
-function formSheet(opts) {
-  const body = el('div',''); body.style.cssText = 'display:flex;flex-direction:column;gap:8px';
-  const refs = {};
-  (opts.fields || []).forEach(f => {
-    if (f.label) { const lb = el('div',''); lb.style.cssText = 'font-size:12px;color:var(--muted);font-weight:700'; lb.textContent = f.label; body.appendChild(lb); }
-    const inp = f.multiline ? el('textarea','input','') : el('input','input','');
-    inp.placeholder = f.placeholder || '';
-    if (f.multiline) inp.style.cssText = 'min-height:64px;resize:none';
-    if (f.value) inp.value = f.value;
-    refs[f.key] = inp;
-    body.appendChild(inp);
-  });
-  if (opts.extraEl) body.appendChild(opts.extraEl);
-  let armed = false;
-  showSheet({ title: opts.title, bodyEl: body, confirmLabel: opts.confirmLabel || 'ОТПРАВИТЬ', danger: opts.danger, onConfirm: async (close, okBtn) => {
-    if (opts.armConfirm) {
-      if (!armed) { armed = true; okBtn.textContent = 'ВЫ УВЕРЕНЫ?'; setTimeout(() => { armed = false; okBtn.textContent = opts.confirmLabel || 'ОТПРАВИТЬ'; }, 5000); throw new Error('arm'); }
-    }
-    const vals = {};
-    Object.keys(refs).forEach(k => { vals[k] = refs[k].value; });
-    if (opts.chips && opts.chips.get) vals._chip = opts.chips.get();
-    await opts.onSubmit(vals);
-    close();
-  }});
-}
-function chipRow(options, initial) {
-  const row = el('div','row','');
-  let cur = initial;
-  const btns = {};
-  options.forEach(([v,label]) => {
-    const b = el('button','btn ' + (v === cur ? 'primary' : 'glass') + ' inline compact', label.toUpperCase());
-    b.style.flex = '1';
-    b.addEventListener('click', () => { cur = v; Object.entries(btns).forEach(([k,bb]) => { bb.classList.toggle('primary', k === v); bb.classList.toggle('glass', k !== v); }); });
-    btns[v] = b; row.appendChild(b);
-  });
-  return { el: row, get: () => cur };
-}
-async function leaveMatchFlow(m) {
-  const late = ['mapvote','side','host','running'].includes(m.status);
-  showSheet({
-    title: 'Выйти из матча?',
-    text: late ? 'Вы уверены, что хотите выйти с матча? При выходе с матча вы автоматически получите бан на 15 минут.' : 'Вы уверены, что хотите выйти из подбора?',
-    confirmLabel: late ? 'Выйти из матча' : 'Выйти',
-    danger: late,
-    onConfirm: async (close) => {
-      try {
-        const r = await api('POST', '/api/match/leave', {match_id: m.id});
-        state.myMatch = null; state.currentMatchId = null;
-        if (r.status === 200 && r.body.ok) {
-          close();
-          if (r.body.banned_until) {
-            showSheet({ title: 'Матч отменён', text: 'Вы покинули матч и получили бан на 15 минут.', confirmLabel: 'Вернуться в главное меню', cancelLabel: null, modal: true, onConfirm: (c2) => { c2(); showScreen('home'); } });
-          } else {
-            toast('Вы вышли из подбора');
-            showScreen('home');
-          }
-        } else { toastError(r.body); }
-      } catch(e){ toast('Ошибка соединения'); }
-    }
-  });
-}
-
-// Меню оплаты: покупка пока вручную через менеджера @xeroox9 (без авто-заказа в приложении).
+// Меню оплаты: валюта F (1 F = 1 звезда / 1 грн / 1 рубль), покупка вручную через менеджера @FlareFaceitManager.
 function openPurchaseSheet(title, price) {
   const old = $('purchase-sheet'); if (old) old.remove();
   const wrap = el('div',''); wrap.id = 'purchase-sheet';
@@ -1048,19 +1013,20 @@ function openPurchaseSheet(title, price) {
   sheetX.addEventListener('click', () => wrap.remove());
   hRow.appendChild(h); hRow.appendChild(sheetX);
   const p = el('div',''); p.style.cssText = 'font-weight:800;font-size:15px;color:var(--amber);display:flex;align-items:center;gap:5px';
-  p.innerHTML = icon('star',16) + '<span></span>'; p.querySelector('span').textContent = price + ' Telegram Stars';
-  const t = el('div',''); t.style.cssText = 'font-size:13px;color:var(--muted);line-height:1.45';
-  t.textContent = 'Напишите @xeroox9 менеджеру для совершения покупки. Укажите товар «' + title + '», после оплаты вам выдадут его в приложении.';
+  p.innerHTML = '<span class="f-coin">F</span><span></span>'; p.querySelectorAll('span')[1].textContent = price + ' F';
+  const rate = el('div',''); rate.style.cssText = 'font-size:12px;color:var(--muted)'; rate.textContent = '1 F = 1 звезда · 1 грн · 1 рубль';
+  const t = el('div',''); t.style.cssText = 'font-size:13px;color:var(--muted);line-height:1.5';
+  t.textContent = 'Напишите этому менеджеру — он решит все ваши вопросы об оплате. Укажите товар «' + title + '», после оплаты вам выдадут его в приложении.';
   const row = el('div',''); row.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap';
   const writeBtn = el('button','btn primary inline','НАПИСАТЬ МЕНЕДЖЕРУ');
   writeBtn.addEventListener('click', () => {
-    try { if (tg && tg.openTelegramLink) { tg.openTelegramLink('https://t.me/xeroox9'); return; } } catch(e){}
-    window.open('https://t.me/xeroox9', '_blank');
+    try { if (tg && tg.openTelegramLink) { tg.openTelegramLink('https://t.me/FlareFaceitManager'); return; } } catch(e){}
+    window.open('https://t.me/FlareFaceitManager', '_blank');
   });
   const closeBtn = el('button','btn glass inline','ЗАКРЫТЬ');
   closeBtn.addEventListener('click', () => wrap.remove());
   row.appendChild(writeBtn); row.appendChild(closeBtn);
-  sheet.appendChild(hRow); sheet.appendChild(p); sheet.appendChild(t); sheet.appendChild(row);
+  sheet.appendChild(hRow); sheet.appendChild(p); sheet.appendChild(rate); sheet.appendChild(t); sheet.appendChild(row);
   wrap.appendChild(sheet);
   document.body.appendChild(wrap);
 }
@@ -1090,7 +1056,7 @@ SCREEN_RENDERERS.profile = async function () {
   card.style.cssText = 'padding:16px;background-size:cover;background-position:center;background-image:url(assets/avatar/flare-faceit-avatar.png)';
   // overlay
   const overlay = 'linear-gradient(120deg, rgba(6,5,7,.9) 0, rgba(6,5,7,.5) 100%)';
-  card.style.backgroundImage = overlay + ', url(assets/avatar/flare-faceit-avatar.png)';
+  card.style.backgroundImage = overlay + ', linear-gradient(135deg, rgba(255,122,26,.14), rgba(255,255,255,.03) 55%, rgba(0,0,0,.25))';
   {
     const bgv = u.equipped_bg || (state.user && state.user.equipped_bg) || '';
     if (bgv && ['neon','fire','aurora','ice'].includes(bgv)) card.classList.add('bgpreset-' + bgv);
@@ -1397,7 +1363,7 @@ SCREEN_RENDERERS.psettings = async function () {
   const finish = () => { root.appendChild(back); };
   const applyUpd = async (fields) => {
     const r = await api('POST','/api/user/update', fields);
-    if (r.status === 200 && r.body.ok) { Object.assign(state.user, fields); if (fields.avatar !== undefined) state.user.avatar = fields.avatar; toast('Сохранено', 'success'); return true; }
+    if (r.status === 200 && r.body.ok) { Object.assign(state.user, fields); if (fields.avatar !== undefined) state.user.avatar = fields.avatar; if (fields.lang) { document.documentElement.lang = fields.lang; setTimeout(applyLangPass, 30); } toast('Сохранено', 'success'); return true; }
     toastError(r.body); return false;
   };
   if (DEMO) { root.appendChild(emptyState(icon('shield',32), 'Демо-режим')); finish(); return; }
@@ -1493,8 +1459,9 @@ SCREEN_RENDERERS.psettings = async function () {
     const g = el('div','grid2','');
     presets.forEach(pr => {
       const c = el('div','glass',''); c.style.cssText = 'padding:10px;display:flex;flex-direction:column;gap:8px;align-items:center;text-align:center';
-      const sw = el('div',''); sw.style.cssText = 'width:100%;aspect-ratio:16/9;border-radius:12px;background:rgba(255,255,255,.06)';
-      if (pr.key && pr.key !== 'default') sw.className = 'bgpreset-' + pr.key;
+      const sw = el('div',''); sw.style.cssText = 'width:100%;aspect-ratio:16/9;border-radius:12px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.06)';
+      const BG_GRADS = { neon: 'linear-gradient(120deg, rgba(6,5,7,.88), rgba(168,85,247,.35)), linear-gradient(135deg,#7c3aed,#06b6d4)', fire: 'linear-gradient(120deg, rgba(6,5,7,.88), rgba(234,88,12,.35)), linear-gradient(135deg,#dc2626,#f97316)', aurora: 'linear-gradient(120deg, rgba(6,5,7,.88), rgba(52,211,153,.3)), linear-gradient(135deg,#059669,#22d3ee)', ice: 'linear-gradient(120deg, rgba(6,5,7,.88), rgba(125,211,252,.3)), linear-gradient(135deg,#38bdf8,#e0f2fe)', default: 'linear-gradient(135deg, rgba(255,122,26,.14), rgba(255,255,255,.03) 55%, rgba(0,0,0,.25))' };
+      if (pr.key && BG_GRADS[pr.key]) sw.style.backgroundImage = BG_GRADS[pr.key];
       c.appendChild(sw);
       const nm = el('div',''); nm.style.cssText = 'font-weight:700;font-size:14px'; nm.textContent = pr.key === 'default' ? 'По умолчанию' : pr.key;
       c.appendChild(nm);
@@ -4271,6 +4238,8 @@ if (DEMO) {
 
 // ---------- инициализация ----------
 async function init() {
+  startLangObserver();
+  document.documentElement.lang = (state.user && state.user.lang) || 'ru';
   // Кнопка выхода из тестового бота: видна всегда, пока активна сессия бота (админка боту недоступна!)
   const exitBotBtn = $('exit-bot-btn');
   if (exitBotBtn && (localStorage.getItem('flare_test_session') || (IS_TEST && localStorage.getItem('flare_test_user')))) {
