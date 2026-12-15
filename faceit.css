@@ -208,6 +208,13 @@ body { font-weight: 500; }
 .dm-row .dm-name { font-weight: 800; font-size: 15px; overflow-wrap: anywhere; }
 .dm-row .dm-last { font-size: 13px; color: var(--muted); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dm-badge { flex: 0 0 auto; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; background: var(--red); color: #fff; font-size: 11px; font-weight: 800; display: flex; align-items: center; justify-content: center; }
+.stage-card { padding: 16px; display: flex; flex-direction: column; gap: 6px; cursor: pointer; transition: transform 160ms var(--ease), border-color 160ms var(--ease); }
+.stage-card:active { transform: scale(.98); }
+.stage-card.picked { border-color: rgba(52,211,153,.6); box-shadow: 0 0 18px rgba(52,211,153,.22); }
+.stage-card .stage-name { font-weight: 800; font-size: 17px; font-style: italic; text-transform: uppercase; overflow-wrap: anywhere; }
+.stage-card .stage-votes { font-size: 12px; color: var(--muted); font-weight: 600; }
+.banned-overlay { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; padding: 22px 16px; }
+.banned-big { font-weight: 900; font-size: 24px; font-style: italic; text-transform: uppercase; color: var(--red); line-height: 1.15; overflow-wrap: anywhere; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 
 /* ---------- карточка игрока ---------- */
@@ -356,31 +363,39 @@ body { font-weight: 500; }
 /* ---------- уведомление матч найден ---------- */
 .match-found-bar {
   position: fixed; top: 12px; left: 50%; transform: translateX(-50%);
-  width: calc(100% - 24px); max-width: 470px; z-index: 150;
-  padding: 14px; border-radius: 20px;
-  background: rgba(52,211,153,.12); border: 1px solid rgba(52,211,153,.4);
-  backdrop-filter: blur(14px);
+  width: calc(100% - 24px); max-width: 446px; z-index: 150;
+  padding: 14px 16px; border-radius: 26px;
+  background: linear-gradient(135deg, rgba(52,211,153,.16), rgba(255,122,26,.10));
+  border: 1.5px solid rgba(52,211,153,.55);
+  backdrop-filter: blur(20px) saturate(150%); -webkit-backdrop-filter: blur(20px) saturate(150%);
+  box-shadow: 0 12px 36px rgba(0,0,0,.45), 0 0 24px rgba(52,211,153,.18);
+  animation: floaty 3.5s ease-in-out infinite;
 }
 .match-found-bar .title { font-weight: 800; font-size: 16px; color: var(--green); }
 .match-found-bar .sub { font-size: 13px; color: var(--muted); margin-top: 2px; }
 .match-found-bar .timebar { height: 4px; border-radius: 2px; background: rgba(255,255,255,.1); margin-top: 8px; overflow: hidden; }
 .match-found-bar .timebar > span { display: block; height: 100%; background: var(--green); width: 100%; transition: width 1s linear; }
 
-/* ---------- подбор матча: плавающие анимации ---------- */
-.search-hero { position: relative; overflow: hidden; padding: 26px 16px 20px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 10px; }
-.search-ringwrap { position: relative; width: 136px; height: 136px; }
-.search-halo {
-  position: absolute; inset: 0; border-radius: 50%;
-  background: conic-gradient(from 0deg, transparent 0%, rgba(255,122,26,.6) 18%, transparent 36%, rgba(255,59,31,.4) 55%, transparent 72%);
-  animation: spinSlow 3.2s linear infinite; filter: blur(1px);
+/* ---------- подбор матча: вытянутая капсула с бегающей обводкой ---------- */
+.search-hero { position: relative; overflow: hidden; padding: 24px 16px 20px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+/* Капсула: внешний слой — вращающийся конический градиент, виден только как бегающая обводка по периметру */
+.search-capsule {
+  position: relative; width: min(300px, 86%); border-radius: 999px; padding: 2.5px;
+  background: conic-gradient(from var(--capsule-angle, 0deg), rgba(255,122,26,.08) 0deg, rgba(255,122,26,.95) 55deg, rgba(255,179,71,.9) 90deg, rgba(255,122,26,.08) 150deg, rgba(255,59,31,.35) 210deg, rgba(255,122,26,.08) 280deg);
+  animation: capsuleSpin 3.4s linear infinite, floaty 4.5s ease-in-out infinite;
+  box-shadow: 0 0 26px rgba(255,122,26,.28);
 }
-.search-ringcore {
-  position: absolute; inset: 12px; border-radius: 50%;
-  background: rgba(6,5,7,.55); border: 1px solid rgba(255,255,255,.12);
-  display: flex; align-items: center; justify-content: center;
-  font-weight: 900; font-size: 26px; color: var(--text);
-  animation: floaty 3s ease-in-out infinite;
+.search-capsule-core {
+  border-radius: 999px; background: rgba(6,5,7,.82);
+  padding: 16px 10px 14px; display: flex; flex-direction: column; align-items: center; gap: 2px;
 }
+.search-count-num { font-weight: 900; font-size: 38px; font-style: italic; line-height: 1; color: var(--text); }
+.search-count-num .denom { color: var(--muted); font-size: 24px; }
+.search-count-label { font-size: 12px; font-weight: 600; color: var(--muted); letter-spacing: .06em; text-transform: uppercase; }
+.search-progress { width: 72%; height: 5px; border-radius: 3px; background: rgba(255,255,255,.10); margin-top: 10px; overflow: hidden; }
+.search-progress > span { display: block; height: 100%; width: 0%; border-radius: 3px; background: linear-gradient(90deg, var(--accent), var(--amber)); transition: width .6s var(--ease); }
+@property --capsule-angle { syntax: '<angle>'; initial-value: 0deg; inherits: false; }
+@keyframes capsuleSpin { to { --capsule-angle: 360deg; } }
 .search-chip {
   position: absolute; width: 40px; height: 40px; border-radius: 14px;
   display: flex; align-items: center; justify-content: center; color: var(--accent);

@@ -26,6 +26,8 @@ os.makedirs(UPLOAD_DIR, exist_ok=True)
 os.makedirs(SCREENS_DIR, exist_ok=True)
 os.makedirs(REPORTS_DIR, exist_ok=True)
 
+MAP_POOL = ["Mirage", "Inferno", "Dust2", "Anubis", "Ancient", "Nuke", "Overpass"]
+
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
 ADMIN_ID = int(os.environ.get("ADMIN_ID", "0") or 0)
 DEVELOPER_ID = int(os.environ.get("DEVELOPER_ID", "0") or 0)
@@ -642,7 +644,9 @@ def health():
 def get_config():
     db = get_db()
     rows = db.execute("SELECT key,value FROM config").fetchall()
-    return _json(True, config={r["key"]: r["value"] for r in rows})
+    cfg = {r["key"]: r["value"] for r in rows}
+    cfg["map_pool"] = MAP_POOL
+    return _json(True, config=cfg)
 
 
 @bp.route("/api/me")
@@ -708,7 +712,10 @@ def user_profile(uid):
         return _json(False, error="not_found"), 404
     st = db.execute("SELECT * FROM user_stats WHERE user_id=?", (uid,)).fetchone()
     ms = db.execute("SELECT map,matches,wins FROM map_stats WHERE user_id=?", (uid,)).fetchall()
-    return _json(True, user=_user_to_dict(row, st, ms))
+    ban_row = db.execute("SELECT reason,duration,expires_at FROM bans WHERE user_id=? AND status='active' ORDER BY ts DESC LIMIT 1", (uid,)).fetchone()
+    active_ban = {"reason": ban_row["reason"], "duration": ban_row["duration"], "expires_at": ban_row["expires_at"]} if ban_row else None
+    blocked_by_me = bool(db.execute("SELECT 1 FROM blocks WHERE blocker_id=? AND blocked_id=?", (tid, uid)).fetchone())
+    return _json(True, user=_user_to_dict(row, st, ms), active_ban=active_ban, blocked_by_me=blocked_by_me)
 
 
 @bp.route("/api/user/update", methods=["POST"])
@@ -825,7 +832,15 @@ def _match_to_dict(m, db):
     t1 = json.loads(m["team1_ids"] or "[]")
     t2 = json.loads(m["team2_ids"] or "[]")
     confirmed = json.loads(m["confirmed_ids"] or "[]")
+    def detail(ids):
+        out = []
+        for uid in ids:
+            u = db.execute("SELECT nick,elo,level,avatar FROM users WHERE telegram_id=?", (uid,)).fetchone()
+            out.append({"telegram_id": uid, "nick": u["nick"] if u else "?", "elo": u["elo"] if u else 0, "level": u["level"] if u else 1, "avatar": (u["avatar"] if u else "") or ""})
+        return out
     return {
+        "teams_detail": {"team1": detail(t1), "team2": detail(t2)},
+        "map_pool": MAP_POOL,
         "id": m["id"],
         "mode": m["mode"],
         "status": m["status"],
@@ -1081,11 +1096,15 @@ def match_submit_code():
     m = db.execute("SELECT * FROM matches WHERE id=?", (mid,)).fetchone()
     if not m:
         return _json(False, error="not_found"), 404
-    if tid != m["host_id"]:
+    # Код вводит хост ИЛИ админ/разработчик (ручной запуск матча из админки).
+    if tid != m["host_id"] and not has_role(role, "admin"):
         return _json(False, error="not_host"), 403
+    code = (str(code or "")).strip()
+    if not code:
+        return _json(False, error="code_required"), 400
     now = int(time.time())
-    db.execute("UPDATE matches SET room_code=?, code_at=?, status='running', results_open_at=? WHERE id=?",
-               (code, now, now + cfg_int("results_open_delay", 600), mid))
+    db.execute("UPDATE matches SET room_code=?, code_at=?, status='running', host_id=?, results_open_at=? WHERE id=?",
+               (code, now, tid, now + cfg_int("results_open_delay", 600), mid))
     db.commit()
     # notify players
     for uid in json.loads(m["team1_ids"]) + json.loads(m["team2_ids"]):
@@ -1184,6 +1203,48 @@ def _apply_match_elo(db, m, winner_team, changed_by, reason):
         db.execute("UPDATE user_stats SET matches=matches+1, wins=wins+? WHERE user_id=?", (1 if winner_team==2 else 0, uid))
     db.execute("UPDATE matches SET elo_applied=1 WHERE id=?", (m["id"],))
     db.commit()
+
+
+def _cancel_player_matches(db, target, reason="player_banned"):
+    """При бане навсегда все активные матчи игрока отменяются, остальные получают уведомление."""
+    rows = db.execute("SELECT * FROM matches WHERE status NOT IN ('finished','cancelled')").fetchall()
+    cancelled = 0
+    for m in rows:
+        t1 = json.loads(m["team1_ids"] or "[]"); t2 = json.loads(m["team2_ids"] or "[]")
+        if target not in t1 and target not in t2:
+            continue
+        db.execute("UPDATE matches SET status='cancelled', cancel_reason=? WHERE id=?", (reason, m["id"]))
+        cancelled += 1
+        for uid in t1 + t2:
+            if uid != target:
+                notify(uid, "match_cancelled", "Матч отменён", "Игрок вашей команды забанен навсегда", {"match_id": m["id"]}, 1)
+    if cancelled:
+        db.commit()
+    return cancelled
+
+
+@bp.route("/api/matches/active")
+def matches_active():
+    """Активные матчи для админ-панели матча (live-статус, голоса, хост)."""
+    auth = _require_role("helper")
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True, items=[])
+    db = get_db()
+    rows = db.execute("SELECT * FROM matches WHERE status NOT IN ('finished','cancelled') ORDER BY id DESC LIMIT 20").fetchall()
+    items = []
+    for m in rows:
+        d = _match_to_dict(m, db)
+        items.append({k: d[k] for k in ("id", "mode", "status", "map", "side", "host_id", "room_code", "winner_team", "created_at", "found_at", "map_pool") if k in d})
+        items[-1]["teams_detail"] = d["teams_detail"]
+        items[-1]["confirmed_count"] = len(json.loads(m["confirmed_ids"] or "[]"))
+        items[-1]["map_votes"] = json.loads(m["map_votes"] or "{}")
+        items[-1]["side_votes"] = json.loads(m["side_votes"] or "{}")
+        items[-1]["host_deadline_at"] = m["host_deadline_at"] if "host_deadline_at" in m.keys() else None
+        items[-1]["results_open_at"] = m["results_open_at"]
+    return _json(True, items=items)
 
 
 @bp.route("/api/matches/archive")
@@ -1369,6 +1430,8 @@ def ban_create():
                (target, reason, duration, expires, tid, "active", int(time.time())))
     db.execute("UPDATE users SET is_banned=1 WHERE telegram_id=?", (target,))
     db.commit()
+    if duration == "permanent":
+        _cancel_player_matches(db, target)
     audit(tid, "ban", target, None, {"reason": reason, "duration": duration})
     dur_text = {"hour": "1 час", "day": "1 день", "7d": "7 дней", "30d": "30 дней", "permanent": "навсегда"}.get(duration, duration)
     notify(target, "banned", "Вы забанены",
@@ -1553,6 +1616,7 @@ def cheat_check_resolve(ccid):
         db.execute("INSERT INTO bans(user_id,reason,duration,expires_at,issued_by,status,ts) VALUES(?,?,?,?,?,?,?)",
                    (cc["target_id"], "Проверка читов: " + action, "permanent", 0, tid, "active", int(time.time())))
         db.execute("UPDATE users SET is_banned=1 WHERE telegram_id=?", (cc["target_id"],))
+        _cancel_player_matches(db, cc["target_id"])
         audit(tid, "cheat_ban", cc["target_id"], None, {"action": action, "cheat_check_id": ccid})
     db.execute("UPDATE cheat_checks SET status=?, resolution=? WHERE id=?", (status, action, ccid))
     db.commit()
@@ -2234,6 +2298,29 @@ def admin_elo():
     db.commit()
     audit(tid, "elo_change", target, before, new_elo)
     return _json(True)
+
+
+@bp.route("/api/admin/match/start", methods=["POST"])
+def admin_match_start():
+    """Ручной запуск матча из админ-панели: создаёт матч в поиске, админ — хост.
+    Дальше игроки заходят через обычный подбор, код вводит хост или админ."""
+    auth = _require_role("admin")
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(False, error="demo"), 400
+    data = request.get_json(silent=True) or {}
+    mode = (data.get("mode") or "Обычная")
+    if mode not in ("Обычная", "Премьер", "Соревновательная"):
+        mode = "Обычная"
+    db = get_db()
+    db.execute("INSERT INTO matches(mode,status,created_at,team1_ids,team2_ids,host_id) VALUES(?,?,?,?,?,?)",
+               (mode, "searching", int(time.time()), "[]", "[]", tid))
+    db.commit()
+    m = db.execute("SELECT * FROM matches WHERE status='searching' AND mode=? ORDER BY id DESC LIMIT 1", (mode,)).fetchone()
+    audit(tid, "match_start", None, {"match_id": m["id"], "mode": mode}, {"mode": mode})
+    return _json(True, match=_match_to_dict(m, db))
 
 
 @bp.route("/api/admin/config", methods=["POST"])
