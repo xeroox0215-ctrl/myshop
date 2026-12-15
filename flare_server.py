@@ -98,6 +98,12 @@ def init_db():
         conn.commit()
     except Exception:
         pass
+    for _col, _typ in (("deleted", "INTEGER"), ("archived_at", "INTEGER")):
+        try:
+            conn.execute(f"ALTER TABLE tickets ADD COLUMN {_col} {_typ} DEFAULT 0")
+            conn.commit()
+        except Exception:
+            pass
     try:
         conn.execute("ALTER TABLE dm_messages ADD COLUMN hidden INTEGER DEFAULT 0")
         conn.commit()
@@ -237,7 +243,9 @@ CREATE TABLE IF NOT EXISTS tickets (
   updated_at INTEGER,
   reopened_until INTEGER DEFAULT 0,
   closed_by INTEGER,
-  close_reason TEXT
+  close_reason TEXT,
+  deleted INTEGER DEFAULT 0,
+  archived_at INTEGER DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS ticket_messages (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -2089,23 +2097,33 @@ def tickets_list():
     status_filter = request.args.get("status")
     mine = request.args.get("mine") == "1"
     if mine:
-        rows = db.execute("SELECT * FROM tickets WHERE user_id=? ORDER BY updated_at DESC", (tid,)).fetchall()
+        rows = db.execute("SELECT * FROM tickets WHERE user_id=? AND COALESCE(deleted,0)=0 ORDER BY updated_at DESC", (tid,)).fetchall()
     else:
         # helper/admin/developer
         if not has_role(role, "helper"):
             return _json(False, error="forbidden"), 403
-        q = "SELECT * FROM tickets WHERE 1=1"
+        view = request.args.get("view")
+        q = "SELECT * FROM tickets WHERE COALESCE(deleted,0)=0"
         params = []
-        if target_filter == "developer":
-            q += " AND target='developer'"
+        if target_filter in ("developer", "admin"):
+            q += " AND target=?"
+            params.append(target_filter)
+        elif target_filter == "helper":
+            q += " AND target='helper'"
+        elif view in ("closed", "archive"):
+            q += " AND target IN ('helper','admin')"
         else:
             q += " AND target='helper'"
-        if status_filter:
+        if view == "archive":
+            q += " AND status='archived'"
+        elif view == "closed":
+            q += " AND status='closed'"
+        elif status_filter:
             q += " AND status=?"
             params.append(status_filter)
         if role == "helper":
-            # helpers see helper-target only
-            q = q.replace("AND target='developer'", "AND 1=0")  # safety
+            # helpers: только helper-целевые, без апелляций ЧСП и архива
+            q += " AND target='helper' AND category!='Обжалование ЧСП' AND status!='archived'"
         rows = db.execute(q + " ORDER BY updated_at DESC LIMIT 200", params).fetchall()
     items = []
     for r in rows:
@@ -2115,7 +2133,7 @@ def tickets_list():
         last_msg = db.execute("SELECT ts FROM ticket_messages WHERE ticket_id=? ORDER BY ts DESC LIMIT 1", (r["id"],)).fetchone()
         if last_msg and last_msg["ts"] > last_read:
             unread = 1
-        items.append({"id": r["id"], "user_id": r["user_id"], "target": r["target"], "category": r["category"], "title": r["title"], "status": r["status"], "assigned_to": r["assigned_to"], "created_at": r["created_at"], "updated_at": r["updated_at"], "unread": unread})
+        items.append({"id": r["id"], "user_id": r["user_id"], "target": r["target"], "category": r["category"], "title": r["title"], "subject": r["title"], "status": r["status"], "assigned_to": r["assigned_to"], "created_at": r["created_at"], "updated_at": r["updated_at"], "archived_at": r["archived_at"] if "archived_at" in r.keys() else 0, "unread": unread})
     return _json(True, items=items)
 
 
@@ -2129,7 +2147,7 @@ def ticket_messages(tik):
         return _json(True, items=[])
     db = get_db()
     t = db.execute("SELECT * FROM tickets WHERE id=?", (tik,)).fetchone()
-    if not t:
+    if not t or ("deleted" in t.keys() and t["deleted"]):
         return _json(False, error="not_found"), 404
     # permission: owner or helper/admin/developer (with target rules)
     if t["user_id"] != tid:
@@ -2175,6 +2193,10 @@ def ticket_reply(tik):
     t = db.execute("SELECT * FROM tickets WHERE id=?", (tik,)).fetchone()
     if not t:
         return _json(False, error="not_found"), 404
+    if "deleted" in t.keys() and t["deleted"]:
+        return _json(False, error="not_found"), 404
+    if t["status"] == "archived":
+        return _json(False, error="ticket_archived"), 409
     reopening = False
     if t["status"] == "closed":
         # В течение 24ч после закрытия ответ открывает заявку заново.
@@ -2264,6 +2286,10 @@ def ticket_close(tik):
         return _json(False, error="forbidden"), 403
     if t["target"] == "developer" and t["user_id"] != tid and not has_role(role, "developer"):
         return _json(False, error="forbidden"), 403
+    if "deleted" in t.keys() and t["deleted"]:
+        return _json(False, error="not_found"), 404
+    if t["status"] == "archived":
+        return _json(False, error="bad_state"), 409
     now = int(time.time())
     db.execute("UPDATE tickets SET status='closed', closed_by=?, close_reason=?, updated_at=?, reopened_until=? WHERE id=?",
                (tid, data.get("reason", ""), now, now + 86400, tik))
@@ -2278,6 +2304,70 @@ def ticket_close(tik):
         notify(t["user_id"], "ticket_closed", "Заявка закрыта", msg, {"ticket_id": tik}, 1)
     db.commit()
     return _json(True)
+
+
+@bp.route("/api/tickets/<int:tik>/archive", methods=["POST"])
+def ticket_archive(tik):
+    """Закинуть закрытую заявку в архив: только admin/developer."""
+    auth = _require_role("admin")
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(False, error="demo_readonly"), 403
+    db = get_db()
+    t = db.execute("SELECT * FROM tickets WHERE id=?", (tik,)).fetchone()
+    if not t or ("deleted" in t.keys() and t["deleted"]):
+        return _json(False, error="not_found"), 404
+    if t["status"] != "closed":
+        return _json(False, error="bad_state"), 409
+    now = int(time.time())
+    db.execute("UPDATE tickets SET status='archived', archived_at=?, updated_at=? WHERE id=?", (now, now, tik))
+    db.commit()
+    audit(tid, "ticket_archive", tik, {"status": "closed"}, {"status": "archived"})
+    return _json(True)
+
+
+@bp.route("/api/tickets/<int:tik>/delete", methods=["POST"])
+def ticket_delete(tik):
+    """Мягкое удаление заявки: только developer. Сообщения и audit_log остаются в базе."""
+    auth = _require_role("developer")
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(False, error="demo_readonly"), 403
+    db = get_db()
+    t = db.execute("SELECT * FROM tickets WHERE id=?", (tik,)).fetchone()
+    if not t:
+        return _json(False, error="not_found"), 404
+    if "deleted" in t.keys() and t["deleted"]:
+        return _json(True, unchanged=True)
+    db.execute("UPDATE tickets SET deleted=1 WHERE id=?", (tik,))
+    db.commit()
+    audit(tid, "ticket_delete", tik, {"status": t["status"]}, {"deleted": True})
+    return _json(True)
+
+
+@bp.route("/api/admin/tickets/purge", methods=["POST"])
+def tickets_purge_deleted():
+    """Полное удаление мягко-удалённых заявок. ТОЛЬКО вручную (confirm=true), автоматически не запускается."""
+    auth = _require_role("developer")
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    data = request.get_json(silent=True) or {}
+    if data.get("confirm") is not True:
+        return _json(False, error="bad_state"), 400
+    db = get_db()
+    ids = [r["id"] for r in db.execute("SELECT id FROM tickets WHERE COALESCE(deleted,0)=1").fetchall()]
+    audit(tid, "ticket_purge", None, {"ticket_ids": ids}, {"count": len(ids)})
+    for tik in ids:
+        db.execute("DELETE FROM ticket_messages WHERE ticket_id=?", (tik,))
+        db.execute("DELETE FROM ticket_reads WHERE ticket_id=?", (tik,))
+        db.execute("DELETE FROM tickets WHERE id=?", (tik,))
+    db.commit()
+    return _json(True, purged=len(ids))
 
 
 # ---- DMs ----

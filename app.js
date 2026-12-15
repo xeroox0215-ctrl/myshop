@@ -525,6 +525,7 @@ function ticketStatusText(s) {
   return s || '';
 }
 function ticketStatusColor(s) {
+  if (s === 'archived') return 'var(--muted)';
   if (s === 'open') return 'var(--amber)';
   if (s === 'in_progress') return 'var(--accent)';
   if (s === 'closed') return 'var(--red)';
@@ -1290,6 +1291,15 @@ SCREEN_RENDERERS.helper = async function () {
     b.style.cursor = 'pointer';
     b.addEventListener('click', () => { state.currentTicket = t.id; showScreen('ticket'); });
     complaintsBox.appendChild(b);
+    if (state.role === 'admin' || state.role === 'developer') {
+      const ab = el('button','btn glass inline compact','ЗАКИНУТЬ В АРХИВ');
+      ab.style.alignSelf = 'flex-start'; ab.style.marginTop = '4px';
+      ab.addEventListener('click', async () => {
+        ab.disabled = true;
+        try { const r = await api('POST','/api/tickets/' + t.id + '/archive', {}); if (r.status === 200 && r.body.ok) { toast('Заявка в архиве', 'success'); SCREEN_RENDERERS.helper(); } else { toastError(r.body); ab.disabled = false; } } catch(e){ toast('Ошибка соединения'); ab.disabled = false; }
+      });
+      complaintsBox.appendChild(ab);
+    }
   });
 
   // Проверки читов (вкладка жалоб, под заявками): создать + активные с кнопками управления
@@ -1769,14 +1779,37 @@ SCREEN_RENDERERS.support = async function () {
   // список тикетов
   let tickets = [];
   try { const {body} = await api('GET','/api/tickets?mine=1'); if (body && body.ok) tickets = body.items || []; } catch(e){}
-  const openTickets = tickets.filter(t => t.status !== 'closed');
+  const openTickets = tickets.filter(t => t.status !== 'closed' && t.status !== 'archived');
   const closedTickets = tickets.filter(t => t.status === 'closed');
+  const archivedTickets = tickets.filter(t => t.status === 'archived');
   root.appendChild(makeSection('Активные'));
   if (!openTickets.length) root.appendChild(emptyState(icon('chat',32), 'Активных нет'));
   openTickets.forEach(t => renderTicketBanner(root, t));
   root.appendChild(makeSection('Закрытые'));
   if (!closedTickets.length) root.appendChild(emptyState(icon('chat',32), 'Закрытых нет'));
   closedTickets.forEach(t => renderTicketBanner(root, t));
+  if (archivedTickets.length) {
+    root.appendChild(makeSection('В архиве'));
+    archivedTickets.forEach(t => renderTicketBanner(root, t));
+  }
+  // Панель поддержки для admin/developer: вкладки «Закрытые (на проверке)» и «Архив»
+  if (state.role === 'admin' || state.role === 'developer') {
+    root.appendChild(makeSection('Панель поддержки'));
+    const tab = state.supportTab || 'closed';
+    const row = el('div','row','');
+    [['closed','ЗАКРЫТЫЕ (НА ПРОВЕРКЕ)'],['archive','АРХИВ']].forEach(([v,label]) => {
+      const b = el('button','btn ' + (tab === v ? 'primary' : 'glass') + ' inline', label);
+      b.addEventListener('click', () => { state.supportTab = v; SCREEN_RENDERERS.support(); });
+      row.appendChild(b);
+    });
+    root.appendChild(row);
+    try {
+      const {body} = await api('GET','/api/tickets?view=' + tab);
+      const items = (body && body.ok) ? (body.items || []) : [];
+      if (!items.length) root.appendChild(emptyState(icon('chat',32), tab === 'archive' ? 'Архив пуст' : 'Закрытых на проверке нет'));
+      items.forEach(t => renderTicketBanner(root, t));
+    } catch(e){}
+  }
   // создать заявку
   root.appendChild(makeSection('Новая заявка'));
   const subj = el('input', 'input', ''); subj.placeholder = 'Тема'; subj.style.marginBottom = '8px';
@@ -1888,8 +1921,11 @@ SCREEN_RENDERERS.ticket = async function () {
     finally { sendBtn.disabled = false; sendBtn.textContent = 'ОТПРАВИТЬ'; }
   });
   const closed = st === 'closed';
+  const archived = st === 'archived';
   const closedPast = closed && (!ticket || !ticket.reopened_until || Math.floor(Date.now()/1000) > ticket.reopened_until);
-  if (closedPast) {
+  if (archived) {
+    inp.disabled = true; inp.placeholder = 'Заявка в архиве — только чтение'; sendBtn.disabled = true;
+  } else if (closedPast) {
     inp.disabled = true; inp.placeholder = 'Заявка закрыта'; sendBtn.disabled = true;
   } else if (closed) {
     inp.placeholder = 'Заявка закрыта · напишите в течение 24 ч — она откроется снова';
@@ -1905,8 +1941,31 @@ SCREEN_RENDERERS.ticket = async function () {
     } catch(e){ toast('Ошибка: ' + (e && e.message ? e.message : e)); closeBtn.textContent = 'ЗАКРЫТЬ'; }
     finally { closeBtn.disabled = false; }
   });
-  if (!closed) row.appendChild(closeBtn);
+  if (!closed && !archived) row.appendChild(closeBtn);
   root.appendChild(row);
+  if (archived) {
+    const ar = el('div','glass','Заявка в архиве');
+    ar.style.cssText = 'padding:10px 14px;margin-top:8px;text-align:center;font-weight:800;font-size:13px;color:var(--muted)';
+    root.appendChild(ar);
+  } else if (closed && (state.role === 'admin' || state.role === 'developer')) {
+    const archBtn = el('button','btn glass','ЗАКИНУТЬ В АРХИВ');
+    archBtn.style.marginTop = '8px';
+    archBtn.addEventListener('click', async () => {
+      archBtn.disabled = true;
+      try { const r = await api('POST','/api/tickets/' + tid + '/archive', {}); if (r.status === 200 && r.body.ok) { toast('Заявка в архиве', 'success'); await SCREEN_RENDERERS.ticket(); } else { toastError(r.body); archBtn.disabled = false; } } catch(e){ toast('Ошибка соединения'); archBtn.disabled = false; }
+    });
+    root.appendChild(archBtn);
+  }
+  if (state.role === 'developer' && !archived) {
+    const delBtn = el('button','btn danger','УДАЛИТЬ ЗАЯВКУ');
+    delBtn.style.marginTop = '8px';
+    delBtn.addEventListener('click', async () => {
+      if (!delBtn._armed) { delBtn._armed = true; delBtn.textContent = 'ВЫ УВЕРЕНЫ?'; setTimeout(() => { delBtn._armed = false; delBtn.textContent = 'УДАЛИТЬ ЗАЯВКУ'; }, 5000); return; }
+      delBtn.disabled = true;
+      try { const r = await api('POST','/api/tickets/' + tid + '/delete', {}); if (r.status === 200 && r.body.ok) { toast('Заявка удалена', 'success'); showScreen('support'); } else { toastError(r.body); delBtn.disabled = false; } } catch(e){ toast('Ошибка соединения'); delBtn.disabled = false; }
+    });
+    root.appendChild(delBtn);
+  }
   if (closed) {
     const closedStatus = el('div','glass','Заявка закрыта');
     closedStatus.style.cssText = 'padding:10px 14px;margin-top:8px;text-align:center;font-weight:800;font-size:13px;color:var(--red)';
