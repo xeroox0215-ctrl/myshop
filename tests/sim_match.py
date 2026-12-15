@@ -49,12 +49,38 @@ def main():
     host = (b.get("match") or {}).get("host_id")
     if host is None:
         host = PLAYERS[0]
+    step("host is one of the 10 players", host in PLAYERS)
+    s, b = call("GET", "/api/match/state", params={"match_id": mid}, user=PLAYERS[0])
+    step("host_id present in state", (b.get("match") or {}).get("host_id") == host)
+    nonhost = next(p for p in PLAYERS if p != host)
+    s, b = call("POST", "/api/match/submit_code", {"match_id": mid, "code": "NOPE"}, user=nonhost)
+    step("non-host code -> 403", s == 403)
     s, b = call("POST", "/api/match/submit_code", {"match_id": mid, "code": "TEST-CODE"}, user=host)
     step("host submit code", ok(s, b))
     s, b = call("GET", "/api/match/state", params={"match_id": mid}, user=PLAYERS[0])
-    step("status running", (b.get("match") or {}).get("status") == "running")
+    m = b.get("match") or {}
+    step("after code status host + code visible", m.get("status") == "host" and m.get("room_code") == "TEST-CODE" and not m.get("started_at"))
+    s, b = call("POST", "/api/match/start", {"match_id": mid}, user=nonhost)
+    step("non-host start -> 403", s == 403)
+    s, b = call("POST", "/api/match/start", {"match_id": mid}, user=host)
+    step("host starts match", ok(s, b))
+    s, b = call("GET", "/api/match/state", params={"match_id": mid}, user=PLAYERS[0])
+    m = b.get("match") or {}
+    step("status running + started_at", m.get("status") == "running" and bool(m.get("started_at")))
+    step("results open ~8min after start", bool(m.get("results_open_at")) and bool(m.get("started_at")) and 420 <= (m["results_open_at"] - m["started_at"]) <= 540)
+    s, b = call("POST", "/api/match/results", {"match_id": mid, "result": "win", "kills": 10, "deaths": 5, "screenshot": "/uploads/sim.png"}, user=PLAYERS[0])
+    step("results blocked before 8min (409 expected)", s == 409)
+    # открываем итоги через силу (серверное время): K/D и скриншот обязательны
+    _dbp = os.path.join(os.path.dirname(os.path.dirname(__file__)), "flare_data", "flare.db")
+    _c = sqlite3.connect(_dbp); _c.execute("UPDATE matches SET results_open_at=? WHERE id=?", (int(time.time()) - 1, mid)); _c.commit(); _c.close()
+    s, b = call("POST", "/api/match/results", {"match_id": mid, "result": "win", "screenshot": "/uploads/sim.png"}, user=PLAYERS[0])
+    step("results without K/D -> 400 invalid_kd", s == 400 and b.get("error") == "invalid_kd")
+    s, b = call("POST", "/api/match/results", {"match_id": mid, "result": "win", "kills": 100, "deaths": 5, "screenshot": "/uploads/sim.png"}, user=PLAYERS[0])
+    step("results K>99 -> 400 invalid_kd", s == 400 and b.get("error") == "invalid_kd")
     s, b = call("POST", "/api/match/results", {"match_id": mid, "result": "win", "kills": 10, "deaths": 5}, user=PLAYERS[0])
-    step("results blocked before delay (409 expected)", s == 409)
+    step("results without screenshot -> 400", s == 400 and b.get("error") == "screenshot_required")
+    s, b = call("POST", "/api/match/results", {"match_id": mid, "result": "win", "kills": 10, "deaths": 5, "screenshot": "/uploads/sim.png"}, user=PLAYERS[0])
+    step("results with K/D + screenshot ok", ok(s, b))
     failed = [n for n, c in results if not c]
     print(f"\nTotal steps: {len(results)}, failed: {len(failed)}")
     if failed:

@@ -162,6 +162,10 @@ const ERROR_MESSAGES = {
   chsp_cooldown: 'Повторное обжалование доступно позже (кулдаун ЧСП).',
   reason_too_short: 'Причина должна быть не короче 10 символов.',
   results_not_open: 'Результаты ещё недоступны.',
+  invalid_result: 'Выберите итог матча.',
+  invalid_kd: 'Укажите K и D целыми числами от 0 до 99.',
+  screenshot_required: 'Приложите скриншот таблицы матча.',
+  invalid_screenshot: 'Скриншот нужно загрузить файлом.',
   demo: 'Демо-режим недоступен.',
   demo_readonly: 'В демо-режиме действия недоступны.',
   test_mode_off: 'Тестовый режим выключен на сервере. Для тестового бота нужен TEST_MODE=1 и перезапуск.',
@@ -2844,7 +2848,7 @@ SCREEN_RENDERERS.match = async function () {
   hostNick.textContent = 'Хост: ' + (hostPlayer ? hostPlayer.nick : '—') + (String(m.host_id) === String(state.user.tgId) ? ' (это вы)' : '');
   root.appendChild(hostNick);
 
-  if (m.status === 'host') {
+  if (m.status === 'host' && !m.room_code) {
     if (String(m.host_id) === String(state.user.tgId)) {
       const codeInp = el('input', 'input', ''); codeInp.id = 'match-code-input'; codeInp.placeholder = 'Код комнаты CS2'; codeInp.style.marginTop = '4px';
       codeInp.style.textTransform = 'uppercase';
@@ -2865,7 +2869,7 @@ SCREEN_RENDERERS.match = async function () {
       root.appendChild(wait);
     }
   }
-  if (m.status === 'running') {
+  if (m.room_code) {
     const codeCard = el('div', 'glass', '');
     codeCard.style.cssText = 'padding:16px;text-align:center;display:flex;flex-direction:column;gap:8px';
     const cl = el('div',''); cl.style.cssText = 'font-size:12px;color:var(--muted)'; cl.textContent = 'Код сервера · игра до 13 раундов';
@@ -2874,9 +2878,42 @@ SCREEN_RENDERERS.match = async function () {
     const copyBtn = el('button', 'btn glass', icon('copy',18) + ' Скопировать');
     copyBtn.addEventListener('click', async () => { try { await navigator.clipboard.writeText(m.room_code || ''); toast('Скопировано', 'success'); } catch(e){ toast('Код: ' + (m.room_code || '—')); } });
     codeCard.appendChild(copyBtn);
+    if (m.status === 'host' && String(m.host_id) === String(state.user.tgId)) {
+      const startBtn = el('button', 'btn primary', 'НАЧАТЬ МАТЧ');
+      startBtn.style.marginTop = '4px';
+      startBtn.addEventListener('click', async () => {
+        startBtn.disabled = true;
+        try { const r = await api('POST', '/api/match/start', {match_id: m.id}); if (r.status === 200 && r.body.ok) { toast('Матч начался', 'success'); SCREEN_RENDERERS.match(); } else { toastError(r.body); startBtn.disabled = false; } } catch(e){ toast('Ошибка соединения'); startBtn.disabled = false; }
+      });
+      codeCard.appendChild(startBtn);
+    }
     root.appendChild(codeCard);
-
-    const resultsOpen = m.results_open_at && Math.floor(Date.now() / 1000) >= m.results_open_at;
+  }
+  if (m.status === 'running') {
+    const _srvOff = m.server_now ? (m.server_now - Math.floor(Date.now() / 1000)) : 0;
+    const srvNow = () => Math.floor(Date.now() / 1000) + _srvOff;
+    const durCard = el('div', 'glass', '');
+    durCard.style.cssText = 'padding:12px;text-align:center;display:flex;flex-direction:column;gap:4px';
+    const durVal = el('div',''); durVal.id = 'match-duration-val'; durVal.style.cssText = 'font-weight:900;font-size:22px;font-variant-numeric:tabular-nums';
+    const resIn = el('div',''); resIn.id = 'match-results-in'; resIn.style.cssText = 'font-size:12px;color:var(--muted)';
+    durCard.appendChild(durVal); durCard.appendChild(resIn);
+    root.appendChild(durCard);
+    if (state._matchTick) clearInterval(state._matchTick);
+    const fmtDur = (sec) => Math.floor(sec / 3600) + ':' + String(Math.floor((sec % 3600) / 60)).padStart(2, '0') + ':' + String(Math.max(0, sec % 60)).padStart(2, '0');
+    const tickDur = () => {
+      const now = srvNow();
+      if (durVal) durVal.textContent = m.started_at ? fmtDur(Math.max(0, now - m.started_at)) : '0:00:00';
+      const rl = m.results_open_at ? Math.max(0, m.results_open_at - now) : 0;
+      if (resIn) resIn.textContent = rl > 0 ? ('Итоги откроются через ' + Math.floor(rl / 60) + ':' + String(rl % 60).padStart(2, '0')) : 'Итоги уже можно отправить';
+      return rl;
+    };
+    tickDur();
+    state._matchTick = setInterval(() => {
+      if (state.currentScreen !== 'match' || document.hidden) return;
+      const rl = tickDur();
+      if (rl <= 0 && !document.getElementById('res-kills')) { clearInterval(state._matchTick); state._matchTick = null; const sv = captureViewState(); SCREEN_RENDERERS.match().then(() => restoreViewState(sv)); }
+    }, 1000);
+    const resultsOpen = m.results_open_at && srvNow() >= m.results_open_at;
     if (resultsOpen) {
       root.appendChild(makeSection('Итог матча'));
       let picked = null;
@@ -2888,17 +2925,37 @@ SCREEN_RENDERERS.match = async function () {
       loseBtn.addEventListener('click', () => pick('lose', loseBtn));
       row.appendChild(winBtn); row.appendChild(loseBtn);
       root.appendChild(row);
-      const kdRow = el('div', 'row', ''); kdRow.style.marginTop = '8px';
-      const killsInp = el('input', 'input', ''); killsInp.id = 'res-kills'; killsInp.placeholder = 'Kills'; killsInp.inputMode = 'numeric';
-      const deathsInp = el('input', 'input', ''); deathsInp.id = 'res-deaths'; deathsInp.placeholder = 'Deaths'; deathsInp.inputMode = 'numeric';
-      kdRow.appendChild(killsInp); kdRow.appendChild(deathsInp);
+      const kdRow = el('div', 'row', ''); kdRow.style.marginTop = '8px'; kdRow.style.alignItems = 'center';
+      const nickCell = el('div',''); nickCell.style.cssText = 'flex:1;min-width:0;font-weight:700;overflow-wrap:anywhere'; nickCell.textContent = state.user.name || 'Вы';
+      const killsInp = el('input', 'input', ''); killsInp.id = 'res-kills'; killsInp.placeholder = 'K'; killsInp.inputMode = 'numeric'; killsInp.style.cssText = 'flex:0 0 72px;text-align:center;font-size:20px;font-weight:800';
+      const deathsInp = el('input', 'input', ''); deathsInp.id = 'res-deaths'; deathsInp.placeholder = 'D'; deathsInp.inputMode = 'numeric'; deathsInp.style.cssText = 'flex:0 0 72px;text-align:center;font-size:20px;font-weight:800';
+      kdRow.appendChild(nickCell); kdRow.appendChild(killsInp); kdRow.appendChild(deathsInp);
       root.appendChild(kdRow);
+      const kdHelp = el('div',''); kdHelp.style.cssText = 'font-size:12px;color:var(--muted);line-height:1.45;margin-top:6px';
+      kdHelp.textContent = 'Убийства (K) — сколько противников вы убили. Смерти (D) — сколько раз вы погибли. Возьмите значения из таблицы по клавише Tab в конце матча. Они сверяются со скриншотом.';
+      root.appendChild(kdHelp);
+      const shotInp = el('input', 'input', ''); shotInp.id = 'res-shot'; shotInp.type = 'file'; shotInp.accept = 'image/*'; shotInp.style.marginTop = '8px';
+      const shotLab = el('div',''); shotLab.style.cssText = 'font-size:12px;color:var(--muted);margin-top:4px'; shotLab.textContent = m.is_test ? 'Скриншот (необязательно в тестовом матче)' : 'Скриншот таблицы матча (обязательно)';
+      root.appendChild(shotInp); root.appendChild(shotLab);
       const sendRes = el('button', 'btn primary', 'ОТПРАВИТЬ РЕЗУЛЬТАТ');
       sendRes.style.marginTop = '8px';
       sendRes.addEventListener('click', async () => {
         if (!picked) { toast('Выберите итог матча'); return; }
+        const kv = killsInp.value.trim(), dv = deathsInp.value.trim();
+        if (!/^\d{1,2}$/.test(kv) || !/^\d{1,2}$/.test(dv)) { toast('Укажите K и D целыми числами от 0 до 99'); return; }
+        const shotFile = shotInp.files && shotInp.files[0];
+        if (!m.is_test && !shotFile) { toast('Приложите скриншот таблицы матча'); return; }
         sendRes.disabled = true;
-        try { const r = await api('POST', '/api/match/results', {match_id: m.id, result: picked, kills: parseInt(killsInp.value, 10) || 0, deaths: parseInt(deathsInp.value, 10) || 0}); if (r.status === 200 && r.body.ok) toast('Результат отправлен хелперу', 'success'); else { toastError(r.body); sendRes.disabled = false; } } catch(e){ toast('Ошибка соединения'); sendRes.disabled = false; }
+        try {
+          let shotUrl = null;
+          if (shotFile) {
+            const up = await uploadImageFile(shotFile);
+            if (up.status === 200 && up.body.ok) shotUrl = up.body.url;
+            else { toastError(up.body); sendRes.disabled = false; return; }
+          }
+          const r = await api('POST', '/api/match/results', {match_id: m.id, result: picked, kills: parseInt(kv, 10), deaths: parseInt(dv, 10), screenshot: shotUrl});
+          if (r.status === 200 && r.body.ok) toast('Результат отправлен хелперу', 'success'); else { toastError(r.body); sendRes.disabled = false; }
+        } catch(e){ toast('Ошибка соединения'); sendRes.disabled = false; }
       });
       root.appendChild(sendRes);
     }
@@ -2980,6 +3037,10 @@ SCREEN_RENDERERS.matchadmin = async function () {
   const hostP = (((m.teams_detail || {}).team1 || []).concat((m.teams_detail || {}).team2 || [])).find(p => String(p.telegram_id) === String(m.host_id));
   lines.push('Хост: ' + (hostP ? hostP.nick : '—'));
   if (m.room_code) lines.push('Код комнаты: ' + m.room_code);
+  if (m.started_at) {
+    const _dur = Math.max(0, Math.floor(Date.now() / 1000) - m.started_at);
+    lines.push('Матч идёт ' + Math.floor(_dur / 60) + ':' + String(_dur % 60).padStart(2, '0') + ' · старт ' + new Date(m.started_at * 1000).toLocaleTimeString('ru-RU'));
+  }
   if (m.status === 'running' && m.results_open_at) {
     const left = Math.max(0, m.results_open_at - Math.floor(Date.now() / 1000));
     lines.push('Результаты откроются через ' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0') + ' · игра до 13 раундов');

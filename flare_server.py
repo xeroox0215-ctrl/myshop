@@ -63,6 +63,7 @@ CONFIG_DEFAULTS = {
     "chsp_appeal_cooldown_days": "30",
     "stuck_minutes": "15",
     "ocr_enabled": "false",
+    "result_delay_minutes": "8",
 }
 
 _db_lock = threading.Lock()
@@ -89,7 +90,7 @@ def init_db():
     conn.executescript(SCHEMA_SQL)
     conn.commit()
     # migrations (add columns if missing)
-    for col, typ in (("map_vote_at", "INTEGER"), ("side_vote_at", "INTEGER"), ("host_deadline_at", "INTEGER"), ("found_at", "INTEGER"), ("queued_at", "TEXT"), ("is_test", "INTEGER")):
+    for col, typ in (("map_vote_at", "INTEGER"), ("side_vote_at", "INTEGER"), ("host_deadline_at", "INTEGER"), ("found_at", "INTEGER"), ("queued_at", "TEXT"), ("is_test", "INTEGER"), ("started_at", "INTEGER")):
         try:
             conn.execute(f"ALTER TABLE matches ADD COLUMN {col} {typ}")
             conn.commit()
@@ -172,6 +173,7 @@ CREATE TABLE IF NOT EXISTS matches (
   room_code TEXT,
   code_at INTEGER,
   results_open_at INTEGER,
+  started_at INTEGER,
   helper_transfer_at INTEGER,
   winner_team INTEGER,
   elo_applied INTEGER DEFAULT 0,
@@ -1282,6 +1284,7 @@ def _match_to_dict(m, db, viewer_id=None):
         "room_code": m["room_code"],
         "code_at": m["code_at"],
         "results_open_at": m["results_open_at"],
+        "started_at": m["started_at"] if "started_at" in m.keys() else None,
         "helper_transfer_at": m["helper_transfer_at"],
         "map_votes": json.loads(m["map_votes"] or "{}"),
         "side_votes": json.loads(m["side_votes"] or "{}"),
@@ -1646,13 +1649,45 @@ def match_submit_code():
     if not code:
         return _json(False, error="code_required"), 400
     now = int(time.time())
-    db.execute("UPDATE matches SET room_code=?, code_at=?, status='running', host_id=?, results_open_at=? WHERE id=?",
-               (code, now, tid, now + cfg_int("results_open_delay", 600), mid))
+    # Код введён: матч остаётся на стадии хоста до нажатия «Начать матч» (started_at ставит старт).
+    db.execute("UPDATE matches SET room_code=?, code_at=?, host_deadline_at=NULL WHERE id=?", (code, now, mid))
     db.commit()
     # notify players
     for uid in json.loads(m["team1_ids"]) + json.loads(m["team2_ids"]):
         notify(uid, "match_code", "Код комнаты", code, {"match_id": mid}, 0)
     _match_chat_system(db, mid, "Код введён")
+    return _json(True)
+
+
+@bp.route("/api/match/start", methods=["POST"])
+def match_start():
+    """Хост нажимает «Начать матч»: started_at=now, итоги откроются через result_delay_minutes."""
+    auth = _require_auth()
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True)
+    data = request.get_json(silent=True) or {}
+    mid = data.get("match_id")
+    db = get_db()
+    m = db.execute("SELECT * FROM matches WHERE id=?", (mid,)).fetchone()
+    if not m:
+        return _json(False, error="not_found"), 404
+    if tid != m["host_id"]:
+        return _json(False, error="not_host"), 403
+    if m["status"] == "running" and "started_at" in m.keys() and m["started_at"]:
+        return _json(True, unchanged=True)
+    if m["status"] != "host" or not m["room_code"]:
+        return _json(False, error="bad_state"), 409
+    now = int(time.time())
+    delay = cfg_int("bot_results_delay", 5) if ("is_test" in m.keys() and m["is_test"]) else cfg_int("result_delay_minutes", 8) * 60
+    db.execute("UPDATE matches SET status='running', started_at=?, results_open_at=? WHERE id=?", (now, now + delay, mid))
+    db.commit()
+    _match_chat_system(db, mid, "Матч начался")
+    for uid in json.loads(m["team1_ids"]) + json.loads(m["team2_ids"]):
+        notify(uid, "match_started", "Матч начался", "Карта: " + (m["map"] or "—"), {"match_id": mid}, 1)
+    audit(tid, "match_start", mid, None, {"started_at": now})
     return _json(True)
 
 
@@ -1670,13 +1705,36 @@ def match_results():
     m = db.execute("SELECT * FROM matches WHERE id=?", (mid,)).fetchone()
     if not m:
         return _json(False, error="not_found"), 404
+    # Строго по серверному времени: раньше started_at+result_delay_minutes итоги не принимаются.
+    if m["status"] != "running" or ("started_at" in m.keys() and not m["started_at"]):
+        return _json(False, error="results_not_open"), 409
     if int(time.time()) < (m["results_open_at"] or 0):
         return _json(False, error="results_not_open"), 409
+    if data.get("result") not in ("win", "lose"):
+        return _json(False, error="invalid_result"), 400
+    def _kd(v):
+        if isinstance(v, bool):
+            return None
+        try:
+            iv = int(v)
+        except (TypeError, ValueError):
+            return None
+        return iv if 0 <= iv <= 99 else None
+    kills = _kd(data.get("kills")); deaths = _kd(data.get("deaths"))
+    if kills is None or deaths is None:
+        return _json(False, error="invalid_kd"), 400
+    screenshot = data.get("screenshot")
+    is_test_m = "is_test" in m.keys() and m["is_test"]
+    if not is_test_m:
+        if not screenshot:
+            return _json(False, error="screenshot_required"), 400
+        if not str(screenshot).startswith("/uploads/"):
+            return _json(False, error="invalid_screenshot"), 400
     # save player submission
     db.execute("""INSERT INTO match_players(match_id,user_id,team,kills,deaths,submitted_result,screenshot_path,submitted_at)
                   VALUES(?,?,?,?,?,?,?,?)
                   ON CONFLICT(match_id,user_id) DO UPDATE SET kills=excluded.kills, deaths=excluded.deaths, submitted_result=excluded.submitted_result, screenshot_path=excluded.screenshot_path, submitted_at=excluded.submitted_at""",
-              (mid, tid, 1 if tid in json.loads(m["team1_ids"]) else 2, data.get("kills"), data.get("deaths"), 1 if data.get("result") == "win" else 0, data.get("screenshot"), int(time.time())))
+              (mid, tid, 1 if tid in json.loads(m["team1_ids"]) else 2, kills, deaths, 1 if data.get("result") == "win" else 0, screenshot, int(time.time())))
     db.commit()
     return _json(True)
 
@@ -3256,11 +3314,19 @@ def _bot_step(conn, m, now):
     if status == "host":
         host = m["host_id"]
         if host in bots:
-            due, val = _bot_due(conn, mid, "code", "BOT-%04d" % _rnd.randint(1000, 9999), now)
-            if due:
-                conn.execute("UPDATE matches SET room_code=?, code_at=?, status='running', results_open_at=? WHERE id=?",
-                             (val, now, now + cfg_int("bot_results_delay", 5), mid))
-                conn.commit()
+            if not m["room_code"]:
+                due, val = _bot_due(conn, mid, "code", "BOT-%04d" % _rnd.randint(1000, 9999), now)
+                if due:
+                    conn.execute("UPDATE matches SET room_code=?, code_at=?, host_deadline_at=NULL WHERE id=?", (val, now, mid))
+                    conn.commit()
+                    _match_chat_system(conn, mid, "Код введён")
+            else:
+                due, _v = _bot_due(conn, mid, "start", 1, now)
+                if due:
+                    conn.execute("UPDATE matches SET status='running', started_at=?, results_open_at=? WHERE id=?",
+                                 (now, now + cfg_int("bot_results_delay", 5), mid))
+                    conn.commit()
+                    _match_chat_system(conn, mid, "Матч начался")
         return True
     if status == "running":
         ro = m["results_open_at"] or 0

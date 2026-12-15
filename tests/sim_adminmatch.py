@@ -69,10 +69,15 @@ def main():
     s, b = call("POST", "/api/match/submit_code", {"match_id": mid, "code": "NOPE"}, user=PLAYERS[1])
     step("non-host player code -> 403", s == 403)
     s, b = call("POST", "/api/match/submit_code", {"match_id": mid, "code": "ADMIN-CODE-42"}, user=ADMIN)
-    step("admin submits code", ok(s, b))
+    step("admin (host) submits code", ok(s, b))
     s, b = call("GET", "/api/match/state", params={"match_id": mid}, user=PLAYERS[0])
     m = b.get("match") or {}
-    step("status running + code visible to all", m.get("status") == "running" and m.get("room_code") == "ADMIN-CODE-42")
+    step("after code: host stage + code visible to all", m.get("status") == "host" and m.get("room_code") == "ADMIN-CODE-42")
+    s, b = call("POST", "/api/match/start", {"match_id": mid}, user=ADMIN)
+    step("admin (host) starts match", ok(s, b))
+    s, b = call("GET", "/api/match/state", params={"match_id": mid}, user=PLAYERS[0])
+    m = b.get("match") or {}
+    step("status running + started_at", m.get("status") == "running" and bool(m.get("started_at")))
     failed = [n for n, c in results if not c]
     print(f"\nTotal steps: {len(results)}, failed: {len(failed)}")
     if failed:
