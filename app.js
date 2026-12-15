@@ -155,6 +155,9 @@ const ERROR_MESSAGES = {
   invalid_deco: 'Такого украшения нет.',
   invalid_bg: 'Такого фона нет.',
   anim_too_long: 'Анимация длиннее 10 секунд.',
+  chsp_blocked: 'Ваш аккаунт внесён в чёрный список проекта. Доступ ограничен.',
+  chsp_cooldown: 'Повторное обжалование доступно позже (кулдаун ЧСП).',
+  reason_too_short: 'Причина должна быть не короче 10 символов.',
   results_not_open: 'Результаты ещё недоступны.',
   demo: 'Демо-режим недоступен.',
   demo_readonly: 'В демо-режиме действия недоступны.',
@@ -218,8 +221,10 @@ function fillNavIcons() {
 }
 
 // ---------- роутер ----------
-const FULLSCREEN = new Set(['search','matchfound','mapvote','side','match','results','check','verdict','matchadmin']);
+const FULLSCREEN = new Set(['search','matchfound','mapvote','side','match','results','check','verdict','matchadmin','chsp']);
 function showScreen(name) {
+  // Игрок в ЧСП: единственная возможная навигация — экран ЧСП и своя заявка обжалования
+  if (state.chsp && state.chsp.active && !['chsp','ticket'].includes(name)) name = 'chsp';
   state.prevScreen = state.currentScreen;
   if (name !== 'ticket' && state._ticketPoll) { clearInterval(state._ticketPoll); state._ticketPoll = null; }
   if (name !== 'dmchat' && state._dmPoll) { clearInterval(state._dmPoll); state._dmPoll = null; }
@@ -228,7 +233,7 @@ function showScreen(name) {
   if (!['matchfound','mapvote','side','match'].includes(name) && typeof _stagePoll !== 'undefined' && _stagePoll) { clearInterval(_stagePoll); _stagePoll = null; }
   if (name !== 'matchadmin' && state._matchAdminPoll) { clearInterval(state._matchAdminPoll); state._matchAdminPoll = null; }
   if (['matchfound','mapvote','side','match'].includes(name) && typeof hideMatchFoundBar === 'function') hideMatchFoundBar();
-  if (name !== 'profile') state.profileViewId = null;
+  if (name !== 'profile' && name !== 'psettings') state.profileViewId = null;
   document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
   const scr = $('screen-' + name);
   if (scr) scr.classList.add('active');
@@ -325,6 +330,7 @@ async function loadMe() {
         matches: u.stats ? u.stats.matches : null,
         avatar: u.avatar, banner: u.banner,
         frame: u.equipped_deco, frameColor: u.equipped_frame_color,
+        lang: u.lang || 'ru', equipped_deco: u.equipped_deco || '', equipped_frame_color: u.equipped_frame_color || '', equipped_bg: u.equipped_bg || '',
         mapStats: u.map_stats || [],
         premiumUntil: u.premium_until
       };
@@ -335,6 +341,9 @@ async function loadMe() {
       state.activeBan = body.active_ban || null;
       state.activeMute = body.active_mute || null;
       state.activeCheat = body.active_cheat || null;
+      state.chsp = body.chsp || null;
+      try { const cfg2 = await api('GET', '/api/config'); if (cfg2.body && cfg2.body.ok && cfg2.body.config) state._config = cfg2.body.config; } catch(e){}
+      if (state.chsp && state.chsp.active && state.currentScreen !== 'chsp' && state.currentScreen !== 'ticket') showScreen('chsp');
       state.user.is_banned = u.is_banned; state.user.is_muted = u.is_muted;
       updateTopbar();
       // re-render current screen
@@ -742,9 +751,9 @@ SCREEN_RENDERERS.profile = async function () {
   const root = $('screen-profile');
   root.innerHTML = '';
   root.appendChild(el('div', 'screen-title', 'Профиль'));
-  let viewUser = null, viewActiveBan = null, viewBlockedByMe = false;
+  let viewUser = null, viewActiveBan = null, viewBlockedByMe = false, viewChsp = null;
   if (state.profileViewId && String(state.profileViewId) !== String(state.user.tgId)) {
-    try { const {status,body} = await api('GET','/api/user/' + state.profileViewId); if (status === 200 && body.ok) { viewUser = body.user; viewActiveBan = body.active_ban || null; viewBlockedByMe = !!body.blocked_by_me; } } catch(e){}
+    try { const {status,body} = await api('GET','/api/user/' + state.profileViewId); if (status === 200 && body.ok) { viewUser = body.user; viewActiveBan = body.active_ban || null; viewBlockedByMe = !!body.blocked_by_me; viewChsp = body.chsp || null; } } catch(e){}
   }
   const isBannedView = !!(viewUser && viewUser.is_banned);
   const u = viewUser ? {
@@ -935,8 +944,42 @@ SCREEN_RENDERERS.profile = async function () {
         const r = await api('POST','/api/mutes',{target_id: u.tgId, reason: reason.trim(), duration: durMap[durTxt.trim().toLowerCase()] || 'day'});
         if (r.status === 200 && r.body.ok) { toast('Игрок замучен', 'success'); SCREEN_RENDERERS.profile(); } else toastError(r.body);
       });
-      // ЧСП — кнопка добавляется в шаге 5 (место рядом с «Забанить»)
-      const chspSlot = el('div',''); chspSlot.id = 'profile-chsp-slot'; actBox.appendChild(chspSlot);
+    }
+    // ЧСП: кнопка рядом с «Забанить» для ролей из config chsp_roles (по умолчанию admin/developer)
+    if (isStaffViewer) {
+      const chspSlot = el('div',''); chspSlot.id = 'profile-chsp-slot'; chspSlot.style.cssText = 'display:flex;flex-direction:column;gap:8px';
+      actBox.appendChild(chspSlot);
+      (async () => {
+        let roles = (state._config && state._config.chsp_roles) || ['admin','developer'];
+        try { const {body} = await api('GET','/api/config'); if (body && body.ok && body.config && body.config.chsp_roles) { roles = body.config.chsp_roles; state._config = body.config; } } catch(e){}
+        const rank = {player:0, helper:1, admin:2, developer:3};
+        const canChsp = roles.some(r => (rank[state.role]||0) >= (rank[r]||99));
+        if (!canChsp) return;
+        if (viewChsp && viewChsp.active) {
+          const lb = el('button','btn danger','СНЯТЬ ЧСП');
+          lb.addEventListener('click', async () => {
+            if (!lb._armed) { lb._armed = true; lb.textContent = 'ТОЧНО СНЯТЬ?'; setTimeout(() => { lb._armed = false; lb.textContent = 'СНЯТЬ ЧСП'; }, 4000); return; }
+            lb.disabled = true;
+            try { const r = await api('POST','/api/chsp/' + u.tgId + '/lift',{decision:'lift'}); if (r.status === 200 && r.body.ok) { toast('ЧСП снят', 'success'); SCREEN_RENDERERS.profile(); } else { toastError(r.body); lb.disabled = false; } } catch(e){ toast('Ошибка соединения'); lb.disabled = false; }
+          });
+          chspSlot.appendChild(lb);
+        } else {
+          const cb = el('button','btn danger','ЧСП');
+          const form = el('div',''); form.style.cssText = 'display:none;flex-direction:column;gap:8px';
+          const ta = el('textarea','input',''); ta.placeholder = 'Причина ЧСП (минимум 10 символов) *'; ta.style.cssText = 'min-height:64px;resize:none';
+          const cf = el('button','btn danger','ВЫДАТЬ ЧСП');
+          cf.addEventListener('click', async () => {
+            const reason = ta.value.trim();
+            if (reason.length < 10) { toast('Причина должна быть не короче 10 символов'); return; }
+            if (!cf._armed) { cf._armed = true; cf.textContent = 'ВЫ УВЕРЕНЫ?'; setTimeout(() => { cf._armed = false; cf.textContent = 'ВЫДАТЬ ЧСП'; }, 5000); return; }
+            cf.disabled = true;
+            try { const r = await api('POST','/api/chsp',{target_id: u.tgId, reason}); if (r.status === 200 && r.body.ok) { toast('Игрок внесён в ЧСП', 'success'); SCREEN_RENDERERS.profile(); } else { toastError(r.body); cf.disabled = false; cf._armed = false; cf.textContent = 'ВЫДАТЬ ЧСП'; } } catch(e){ toast('Ошибка соединения'); cf.disabled = false; }
+          });
+          form.appendChild(ta); form.appendChild(cf);
+          cb.addEventListener('click', () => { form.style.display = form.style.display === 'none' ? 'flex' : 'none'; });
+          chspSlot.appendChild(cb); chspSlot.appendChild(form);
+        }
+      })();
     }
     root.appendChild(actBox);
     const back = el('button','btn','НАЗАД');
@@ -944,6 +987,50 @@ SCREEN_RENDERERS.profile = async function () {
     back.addEventListener('click', () => { state.profileViewId = null; showScreen(state.prevScreen || 'home'); });
     root.appendChild(back);
   }
+};
+
+// ---------- экран: ЧСП (полноэкранное окно, навигации нет) ----------
+SCREEN_RENDERERS.chsp = function () {
+  const root = $('screen-chsp');
+  root.innerHTML = '';
+  const info = state.chsp || {};
+  const title = el('div',''); title.style.cssText = 'font-weight:900;font-size:22px;text-align:center;line-height:1.35;margin-top:18px';
+  title.textContent = 'Вас занесли в чёрный список проекта (ЧСП)';
+  root.appendChild(title);
+  const rsn = el('div','glass',''); rsn.style.cssText = 'padding:16px;text-align:center;line-height:1.5';
+  const rl = el('div',''); rl.style.cssText = 'font-size:12px;color:var(--muted);margin-bottom:6px'; rl.textContent = 'Причина:';
+  const rv = el('div',''); rv.style.cssText = 'font-weight:700;overflow-wrap:anywhere'; rv.textContent = info.reason || '—';
+  rsn.appendChild(rl); rsn.appendChild(rv);
+  root.appendChild(rsn);
+  const hasAppeal = !!info.appeal_ticket_id && (info.appeal_status === 'open' || info.appeal_status === 'in_progress');
+  if (hasAppeal || info.appeal_ticket_id) {
+    const b = banner({ icon: icon('chat',22), title: 'Моя заявка', sub: 'Обжалование ЧСП · ' + (info.appeal_status || '') });
+    b.style.cursor = 'pointer';
+    b.addEventListener('click', () => { state.currentTicket = info.appeal_ticket_id; showScreen('ticket'); });
+    root.appendChild(b);
+  }
+  if (info.can_appeal) {
+    const b = banner({ icon: icon('flag',22), title: 'Обжаловать бан', sub: 'Заявка уходит админам и разработчикам' });
+    b.style.cursor = 'pointer';
+    b.addEventListener('click', async () => {
+      try {
+        const r = await api('POST','/api/tickets',{target:'admin', category:'Обжалование ЧСП', title:'Обжалование ЧСП', message:'Прошу пересмотреть ЧСП'});
+        if (r.status === 200 && r.body.ok) {
+          state.currentTicket = r.body.ticket_id;
+          toast('Заявка создана', 'success');
+          showScreen('ticket');
+        } else toastError(r.body);
+      } catch(e){ toast('Ошибка соединения'); }
+    });
+    root.appendChild(b);
+  }
+  const sw = banner({ icon: icon('user',22), title: 'Сменить аккаунт', sub: 'Откройте приложение с другого аккаунта Telegram' });
+  sw.style.cursor = 'pointer';
+  sw.addEventListener('click', () => {
+    toast('Откройте приложение с другого аккаунта Telegram', 'success');
+    try { if (tg && tg.close) tg.close(); } catch(e){}
+  });
+  root.appendChild(sw);
 };
 
 // ---------- экран: Настройки профиля ----------
@@ -1835,6 +1922,12 @@ SCREEN_RENDERERS.ticket = async function () {
   back.style.marginTop = '8px';
   back.addEventListener('click', () => { if (state._ticketPoll) { clearInterval(state._ticketPoll); state._ticketPoll = null; } showScreen('support'); });
   root.appendChild(back);
+  if (state.chsp && state.chsp.active) {
+    const toChsp = el('button','btn primary','ПЕРЕЙТИ К ГЛАВНОМУ МЕНЮ ЧСП');
+    toChsp.style.marginTop = '8px';
+    toChsp.addEventListener('click', () => showScreen('chsp'));
+    root.appendChild(toChsp);
+  }
 
   // сохранить сигнатуру для умного polling
   state._ticketSig = (msgs ? msgs.length : 0) + ':' + (st || '');
@@ -2829,6 +2922,9 @@ async function init() {
   // восстановление матча при возврате в приложение + проверка раз в 30с поллингом /api/me
   document.addEventListener('visibilitychange', () => { if (!document.hidden) restoreMatchState(); });
   if (!DEMO) setTimeout(restoreMatchState, 2500);
+  if (!DEMO) setInterval(async () => { // ЧСП-проверка не реже раза в 3 секунды на открытом экране
+    try { const {body} = await api('GET','/api/me'); if (body && body.ok) { state.chsp = body.chsp || null; if (state.chsp && state.chsp.active && state.currentScreen !== 'chsp' && state.currentScreen !== 'ticket') showScreen('chsp'); } } catch(e){}
+  }, 3000);
   if (!DEMO) setInterval(async () => {
     try { const {body} = await api('GET','/api/me'); if (body && body.ok) { state.searchCount = body.search_count||0; state.notifCount = body.notif_count||0; state.activeBan = body.active_ban || null; state.activeMute = body.active_mute || null; state.activeCheat = body.active_cheat || null; updateTopbar(); } } catch(e){}
     restoreMatchState();

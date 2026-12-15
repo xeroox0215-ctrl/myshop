@@ -59,6 +59,8 @@ CONFIG_DEFAULTS = {
     "bot_delay_min": "1",
     "bot_delay_max": "8",
     "bot_results_delay": "5",
+    "chsp_roles": "admin,developer",
+    "chsp_appeal_cooldown_days": "30",
 }
 
 _db_lock = threading.Lock()
@@ -361,6 +363,16 @@ CREATE TABLE IF NOT EXISTS config (
   key TEXT PRIMARY KEY,
   value TEXT
 );
+CREATE TABLE IF NOT EXISTS chsp_entries (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER UNIQUE,
+  reason TEXT,
+  issued_by INTEGER,
+  status TEXT DEFAULT 'active',
+  ts INTEGER,
+  lifted_by INTEGER,
+  lifted_ts INTEGER
+);
 CREATE INDEX IF NOT EXISTS idx_matches_status ON matches(status);
 CREATE INDEX IF NOT EXISTS idx_notif_user ON notifications(user_id, read);
 CREATE INDEX IF NOT EXISTS idx_tickets_user ON tickets(user_id);
@@ -658,6 +670,168 @@ def _require_role(minimum):
     return auth
 
 
+# ---- ЧСП (чёрный список проекта) ----
+CHSP_CATEGORY = "Обжалование ЧСП"
+
+
+def _chsp_roles():
+    raw = cfg("chsp_roles", "admin,developer") or "admin,developer"
+    return [x.strip() for x in str(raw).split(",") if x.strip()]
+
+
+def can_issue_chsp(role):
+    return any(has_role(role, r) for r in _chsp_roles())
+
+
+def _chsp_row(db, uid):
+    try:
+        return db.execute("SELECT * FROM chsp_entries WHERE user_id=? AND status='active'", (uid,)).fetchone()
+    except Exception:
+        return None
+
+
+def _chsp_info(db, uid):
+    r = _chsp_row(db, uid)
+    if not r:
+        return {"active": False, "reason": None, "appeal_ticket_id": None, "appeal_status": None, "can_appeal": False}
+    appeal = db.execute("SELECT id,status,updated_at FROM tickets WHERE user_id=? AND category=? ORDER BY id DESC LIMIT 1", (uid, CHSP_CATEGORY)).fetchone()
+    can = False
+    if not appeal:
+        can = True
+    elif appeal["status"] in ("open", "in_progress"):
+        can = False
+    else:
+        cooldown = cfg_int("chsp_appeal_cooldown_days", 30) * 86400
+        can = int(time.time()) - int(appeal["updated_at"] or 0) >= cooldown
+    return {"active": True, "reason": r["reason"], "appeal_ticket_id": appeal["id"] if appeal else None,
+            "appeal_status": appeal["status"] if appeal else None, "can_appeal": can}
+
+
+@bp.before_request
+def _chsp_gate():
+    """Игрок в ЧСП: все запросы, кроме разрешённых, отвечают chsp_blocked."""
+    path = request.path or ""
+    if path in ("/api/health", "/api/me"):
+        return None
+    if path == "/api/tickets" and request.method in ("GET", "POST"):
+        return None
+    import re as _re
+    if _re.match(r"^/api/tickets/\d+/(messages|reply)$", path):
+        return None
+    try:
+        cur = get_current_user()
+    except Exception:
+        return None
+    if not cur:
+        return None
+    tid = cur[0]
+    try:
+        db = get_db()
+        if _chsp_row(db, tid):
+            return _json(False, error="chsp_blocked"), 403
+    except Exception:
+        return None
+    return None
+
+
+def _chsp_eject(db, tid):
+    """Безопасная обработка активного матча при выдаче ЧСП:
+    searching — убрать из очереди; found/confirming — убрать и вернуть матч в searching;
+    поздние стадии — матч отменён (cancel_reason='chsp_player'), остальные уведомлены."""
+    rows = db.execute("SELECT * FROM matches WHERE status NOT IN ('finished','cancelled')").fetchall()
+    for m in rows:
+        t1 = json.loads(m["team1_ids"] or "[]"); t2 = json.loads(m["team2_ids"] or "[]")
+        if tid not in t1 and tid not in t2:
+            continue
+        others = [u for u in t1 + t2 if u != tid]
+        if m["status"] in ("searching", "found", "confirming"):
+            queued = json.loads(m["queued_at"] or "{}")
+            queued.pop(str(tid), None)
+            nt1 = [x for x in t1 if x != tid]; nt2 = [x for x in t2 if x != tid]
+            if m["status"] == "searching":
+                db.execute("UPDATE matches SET team1_ids=?,team2_ids=?,queued_at=? WHERE id=?",
+                           (json.dumps(nt1), json.dumps(nt2), json.dumps(queued), m["id"]))
+            else:
+                db.execute("UPDATE matches SET status='searching', found_at=NULL, confirmed_ids='[]', team1_ids=?,team2_ids=?,queued_at=? WHERE id=?",
+                           (json.dumps(nt1), json.dumps(nt2), json.dumps(queued), m["id"]))
+        else:
+            db.execute("UPDATE matches SET status='cancelled', cancel_reason='chsp_player' WHERE id=?", (m["id"],))
+            for u in others:
+                try:
+                    notify(u, "match_cancelled", "Матч отменён", "Игрок вашей команды внесён в ЧСП", {"match_id": m["id"]}, 1)
+                except Exception:
+                    pass
+    db.commit()
+
+
+@bp.route("/api/chsp", methods=["POST"])
+def chsp_issue():
+    auth = _require_auth()
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(False, error="demo_readonly"), 403
+    if not can_issue_chsp(role):
+        return _json(False, error="forbidden"), 403
+    data = request.get_json(silent=True) or {}
+    target = data.get("target_id")
+    reason = str(data.get("reason") or "").strip()
+    if not target:
+        return _json(False, error="bad_target"), 400
+    if len(reason) < 10:
+        return _json(False, error="reason_too_short"), 400
+    db = get_db()
+    trow = db.execute("SELECT role FROM users WHERE telegram_id=?", (target,)).fetchone()
+    if not trow:
+        return _json(False, error="not_found"), 404
+    # админа/разработчика может внести в ЧСП только разработчик
+    if trow["role"] in ("admin", "developer") and role != "developer":
+        return _json(False, error="forbidden"), 403
+    existing = _chsp_row(db, target)
+    if existing:
+        return _json(True, unchanged=True)
+    now = int(time.time())
+    db.execute("INSERT INTO chsp_entries(user_id,reason,issued_by,status,ts) VALUES(?,?,?,'active',?) ON CONFLICT(user_id) DO UPDATE SET reason=excluded.reason, issued_by=excluded.issued_by, status='active', ts=excluded.ts, lifted_by=NULL, lifted_ts=NULL",
+               (target, reason, tid, now))
+    db.commit()
+    _chsp_eject(db, target)
+    audit(tid, "chsp_issue", target, None, {"reason": reason})
+    notify(target, "chsp", "ЧСП", "Вас занесли в чёрный список проекта. Причина: " + reason, {"chsp": 1}, 1)
+    return _json(True)
+
+
+@bp.route("/api/chsp/<int:uid>/lift", methods=["POST"])
+def chsp_lift(uid):
+    auth = _require_auth()
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(False, error="demo_readonly"), 403
+    if not can_issue_chsp(role):
+        return _json(False, error="forbidden"), 403
+    db = get_db()
+    r = _chsp_row(db, uid)
+    if not r:
+        return _json(True, unchanged=True)
+    now = int(time.time())
+    db.execute("UPDATE chsp_entries SET status='lifted', lifted_by=?, lifted_ts=? WHERE user_id=?", (tid, now, uid))
+    db.commit()
+    audit(tid, "chsp_lift", uid, {"reason": r["reason"]}, {"decision": (request.get_json(silent=True) or {}).get("decision")})
+    notify(uid, "chsp_lifted", "ЧСП снят", "Чёрный список проекта для вашего аккаунта снят.", {"chsp_lifted": 1}, 1)
+    return _json(True)
+
+
+@bp.route("/api/chsp/<int:uid>", methods=["GET"])
+def chsp_status(uid):
+    auth = _require_role("helper")
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    db = get_db()
+    return _json(True, chsp=_chsp_info(db, uid))
+
+
 # ---- endpoints: config/health ----
 @bp.route("/api/health")
 def health():
@@ -670,6 +844,7 @@ def get_config():
     rows = db.execute("SELECT key,value FROM config").fetchall()
     cfg = {r["key"]: r["value"] for r in rows}
     cfg["map_pool"] = get_map_pool()
+    cfg["chsp_roles"] = _chsp_roles()
     return _json(True, config=cfg)
 
 
@@ -694,7 +869,7 @@ def me():
     active_mute = {"reason": mute_row["reason"], "expires_at": mute_row["expires_at"]} if mute_row else None
     cheat_row = db.execute("SELECT id,expires_at,discord,helper_id FROM cheat_checks WHERE target_id=? AND status='active' ORDER BY started_at DESC LIMIT 1", (tid,)).fetchone()
     active_cheat = {"id": cheat_row["id"], "expires_at": cheat_row["expires_at"], "discord": cheat_row["discord"] or "", "helper_id": cheat_row["helper_id"]} if cheat_row else None
-    return _json(True, user=_user_to_dict(row, st, ms), notif_count=notif_count, search_count=search_count, role=role, active_ban=active_ban, active_mute=active_mute, active_cheat=active_cheat)
+    return _json(True, user=_user_to_dict(row, st, ms), notif_count=notif_count, search_count=search_count, role=role, active_ban=active_ban, active_mute=active_mute, active_cheat=active_cheat, chsp=_chsp_info(db, tid))
 
 
 def _user_to_dict(row, st=None, ms=None):
@@ -740,7 +915,7 @@ def user_profile(uid):
     ban_row = db.execute("SELECT reason,duration,expires_at FROM bans WHERE user_id=? AND status='active' ORDER BY ts DESC LIMIT 1", (uid,)).fetchone()
     active_ban = {"reason": ban_row["reason"], "duration": ban_row["duration"], "expires_at": ban_row["expires_at"]} if ban_row else None
     blocked_by_me = bool(db.execute("SELECT 1 FROM blocks WHERE blocker_id=? AND blocked_id=?", (tid, uid)).fetchone())
-    return _json(True, user=_user_to_dict(row, st, ms), active_ban=active_ban, blocked_by_me=blocked_by_me)
+    return _json(True, user=_user_to_dict(row, st, ms), active_ban=active_ban, blocked_by_me=blocked_by_me, chsp=_chsp_info(db, uid))
 
 
 FRAME_CATALOG = [
@@ -1861,6 +2036,21 @@ def ticket_create():
     # ТЗ: заявки поддержки ВСЕГДА доступны, даже при бане/муте (проверок is_banned/is_muted здесь нет).
     data = request.get_json(silent=True) or {}
     db = get_db()
+    # ЧСП: разрешена только заявка обжалования; одна активная; кулдаун после отклонения
+    if _chsp_row(db, tid):
+        if data.get("category") != CHSP_CATEGORY:
+            return _json(False, error="chsp_blocked"), 403
+        active_appeal = db.execute("SELECT 1 FROM tickets WHERE user_id=? AND category=? AND status IN ('open','in_progress')", (tid, CHSP_CATEGORY)).fetchone()
+        if active_appeal:
+            return _json(False, error="duplicate"), 409
+        last_appeal = db.execute("SELECT updated_at FROM tickets WHERE user_id=? AND category=? ORDER BY id DESC LIMIT 1", (tid, CHSP_CATEGORY)).fetchone()
+        if last_appeal and int(time.time()) - int(last_appeal["updated_at"] or 0) < cfg_int("chsp_appeal_cooldown_days", 30) * 86400:
+            return _json(False, error="chsp_cooldown"), 403
+        # адресат обжалования — только admin/developer (target='admin'), первое сообщение фиксировано
+        data = dict(data)
+        data["target"] = "admin"
+        if not (data.get("message") or "").strip():
+            data["message"] = "Прошу пересмотреть ЧСП"
     open_count = db.execute("SELECT COUNT(*) c FROM tickets WHERE user_id=? AND status IN ('open','in_progress')", (tid,)).fetchone()["c"]
     if open_count >= cfg_int("max_open_tickets", 5):
         return _json(False, error="too_many_open"), 409
@@ -1876,7 +2066,10 @@ def ticket_create():
     # notify helpers
     helpers = db.execute("SELECT telegram_id FROM users WHERE role IN ('helper','admin','developer')").fetchall()
     for h in helpers:
-        if data.get("target") == "developer" and not has_role(db.execute("SELECT role FROM users WHERE telegram_id=?", (h["telegram_id"],)).fetchone()["role"], "developer"):
+        hrole = db.execute("SELECT role FROM users WHERE telegram_id=?", (h["telegram_id"],)).fetchone()["role"]
+        if data.get("category") == CHSP_CATEGORY and not has_role(hrole, "admin"):
+            continue
+        if data.get("target") == "developer" and not has_role(hrole, "developer"):
             continue
         subj = data.get("title") or data.get("subject") or ""
         notify(h["telegram_id"], "new_ticket", "Новая заявка", subj, {"ticket_id": tid_ticket}, 1)
@@ -1942,6 +2135,8 @@ def ticket_messages(tik):
     if t["user_id"] != tid:
         if not has_role(role, "helper"):
             return _json(False, error="forbidden"), 403
+        if t["category"] == CHSP_CATEGORY and not has_role(role, "admin"):
+            return _json(False, error="forbidden"), 403
         if t["target"] == "developer" and not has_role(role, "developer"):
             return _json(False, error="forbidden"), 403
     # mark read
@@ -1991,6 +2186,8 @@ def ticket_reply(tik):
     if t["user_id"] != tid:
         if not has_role(role, "helper"):
             return _json(False, error="forbidden"), 403
+        if t["category"] == CHSP_CATEGORY and not has_role(role, "admin"):
+            return _json(False, error="forbidden"), 403
         if t["target"] == "developer" and not has_role(role, "developer"):
             return _json(False, error="forbidden"), 403
         if t["assigned_to"] and t["assigned_to"] != tid and role == "helper":
@@ -2028,6 +2225,8 @@ def ticket_take(tik):
     if not t:
         return _json(False, error="not_found"), 404
     if t["target"] == "developer" and not has_role(role, "developer"):
+        return _json(False, error="forbidden"), 403
+    if t["category"] == CHSP_CATEGORY and not has_role(role, "admin"):
         return _json(False, error="forbidden"), 403
     db.execute("UPDATE tickets SET assigned_to=?, status='in_progress', updated_at=? WHERE id=?", (tid, int(time.time()), tik))
     db.commit()
