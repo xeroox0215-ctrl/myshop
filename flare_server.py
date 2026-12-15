@@ -1283,6 +1283,7 @@ def _match_to_dict(m, db, viewer_id=None):
         "helper_comment": m["helper_comment"],
         "created_at": m["created_at"],
         "found_at": m["found_at"] if "found_at" in m.keys() else None,
+        "confirm_deadline_at": (m["found_at"] + cfg_int("confirm_timeout", 30)) if ("found_at" in m.keys() and m["found_at"]) else None,
         "queued_at": viewer_queued_at,
         "is_test": bool(m["is_test"]) if "is_test" in m.keys() and m["is_test"] is not None else False,
     }

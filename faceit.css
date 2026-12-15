@@ -363,9 +363,10 @@ body { font-weight: 500; }
 .nav-item .nav-circle { border: 1.5px solid transparent; }
 
 /* ---------- уведомление матч найден ---------- */
+#screen-matchfound { padding-bottom: calc(var(--nav-h, 0px) + 96px); }
 .match-found-bar {
   position: fixed; top: 12px; left: 50%; transform: translateX(-50%);
-  width: calc(100% - 24px); max-width: 446px; z-index: 150;
+  width: calc(100% - 24px); max-width: min(446px, calc(100vw - 24px)); box-sizing: border-box; overflow-wrap: anywhere; z-index: 150;
   padding: 14px 16px; border-radius: 26px;
   background: linear-gradient(135deg, rgba(52,211,153,.16), rgba(255,122,26,.10));
   border: 1.5px solid rgba(52,211,153,.55);
@@ -373,8 +374,8 @@ body { font-weight: 500; }
   box-shadow: 0 12px 36px rgba(0,0,0,.45), 0 0 24px rgba(52,211,153,.18);
   animation: floaty 3.5s ease-in-out infinite;
 }
-.match-found-bar .title { font-weight: 800; font-size: 16px; color: var(--green); }
-.match-found-bar .sub { font-size: 13px; color: var(--muted); margin-top: 2px; }
+.match-found-bar .title { font-weight: 800; font-size: 16px; color: var(--green); overflow-wrap: anywhere; }
+.match-found-bar .sub { font-size: 13px; color: var(--muted); margin-top: 2px; overflow-wrap: anywhere; }
 .match-found-bar .timebar { height: 4px; border-radius: 2px; background: rgba(255,255,255,.1); margin-top: 8px; overflow: hidden; }
 .match-found-bar .timebar > span { display: block; height: 100%; background: var(--green); width: 100%; transition: width 1s linear; }
 .match-found-bar .mf-close { flex: 0 0 auto; width: 36px; height: 36px; border-radius: 12px; border: 1px solid rgba(255,255,255,.18); background: rgba(0,0,0,.25); color: var(--text); font-size: 15px; cursor: pointer; }

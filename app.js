@@ -370,7 +370,8 @@ async function restoreMatchState() {
       if (state._mfMatchId === m.id && state.currentScreen !== 'matchfound') return;
       state._mfMatchId = m.id;
       if (state.currentScreen === 'matchfound') return;
-      const left = m.found_at ? Math.max(5, 30 - (Math.floor(Date.now() / 1000) - m.found_at)) : 30;
+      const _off = m.server_now ? (m.server_now - Math.floor(Date.now() / 1000)) : 0;
+      const left = m.confirm_deadline_at ? Math.max(5, m.confirm_deadline_at - (Math.floor(Date.now() / 1000) + _off)) : 30;
       if (state.currentScreen === 'search') { showScreen('matchfound'); }
       else { showMatchFoundBar(left); }
     }
@@ -2544,7 +2545,7 @@ SCREEN_RENDERERS.matchfound = async function () {
     root.appendChild(makeSection('Команда 2'));
     DEMO_PLAYERS.slice(5,10).forEach(p => root.appendChild(playerCard(p)));
     const sticky = el('button', 'btn primary', 'ПОДТВЕРДИТЬ УЧАСТИЕ');
-    sticky.style.position = 'sticky'; sticky.style.bottom = '0';
+    sticky.style.marginTop = '4px';
     sticky.addEventListener('click', () => { haptic(); showScreen('mapvote'); });
     root.appendChild(sticky);
     return;
@@ -2554,7 +2555,11 @@ SCREEN_RENDERERS.matchfound = async function () {
   if (!m) { root.appendChild(emptyState(icon('user',32), 'Матч не найден')); return; }
   const conf = (m.confirmed || []).length;
   const already = (m.confirmed || []).some(id => String(id) === String(state.user.tgId));
-  const left = m.found_at ? Math.max(0, 30 - (Math.floor(Date.now() / 1000) - m.found_at)) : 30;
+  // Таймер по серверному времени: дедлайн приходит с сервера, часы устройства корректируются offset'ом
+  const mfOffset = m.server_now ? (m.server_now - Math.floor(Date.now() / 1000)) : 0;
+  const mfDeadline = m.confirm_deadline_at || (m.found_at ? m.found_at + 30 : null);
+  const mfLeftNow = () => mfDeadline ? Math.max(0, mfDeadline - (Math.floor(Date.now() / 1000) + mfOffset)) : 30;
+  const left = mfLeftNow();
   const ring = el('div', 'glass floaty-card', '');
   ring.style.cssText = 'padding:18px;text-align:center';
   const big = el('div', ''); big.id = 'mf-left'; big.style.cssText = 'font-weight:900;font-size:32px;color:var(--green)'; big.textContent = left;
@@ -2572,12 +2577,27 @@ SCREEN_RENDERERS.matchfound = async function () {
   root.appendChild(teamListEl(td.team2, 'Команда 2'));
   const sticky = el('button', 'btn primary', already ? 'УЧАСТИЕ ПОДТВЕРЖДЕНО' : 'ПОДТВЕРДИТЬ УЧАСТИЕ');
   sticky.id = 'mf-confirm-btn';
-  sticky.style.position = 'sticky'; sticky.style.bottom = '0'; sticky.disabled = already;
+  sticky.style.marginTop = '4px'; sticky.disabled = already;
   sticky.addEventListener('click', async () => {
     haptic(); sticky.disabled = true;
     try { const r = await api('POST', '/api/match/confirm', {match_id: m.id}); if (r.status === 200 && r.body.ok) { toast('Участие подтверждено', 'success'); SCREEN_RENDERERS.matchfound(); } else { toastError(r.body); sticky.disabled = false; } } catch(e){ toast('Ошибка соединения'); sticky.disabled = false; }
   });
   root.appendChild(sticky);
+  // Живой обратный отсчёт по месту (без перерисовки); на нуле — переспросить сервер и уйти со стадии
+  if (state._mfTick) { clearInterval(state._mfTick); state._mfTick = null; }
+  state._mfTick = setInterval(async () => {
+    if (state.currentScreen !== 'matchfound') { clearInterval(state._mfTick); state._mfTick = null; return; }
+    if (document.hidden) return;
+    const elm = $('mf-left');
+    const l = mfLeftNow();
+    if (elm) elm.textContent = l;
+    if (l <= 0) {
+      clearInterval(state._mfTick); state._mfTick = null;
+      const nm = await fetchMyMatch();
+      if (!nm || nm.status === 'cancelled') { toast('Время подтверждения истекло'); showScreen('home'); }
+      else { const nxt = matchNextScreen(nm); if (nxt && nxt !== 'matchfound') showScreen(nxt); else SCREEN_RENDERERS.matchfound(); }
+    }
+  }, 1000);
   startStagePoll('matchfound');
 };
 
