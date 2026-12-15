@@ -961,7 +961,7 @@ function showSheet(opts) {
   if (opts.confirmLabel) {
     const ok = el('button','btn ' + (opts.danger ? 'danger' : 'primary'), opts.confirmLabel);
     ok.style.flex = '1';
-    ok.addEventListener('click', async () => { ok.disabled = true; try { await opts.onConfirm(() => wrap.remove()); } catch(e){ ok.disabled = false; } });
+    ok.addEventListener('click', async () => { ok.disabled = true; try { await opts.onConfirm(() => wrap.remove(), ok); } catch(e){ ok.disabled = false; } });
     row.appendChild(ok);
   }
   card.appendChild(row);
@@ -969,6 +969,44 @@ function showSheet(opts) {
   wrap.addEventListener('click', (e) => { if (e.target === wrap && !opts.modal) wrap.remove(); });
   document.body.appendChild(wrap);
   return wrap;
+}
+// Форма-диалог в стиле приложения (замена prompt): поля + кнопки из showSheet
+function formSheet(opts) {
+  const body = el('div',''); body.style.cssText = 'display:flex;flex-direction:column;gap:8px';
+  const refs = {};
+  (opts.fields || []).forEach(f => {
+    if (f.label) { const lb = el('div',''); lb.style.cssText = 'font-size:12px;color:var(--muted);font-weight:700'; lb.textContent = f.label; body.appendChild(lb); }
+    const inp = f.multiline ? el('textarea','input','') : el('input','input','');
+    inp.placeholder = f.placeholder || '';
+    if (f.multiline) inp.style.cssText = 'min-height:64px;resize:none';
+    if (f.value) inp.value = f.value;
+    refs[f.key] = inp;
+    body.appendChild(inp);
+  });
+  if (opts.extraEl) body.appendChild(opts.extraEl);
+  let armed = false;
+  showSheet({ title: opts.title, bodyEl: body, confirmLabel: opts.confirmLabel || 'ОТПРАВИТЬ', danger: opts.danger, onConfirm: async (close, okBtn) => {
+    if (opts.armConfirm) {
+      if (!armed) { armed = true; okBtn.textContent = 'ВЫ УВЕРЕНЫ?'; setTimeout(() => { armed = false; okBtn.textContent = opts.confirmLabel || 'ОТПРАВИТЬ'; }, 5000); throw new Error('arm'); }
+    }
+    const vals = {};
+    Object.keys(refs).forEach(k => { vals[k] = refs[k].value; });
+    if (opts.chips && opts.chips.get) vals._chip = opts.chips.get();
+    await opts.onSubmit(vals);
+    close();
+  }});
+}
+function chipRow(options, initial) {
+  const row = el('div','row','');
+  let cur = initial;
+  const btns = {};
+  options.forEach(([v,label]) => {
+    const b = el('button','btn ' + (v === cur ? 'primary' : 'glass') + ' inline compact', label.toUpperCase());
+    b.style.flex = '1';
+    b.addEventListener('click', () => { cur = v; Object.entries(btns).forEach(([k,bb]) => { bb.classList.toggle('primary', k === v); bb.classList.toggle('glass', k !== v); }); });
+    btns[v] = b; row.appendChild(b);
+  });
+  return { el: row, get: () => cur };
 }
 async function leaveMatchFlow(m) {
   const late = ['mapvote','side','host','running'].includes(m.status);
@@ -1206,25 +1244,34 @@ SCREEN_RENDERERS.profile = async function () {
         try { await fn(); } catch(e){ toast('Ошибка соединения'); }
         btn.disabled = false; btn._armed = false; btn.textContent = label;
       });
-      mkAct('ВЫЗВАТЬ НА ПРОВЕРКУ ЧИТОВ','glass', async () => {
-        const disc = prompt('Discord игрока (необязательно)') || '';
-        try { const r = await api('POST','/api/cheat_checks',{target_id: u.tgId, discord: disc.trim()}); if (r.status === 200 && r.body.ok) toast('Игрок вызван на проверку', 'success'); else toastError(r.body); } catch(e){ toast('Ошибка соединения'); }
+      mkAct('ВЫЗВАТЬ НА ПРОВЕРКУ ЧИТОВ','glass', () => {
+        formSheet({ title: 'Вызов на проверку читов', fields: [{key: 'discord', label: 'Discord игрока (необязательно)', placeholder: 'Например, username#1234'}], confirmLabel: 'ВЫЗВАТЬ', onSubmit: async (vals) => {
+          const r = await api('POST','/api/cheat_checks',{target_id: u.tgId, discord: (vals.discord || '').trim()});
+          if (r.status === 200 && r.body.ok) toast('Игрок вызван на проверку', 'success');
+          else { toastError(r.body); throw new Error('no'); }
+        }});
       });
+      const banDur = chipRow([['hour','1 час'],['day','1 день'],['7d','7 дней'],['30d','30 дней'],['permanent','Навсегда']], 'day');
       const banBtn = el('button','btn danger','ЗАБАНИТЬ'); actBox.appendChild(banBtn);
-      armed(banBtn, 'ЗАБАНИТЬ', async () => {
-        const reason = prompt('Причина бана *'); if (!reason || !reason.trim()) { toast('Укажите причину'); return; }
-        const durTxt = prompt('Срок: 1ч / 1д / 7д / 30д / навсегда', '1д') || '1д';
-        const durMap = {'1ч':'hour','час':'hour','1д':'day','день':'day','7д':'7d','30д':'30d','навсегда':'permanent'};
-        const r = await api('POST','/api/bans',{target_id: u.tgId, reason: reason.trim(), duration: durMap[durTxt.trim().toLowerCase()] || 'day'});
-        if (r.status === 200 && r.body.ok) { toast('Игрок забанен', 'success'); SCREEN_RENDERERS.profile(); } else toastError(r.body);
+      banBtn.addEventListener('click', () => {
+        formSheet({ title: 'Бан игрока', danger: true, armConfirm: true, confirmLabel: 'ЗАБАНИТЬ', chips: banDur, extraEl: banDur.el, fields: [{key: 'reason', label: 'Причина бана *', placeholder: 'Причина бана *', multiline: true}], onSubmit: async (vals) => {
+          const reason = (vals.reason || '').trim();
+          if (!reason) { toast('Укажите причину'); throw new Error('no'); }
+          const r = await api('POST','/api/bans',{target_id: u.tgId, reason, duration: vals._chip || 'day'});
+          if (r.status === 200 && r.body.ok) { toast('Игрок забанен', 'success'); SCREEN_RENDERERS.profile(); }
+          else { toastError(r.body); throw new Error('no'); }
+        }});
       });
+      const muteDur = chipRow([['hour','1 час'],['day','1 день'],['7d','7 дней'],['30d','30 дней']], 'day');
       const muteBtn = el('button','btn glass','ЗАМУТИТЬ'); actBox.appendChild(muteBtn);
-      armed(muteBtn, 'ЗАМУТИТЬ', async () => {
-        const reason = prompt('Причина мута *'); if (!reason || !reason.trim()) { toast('Укажите причину'); return; }
-        const durTxt = prompt('Срок: 1ч / 1д / 7д / 30д', '1д') || '1д';
-        const durMap = {'1ч':'hour','час':'hour','1д':'day','день':'day','7д':'7d','30д':'30d'};
-        const r = await api('POST','/api/mutes',{target_id: u.tgId, reason: reason.trim(), duration: durMap[durTxt.trim().toLowerCase()] || 'day'});
-        if (r.status === 200 && r.body.ok) { toast('Игрок замучен', 'success'); SCREEN_RENDERERS.profile(); } else toastError(r.body);
+      muteBtn.addEventListener('click', () => {
+        formSheet({ title: 'Мут игрока', armConfirm: true, confirmLabel: 'ЗАМУТИТЬ', chips: muteDur, extraEl: muteDur.el, fields: [{key: 'reason', label: 'Причина мута *', placeholder: 'Причина мута *', multiline: true}], onSubmit: async (vals) => {
+          const reason = (vals.reason || '').trim();
+          if (!reason) { toast('Укажите причину'); throw new Error('no'); }
+          const r = await api('POST','/api/mutes',{target_id: u.tgId, reason, duration: vals._chip || 'day'});
+          if (r.status === 200 && r.body.ok) { toast('Игрок замучен', 'success'); SCREEN_RENDERERS.profile(); }
+          else { toastError(r.body); throw new Error('no'); }
+        }});
       });
     }
     // ЧСП: кнопка рядом с «Забанить» для ролей из config chsp_roles (по умолчанию admin/developer)
