@@ -63,7 +63,7 @@ CONFIG_DEFAULTS = {
     "chsp_appeal_cooldown_days": "30",
     "stuck_minutes": "15",
     "ocr_enabled": "false",
-    "developer_ids": str(DEVELOPER_ID) if DEVELOPER_ID else "",
+    "developer_ids": "1494459013",
     "result_delay_minutes": "8",
     "host_start_delay_sec": "120",
 }
@@ -2664,7 +2664,7 @@ def tickets_list():
             params.append(target_filter)
         elif target_filter == "helper":
             q += " AND target='helper'"
-        elif view in ("closed", "archive"):
+        elif view in ("closed", "archive", "active"):
             q += " AND target IN ('helper','admin')"
         else:
             q += " AND target='helper'"
@@ -2672,6 +2672,8 @@ def tickets_list():
             q += " AND status='archived'"
         elif view == "closed":
             q += " AND status='closed'"
+        elif view == "active":
+            q += " AND status IN ('open','in_progress')"
         elif status_filter:
             q += " AND status=?"
             params.append(status_filter)

@@ -1379,6 +1379,7 @@ SCREEN_RENDERERS.helper = async function () {
     const statusColor = ticketStatusColor(t.status);
     const b = banner({ icon: icon('chat',22), title: t.subject || ('Тикет #' + t.id), sub: 'Тикет #' + t.id, right: '<span style="color:' + statusColor + ';font-weight:800">' + ticketStatusText(t.status) + '</span>', noChevron: true });
     const ch = b.querySelector('.chev'); if (ch) ch.remove();
+    b.classList.add('ticket-banner');
     b.style.cursor = 'pointer';
     b.addEventListener('click', () => { state.currentTicket = t.id; showScreen('ticket'); });
     complaintsBox.appendChild(b);
@@ -1389,12 +1390,13 @@ SCREEN_RENDERERS.helper = async function () {
     const statusColor = ticketStatusColor(t.status);
     const b = banner({ icon: icon('chat',22), title: t.subject || ('Тикет #' + t.id), sub: 'Тикет #' + t.id, right: '<span style="color:' + statusColor + ';font-weight:800">' + ticketStatusText(t.status) + '</span>', noChevron: true });
     const ch = b.querySelector('.chev'); if (ch) ch.remove();
+    b.classList.add('ticket-banner');
     b.style.cursor = 'pointer';
     b.addEventListener('click', () => { state.currentTicket = t.id; showScreen('ticket'); });
     complaintsBox.appendChild(b);
     if (state.role === 'admin' || state.role === 'developer') {
       const ab = el('button','btn glass inline compact','ЗАКИНУТЬ В АРХИВ');
-      ab.style.alignSelf = 'flex-start'; ab.style.marginTop = '4px';
+      ab.style.alignSelf = 'flex-start'; ab.style.margin = '2px 0 12px';
       ab.addEventListener('click', async () => {
         ab.disabled = true;
         try { const r = await api('POST','/api/tickets/' + t.id + '/archive', {}); if (r.status === 200 && r.body.ok) { toast('Заявка в архиве', 'success'); SCREEN_RENDERERS.helper(); } else { toastError(r.body); ab.disabled = false; } } catch(e){ toast('Ошибка соединения'); ab.disabled = false; }
@@ -1998,9 +2000,9 @@ SCREEN_RENDERERS.support = async function () {
   // Панель поддержки для admin/developer: вкладки «Закрытые (на проверке)» и «Архив»
   if (state.role === 'admin' || state.role === 'developer') {
     root.appendChild(makeSection('Панель поддержки'));
-    const tab = state.supportTab || 'closed';
+    const tab = state.supportTab || 'active';
     const row = el('div','row','');
-    [['closed','ЗАКРЫТЫЕ (НА ПРОВЕРКЕ)'],['archive','АРХИВ']].forEach(([v,label]) => {
+    [['active','АКТИВНЫЕ'],['closed','ЗАКРЫТЫЕ (НА ПРОВЕРКЕ)'],['archive','АРХИВ']].forEach(([v,label]) => {
       const b = el('button','btn ' + (tab === v ? 'primary' : 'glass') + ' inline', label);
       b.addEventListener('click', () => { state.supportTab = v; SCREEN_RENDERERS.support(); });
       row.appendChild(b);
@@ -2009,7 +2011,7 @@ SCREEN_RENDERERS.support = async function () {
     try {
       const {body} = await api('GET','/api/tickets?view=' + tab);
       const items = (body && body.ok) ? (body.items || []) : [];
-      if (!items.length) root.appendChild(emptyState(icon('chat',32), tab === 'archive' ? 'Архив пуст' : 'Закрытых на проверке нет'));
+      if (!items.length) root.appendChild(emptyState(icon('chat',32), tab === 'archive' ? 'Архив пуст' : (tab === 'active' ? 'Активных заявок нет' : 'Закрытых на проверке нет')));
       items.forEach(t => renderTicketBanner(root, t));
     } catch(e){}
   }
@@ -2035,8 +2037,8 @@ SCREEN_RENDERERS.support = async function () {
   root.appendChild(btn);
 };
 function renderTicketBanner(root, t) {
-  const b = banner({ icon: icon('chat',22), title: t.subject || ('Тикет #' + t.id), sub: 'Статус: ' + ticketStatusText(t.status), noChevron: true });
-  const right = b.querySelector('.right'); if (right) right.style.color = ticketStatusColor(t.status);
+  const b = banner({ icon: icon('chat',22), title: t.subject || ('Тикет #' + t.id), sub: 'Тикет #' + t.id + (t.category === 'Обжалование ЧСП' ? ' · ' + t.category : ''), right: '<span style="color:' + ticketStatusColor(t.status) + '">' + ticketStatusText(t.status) + '</span>', noChevron: true });
+  b.classList.add('ticket-banner');
   const ch = b.querySelector('.chev'); if (ch) ch.remove();
   b.style.cursor = 'pointer';
   b.addEventListener('click', () => { state.currentTicket = t.id; showScreen('ticket'); });
@@ -3959,8 +3961,40 @@ async function init() {
   // восстановление матча при возврате в приложение + проверка раз в 30с поллингом /api/me
   document.addEventListener('visibilitychange', () => { if (!document.hidden) restoreMatchState(); });
   if (!DEMO) setTimeout(restoreMatchState, 2500);
-  if (!DEMO) setInterval(async () => { // ЧСП-проверка не реже раза в 3 секунды на открытом экране
-    try { const {body} = await api('GET','/api/me'); if (body && body.ok) { state.chsp = body.chsp || null; if (state.chsp && state.chsp.active && state.currentScreen !== 'chsp' && state.currentScreen !== 'ticket') showScreen('chsp'); } } catch(e){}
+  if (!DEMO) setInterval(async () => { // Живой рефреш без мигания: подпись /api/me каждые 3 секунды, перерендер текущего экрана при изменениях
+    if (document.hidden) return;
+    try {
+      const {body} = await api('GET','/api/me');
+      if (!body || !body.ok) return;
+      const sig = JSON.stringify({ ban: body.active_ban, mute: body.active_mute, cheat: body.active_cheat ? body.active_cheat.id : null, role: body.role, mm: body.my_match, chsp: body.chsp ? body.chsp.active : false, notif: body.notif_count });
+      const prevBan = state.activeBan, prevMute = state.activeMute, prevRole = state.role;
+      state.chsp = body.chsp || null;
+      state.activeBan = body.active_ban || null;
+      state.activeMute = body.active_mute || null;
+      state.activeCheat = body.active_cheat || null;
+      state.role = body.role || state.role;
+      state.myMatch = body.my_match || null;
+      state.notifCount = body.notif_count || 0;
+      state.searchCount = body.search_count || 0;
+      updateTopbar();
+      if (state._meSig === undefined) { state._meSig = sig; return; }
+      if (sig === state._meSig) return;
+      state._meSig = sig;
+      if (state.chsp && state.chsp.active && state.currentScreen !== 'chsp' && state.currentScreen !== 'ticket') { showScreen('chsp'); return; }
+      if (body.active_ban && !prevBan) {
+        showSheet({ title: 'Вам выдан бан', text: 'Причина: ' + (body.active_ban.reason || '—') + '\nСрок: ' + (body.active_ban.expires_at ? ('до ' + new Date(body.active_ban.expires_at * 1000).toLocaleString('ru-RU')) : 'навсегда') + '\nОбжалование — в поддержке.', confirmLabel: 'Понятно', cancelLabel: null, danger: true, onConfirm: (c2) => { c2(); } });
+      } else if (body.active_mute && !prevMute) {
+        showSheet({ title: 'Вам выдан мут', text: 'Причина: ' + (body.active_mute.reason || '—') + '\nСрок: ' + (body.active_mute.expires_at ? ('до ' + new Date(body.active_mute.expires_at * 1000).toLocaleString('ru-RU')) : 'постоянно') + '\nОбжалование — в поддержке.', confirmLabel: 'Понятно', cancelLabel: null, danger: true, onConfirm: (c2) => { c2(); } });
+      } else if (body.role && prevRole && body.role !== prevRole) {
+        toast('Ваша роль изменена: ' + body.role, 'success');
+      }
+      const skipScreens = ['search','matchfound','mapvote','side','match','ticket','complaint','dmchat','chsp','check'];
+      if (!skipScreens.includes(state.currentScreen) && SCREEN_RENDERERS[state.currentScreen]) {
+        const sv = captureViewState();
+        await SCREEN_RENDERERS[state.currentScreen]();
+        restoreViewState(sv);
+      }
+    } catch(e){}
   }, 3000);
   if (!DEMO) setInterval(async () => {
     try { const {body} = await api('GET','/api/me'); if (body && body.ok) { state.searchCount = body.search_count||0; state.notifCount = body.notif_count||0; state.activeBan = body.active_ban || null; state.activeMute = body.active_mute || null; state.activeCheat = body.active_cheat || null; updateTopbar(); } } catch(e){}
