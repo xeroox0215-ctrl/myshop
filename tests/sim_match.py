@@ -1,8 +1,20 @@
-import sys, os
+import sys, os, sqlite3, json, time
 sys.path.insert(0, os.path.dirname(__file__))
 from common import call, ok
 
 PLAYERS = list(range(101, 111))
+
+# hygiene for repeated local runs: cancel leftover active matches of test players
+try:
+    _db = os.path.join(os.path.dirname(os.path.dirname(__file__)), "flare_data", "flare.db")
+    _c = sqlite3.connect(_db)
+    for _r in _c.execute("SELECT id,team1_ids,team2_ids FROM matches WHERE status NOT IN ('finished','cancelled')").fetchall():
+        _ids = json.loads(_r[1] or "[]") + json.loads(_r[2] or "[]")
+        if any(p in _ids for p in PLAYERS):
+            _c.execute("UPDATE matches SET status='cancelled', cancel_reason='sim_hygiene' WHERE id=?", (_r[0],))
+    _c.commit(); _c.close()
+except Exception as e:
+    print("hygiene warn:", e)
 results = []
 
 

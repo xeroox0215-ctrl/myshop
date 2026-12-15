@@ -26,7 +26,7 @@ os.makedirs(UPLOAD_DIR, exist_ok=True)
 os.makedirs(SCREENS_DIR, exist_ok=True)
 os.makedirs(REPORTS_DIR, exist_ok=True)
 
-MAP_POOL = ["Mirage", "Inferno", "Dust2", "Anubis", "Ancient", "Nuke", "Overpass"]
+DEFAULT_MAP_POOL = ["Dust2", "Mirage", "Vertigo", "Inferno"]
 
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
 ADMIN_ID = int(os.environ.get("ADMIN_ID", "0") or 0)
@@ -55,6 +55,7 @@ CONFIG_DEFAULTS = {
     "max_anim_sec": "10",
     "premium_days": "30",
     "premium_price_stars": "499",
+    "map_pool": '["Dust2", "Mirage", "Vertigo", "Inferno"]',
 }
 
 _db_lock = threading.Lock()
@@ -81,7 +82,7 @@ def init_db():
     conn.executescript(SCHEMA_SQL)
     conn.commit()
     # migrations (add columns if missing)
-    for col, typ in (("map_vote_at", "INTEGER"), ("side_vote_at", "INTEGER"), ("host_deadline_at", "INTEGER"), ("found_at", "INTEGER")):
+    for col, typ in (("map_vote_at", "INTEGER"), ("side_vote_at", "INTEGER"), ("host_deadline_at", "INTEGER"), ("found_at", "INTEGER"), ("queued_at", "TEXT")):
         try:
             conn.execute(f"ALTER TABLE matches ADD COLUMN {col} {typ}")
             conn.commit()
@@ -159,7 +160,8 @@ CREATE TABLE IF NOT EXISTS matches (
   helper_id INTEGER,
   helper_result INTEGER,
   helper_comment TEXT,
-  helper_changed_at INTEGER
+  helper_changed_at INTEGER,
+  queued_at TEXT DEFAULT '{}'
 );
 CREATE TABLE IF NOT EXISTS match_players (
   match_id INTEGER,
@@ -547,6 +549,18 @@ def cfg_int(key, default=0):
         return default
 
 
+def get_map_pool():
+    """Пул карт из config (JSON-список). Один источник для поиска и голосования."""
+    raw = cfg("map_pool", None)
+    try:
+        pool = json.loads(raw) if isinstance(raw, str) else raw
+        if isinstance(pool, list) and pool and all(isinstance(x, str) and x for x in pool):
+            return pool
+    except Exception:
+        pass
+    return list(DEFAULT_MAP_POOL)
+
+
 def audit(actor_id, action, target_id=None, old=None, new=None):
     db = get_db()
     db.execute(
@@ -645,7 +659,7 @@ def get_config():
     db = get_db()
     rows = db.execute("SELECT key,value FROM config").fetchall()
     cfg = {r["key"]: r["value"] for r in rows}
-    cfg["map_pool"] = MAP_POOL
+    cfg["map_pool"] = get_map_pool()
     return _json(True, config=cfg)
 
 
@@ -829,7 +843,7 @@ def notification_delete(nid):
 
 
 # ---- search/match (Step 2) ----
-def _match_to_dict(m, db):
+def _match_to_dict(m, db, viewer_id=None):
     t1 = json.loads(m["team1_ids"] or "[]")
     t2 = json.loads(m["team2_ids"] or "[]")
     confirmed = json.loads(m["confirmed_ids"] or "[]")
@@ -839,9 +853,14 @@ def _match_to_dict(m, db):
             u = db.execute("SELECT nick,elo,level,avatar FROM users WHERE telegram_id=?", (uid,)).fetchone()
             out.append({"telegram_id": uid, "nick": u["nick"] if u else "?", "elo": u["elo"] if u else 0, "level": u["level"] if u else 1, "avatar": (u["avatar"] if u else "") or ""})
         return out
+    queued_at_map = json.loads(m["queued_at"] or "{}")
+    viewer_queued_at = None
+    if viewer_id is not None:
+        viewer_queued_at = queued_at_map.get(str(viewer_id))
     return {
         "teams_detail": {"team1": detail(t1), "team2": detail(t2)},
-        "map_pool": MAP_POOL,
+        "map_pool": get_map_pool(),
+        "server_now": int(time.time()),
         "id": m["id"],
         "mode": m["mode"],
         "status": m["status"],
@@ -865,6 +884,7 @@ def _match_to_dict(m, db):
         "helper_comment": m["helper_comment"],
         "created_at": m["created_at"],
         "found_at": m["found_at"] if "found_at" in m.keys() else None,
+        "queued_at": viewer_queued_at,
     }
 
 
@@ -895,7 +915,13 @@ def match_join():
     t1 = json.loads(m["team1_ids"] or "[]")
     t2 = json.loads(m["team2_ids"] or "[]")
     if tid in t1 or tid in t2:
-        return _json(True, match=_match_to_dict(m, db))
+        queued0 = json.loads(m["queued_at"] or "{}")
+        if str(tid) not in queued0:
+            queued0[str(tid)] = int(time.time())
+            db.execute("UPDATE matches SET queued_at=? WHERE id=?", (json.dumps(queued0), m["id"]))
+            db.commit()
+            m = db.execute("SELECT * FROM matches WHERE id=?", (m["id"],)).fetchone()
+        return _json(True, match=_match_to_dict(m, db, tid))
     # add to smaller team
     if len(t1) <= len(t2) and len(t1) < 5:
         t1.append(tid)
@@ -907,13 +933,17 @@ def match_join():
         db.commit()
         m = db.execute("SELECT * FROM matches WHERE status='searching' AND mode=? ORDER BY id DESC LIMIT 1", (mode,)).fetchone()
         t1 = [tid]; t2 = []
-    db.execute("UPDATE matches SET team1_ids=?, team2_ids=? WHERE id=?", (json.dumps(t1), json.dumps(t2), m["id"]))
+    now = int(time.time())
+    queued = json.loads(m["queued_at"] or "{}")
+    if str(tid) not in queued:
+        queued[str(tid)] = now
+    db.execute("UPDATE matches SET team1_ids=?, team2_ids=?, queued_at=? WHERE id=?", (json.dumps(t1), json.dumps(t2), json.dumps(queued), m["id"]))
     # if 10 players -> found
     if len(t1) + len(t2) >= cfg_int("queue_size", 10):
-        db.execute("UPDATE matches SET status='found', found_at=? WHERE id=?", (int(time.time()), m["id"]))
+        db.execute("UPDATE matches SET status='found', found_at=? WHERE id=?", (now, m["id"]))
     db.commit()
     m = db.execute("SELECT * FROM matches WHERE id=?", (m["id"],)).fetchone()
-    return _json(True, match=_match_to_dict(m, db))
+    return _json(True, match=_match_to_dict(m, db, tid))
 
 
 @bp.route("/api/match/leave", methods=["POST"])
@@ -939,7 +969,10 @@ def match_leave():
         return _json(False, error="cannot_leave"), 409
     t1 = [x for x in json.loads(m["team1_ids"] or "[]") if x != tid]
     t2 = [x for x in json.loads(m["team2_ids"] or "[]") if x != tid]
-    db.execute("UPDATE matches SET team1_ids=?,team2_ids=? WHERE id=?", (json.dumps(t1), json.dumps(t2), mid))
+    queued = json.loads(m["queued_at"] or "{}")
+    if str(tid) in queued:
+        del queued[str(tid)]
+    db.execute("UPDATE matches SET team1_ids=?,team2_ids=?,queued_at=? WHERE id=?", (json.dumps(t1), json.dumps(t2), json.dumps(queued), mid))
     db.commit()
     return _json(True)
 
@@ -960,7 +993,7 @@ def match_state():
         m = db.execute("SELECT * FROM matches WHERE (team1_ids LIKE ? OR team2_ids LIKE ?) ORDER BY id DESC LIMIT 1", (f"%{tid}%", f"%{tid}%")).fetchone()
     if not m:
         return _json(True, match=None)
-    return _json(True, match=_match_to_dict(m, db))
+    return _json(True, match=_match_to_dict(m, db, tid))
 
 
 @bp.route("/api/match/confirm", methods=["POST"])
@@ -1004,7 +1037,7 @@ def match_confirm():
     db.execute("UPDATE matches SET status=?, confirmed_ids=? WHERE id=?", (new_status, json.dumps(confirmed), mid))
     db.commit()
     m = db.execute("SELECT * FROM matches WHERE id=?", (mid,)).fetchone()
-    return _json(True, match=_match_to_dict(m, db))
+    return _json(True, match=_match_to_dict(m, db, tid))
 
 
 @bp.route("/api/match/vote_map", methods=["POST"])
@@ -1021,6 +1054,8 @@ def match_vote_map():
     m = db.execute("SELECT * FROM matches WHERE id=?", (mid,)).fetchone()
     if not m or m["status"] != "mapvote":
         return _json(False, error="bad_state"), 409
+    if vote not in get_map_pool():
+        return _json(False, error="invalid_map"), 400
     votes = json.loads(m["map_votes"] or "{}")
     votes[str(tid)] = vote
     db.execute("UPDATE matches SET map_votes=? WHERE id=?", (json.dumps(votes), mid))
@@ -1038,8 +1073,8 @@ def match_vote_map():
             chosen = random.choice(leaders) if len(leaders) > 1 else leaders[0]
         else:
             import random
-            pool = json.loads(m["map_votes"] or "{}").get("_pool", []) or []
-            chosen = random.choice(pool) if pool else "Mirage"
+            pool = get_map_pool()
+            chosen = random.choice(pool) if pool else "Dust2"
         now = int(time.time())
         db.execute("UPDATE matches SET map=?, status='side', side_vote_at=? WHERE id=?", (chosen, now, mid))
         db.commit()
@@ -1237,7 +1272,7 @@ def matches_active():
     rows = db.execute("SELECT * FROM matches WHERE status NOT IN ('finished','cancelled') ORDER BY id DESC LIMIT 20").fetchall()
     items = []
     for m in rows:
-        d = _match_to_dict(m, db)
+        d = _match_to_dict(m, db, None)
         items.append({k: d[k] for k in ("id", "mode", "status", "map", "side", "host_id", "room_code", "winner_team", "created_at", "found_at", "map_pool") if k in d})
         items[-1]["teams_detail"] = d["teams_detail"]
         items[-1]["confirmed_count"] = len(json.loads(m["confirmed_ids"] or "[]"))
@@ -2326,7 +2361,7 @@ def admin_match_start():
     db.commit()
     m = db.execute("SELECT * FROM matches WHERE status='searching' AND mode=? ORDER BY id DESC LIMIT 1", (mode,)).fetchone()
     audit(tid, "match_start", None, {"match_id": m["id"], "mode": mode}, {"mode": mode})
-    return _json(True, match=_match_to_dict(m, db))
+    return _json(True, match=_match_to_dict(m, db, tid))
 
 
 @bp.route("/api/admin/config", methods=["POST"])

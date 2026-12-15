@@ -61,7 +61,7 @@ const DEMO_PLAYERS = [
 ];
 
 const DEMO_MATCH = {
-  mapPool: ['Mirage', 'Inferno', 'Dust2', 'Anubis', 'Ancient'],
+  mapPool: ['Dust2', 'Mirage', 'Vertigo', 'Inferno'],
   mode: 'Обычная',
   rounds: 24,
   mySide: 'КТ',
@@ -147,6 +147,7 @@ const ERROR_MESSAGES = {
   limit_reached: 'Лимит попыток исчерпан.',
   user_limit: 'Лимит для вашего аккаунта исчерпан.',
   not_host: 'Вы не организатор матча.',
+  invalid_map: 'Такой карты нет в пуле.',
   results_not_open: 'Результаты ещё недоступны.',
   demo: 'Демо-режим недоступен.',
   demo_readonly: 'В демо-режиме действия недоступны.',
@@ -1811,13 +1812,10 @@ SCREEN_RENDERERS.search = function () {
   const ring = el('div', 'glass search-hero', '');
   ring.id = 'search-ring';
   ring.innerHTML =
-    '<div class="search-chip c1">' + icon('map',20) + '</div>' +
-    '<div class="search-chip c2">' + icon('bolt',20) + '</div>' +
-    '<div class="search-chip c3">' + icon('trophy',20) + '</div>' +
     '<div class="search-capsule"><div class="search-capsule-core">' +
       '<div class="search-count-num"><span id="search-count">' + (DEMO ? '7' : '0') + '</span><span class="denom"> / 10</span></div>' +
       '<div class="search-count-label">игроков найдено</div>' +
-      '<div class="search-meta"><span id="search-timer">0:00</span><span class="search-meta-dot"></span><span><span id="search-elo">' + ((state.user && state.user.elo) || '—') + '</span> ELO</span></div>' +
+      '<div class="search-meta"><span id="search-timer">0:00</span><span class="search-meta-dot"></span><span>Ваше эло: <span id="search-elo">' + ((state.user && state.user.elo) || '—') + '</span></span></div>' +
       '<div class="search-progress"><span id="search-progress-fill" style="width:' + (DEMO ? '70' : '0') + '%"></span></div>' +
     '</div></div>' +
     '<div class="search-title">Ищем игроков\u2026</div>' +
@@ -1826,12 +1824,14 @@ SCREEN_RENDERERS.search = function () {
   if (_matchPoll) clearInterval(_matchPoll);
   if (typeof _searchTick !== 'undefined' && _searchTick) { clearInterval(_searchTick); _searchTick = null; }
   if (!DEMO) {
-    let searchCreatedAt = null;
+    let searchQueuedAt = null;
     const searchOpenedAt = Math.floor(Date.now() / 1000);
     const fmtElapsed = (sec) => Math.floor(sec / 60) + ':' + String(Math.max(0, sec % 60)).padStart(2, '0');
+    let clockOffset = 0; // server_now - clientNow: поправка на разницу часов устройства и сервера
     _searchTick = setInterval(() => {
       const t = $('search-timer'); if (!t) return;
-      t.textContent = fmtElapsed(Math.max(0, Math.floor(Date.now() / 1000) - (searchCreatedAt || searchOpenedAt)));
+      const nowServer = Math.floor(Date.now() / 1000) + clockOffset;
+      t.textContent = fmtElapsed(Math.max(0, nowServer - (searchQueuedAt || searchOpenedAt)));
     }, 1000);
     const poll = async () => {
       try {
@@ -1843,10 +1843,10 @@ SCREEN_RENDERERS.search = function () {
           if (elc) elc.textContent = cnt;
           const fill = $('search-progress-fill');
           if (fill) fill.style.width = Math.min(100, cnt * 10) + '%';
-          if (m.created_at) searchCreatedAt = m.created_at;
-          const elos = ((m.teams_detail || {}).team1 || []).concat((m.teams_detail || {}).team2 || []).map(p => p.elo || 0).filter(Boolean);
+          if (m.queued_at) searchQueuedAt = m.queued_at;
+          if (m.server_now) clockOffset = m.server_now - Math.floor(Date.now() / 1000);
           const eloEl = $('search-elo');
-          if (eloEl) eloEl.textContent = elos.length ? Math.round(elos.reduce((a, b) => a + b, 0) / elos.length) : ((state.user && state.user.elo) || '—');
+          if (eloEl) eloEl.textContent = (state.user && state.user.elo) || '—';
           if (m.map_pool) state.mapPool = m.map_pool;
           if (m.status === 'found' || m.status === 'confirming') { showScreen('matchfound'); }
         }
@@ -1855,11 +1855,29 @@ SCREEN_RENDERERS.search = function () {
     poll();
     _matchPoll = setInterval(poll, 2000);
   }
-  // карта в пуле
+  // карты в пуле — сетка 2x2
   root.appendChild(makeSection('Карты в пуле'));
-  const pool = DEMO ? DEMO_MATCH.mapPool : (state.mapPool || []);
-  if (pool.length === 0) root.appendChild(emptyState(icon('map',32), 'Нет данных'));
-  else pool.forEach((m, i) => { const b = banner({ icon: icon('map',22), title: m, sub: 'В пуле', noChevron: true }); const ch = b.querySelector('.chev'); if (ch) ch.remove(); b.classList.add('floaty-card'); b.style.animationDelay = (i * 0.35) + 's'; root.appendChild(b); });
+  const pool = DEMO ? DEMO_MATCH.mapPool : (state.mapPool || ['Dust2', 'Mirage', 'Vertigo', 'Inferno']);
+  const grid = el('div', 'map-grid', '');
+  grid.style.cssText = 'display:grid;grid-template-columns:repeat(2,1fr);gap:12px';
+  (pool.slice(0, 4) || ['Dust2', 'Mirage', 'Vertigo', 'Inferno']).forEach((mapName, i) => {
+    const card = el('div', 'glass map-card', '');
+    card.style.cssText = 'display:flex;flex-direction:column;align-items:center;gap:8px;padding:12px;border-radius:16px';
+    const imgWrap = el('div', 'map-img-wrap', '');
+    imgWrap.style.cssText = 'width:100%;aspect-ratio:16/9;border-radius:12px;overflow:hidden;background:rgba(255,255,255,.05)';
+    const img = el('img', 'map-img', '');
+    img.src = 'assets/maps/' + mapName.toLowerCase() + '.jpg';
+    img.alt = mapName;
+    img.style.cssText = 'width:100%;height:100%;object-fit:cover';
+    img.onerror = () => { img.style.display = 'none'; imgWrap.textContent = mapName; imgWrap.style.display = 'flex'; imgWrap.style.alignItems = 'center'; imgWrap.style.justifyContent = 'center'; imgWrap.style.fontWeight = '700'; imgWrap.style.color = 'var(--muted)'; };
+    imgWrap.appendChild(img);
+    card.appendChild(imgWrap);
+    const name = el('div', 'map-name', mapName);
+    name.style.cssText = 'font-weight:700;font-size:14px;text-align:center';
+    card.appendChild(name);
+    grid.appendChild(card);
+  });
+  root.appendChild(grid);
   const cancel = el('button', 'btn danger', 'ОТМЕНИТЬ');
   cancel.addEventListener('click', async () => {
     cancel.disabled = true;
