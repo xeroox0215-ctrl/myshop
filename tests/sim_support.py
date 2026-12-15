@@ -112,6 +112,39 @@ def main():
     s, b = call("POST", f"/api/tickets/{tid}/reply", {"text": "too late"}, user=201)
     step("reply after 24h -> ticket_closed 409", s == 409 and b.get("error") == "ticket_closed")
 
+    # --- B3: архив только admin/developer и только закрытых; удаление только developer (developer_ids) ---
+    s, b = call("POST", f"/api/tickets/{tid}/archive", {}, user=HELPER)
+    step("helper cannot archive (403)", s == 403)
+    s, b = call("POST", f"/api/tickets/{tid}/archive", {}, user=ADMIN_BANNED)
+    step("admin archives closed ticket", ok(s, b))
+    s, b = call("GET", f"/api/tickets/{tid}/messages", user=201)
+    step("archived ticket readable + status archived", ok(s, b) and b.get("ticket", {}).get("status") == "archived")
+    time.sleep(1.2)
+    s, b = call("POST", f"/api/tickets/{tid}/reply", {"text": "пишу в архив"}, user=201)
+    step("reply to archived -> 409 ticket_archived", s == 409 and b.get("error") == "ticket_archived")
+    s, b = call("POST", f"/api/tickets/{tid}/delete", {}, user=ADMIN_BANNED)
+    step("admin (not developer_ids) cannot delete (403)", s == 403)
+    s, b = call("POST", f"/api/tickets/{tid}/delete", {}, user=HELPER)
+    step("helper cannot delete (403)", s == 403)
+    try:
+        c = sqlite3.connect(_db)
+        c.execute("INSERT INTO config(key,value) VALUES('developer_ids',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (str(ADMIN_BANNED),))
+        c.commit(); c.close()
+    except Exception as e:
+        print("developer_ids fixture warn:", e)
+    s, b = call("POST", f"/api/tickets/{tid}/delete", {}, user=ADMIN_BANNED)
+    step("developer_ids admin soft-deletes", ok(s, b))
+    s, b = call("GET", "/api/tickets?mine=1", user=201)
+    step("deleted ticket hidden from owner list", all(t["id"] != tid for t in b.get("items", [])))
+    s, b = call("GET", f"/api/tickets/{tid}/messages", user=201)
+    step("deleted ticket messages -> 404", s == 404)
+    try:
+        c = sqlite3.connect(_db)
+        c.execute("DELETE FROM config WHERE key='developer_ids'")
+        c.commit(); c.close()
+    except Exception:
+        pass
+
     # cleanup admin ban fixture
     try:
         c = sqlite3.connect(_db)
