@@ -743,6 +743,136 @@ def user_profile(uid):
     return _json(True, user=_user_to_dict(row, st, ms), active_ban=active_ban, blocked_by_me=blocked_by_me)
 
 
+FRAME_CATALOG = [
+    {"key": "orange", "name": "Оранжевый", "premium": False},
+    {"key": "white", "name": "Белый", "premium": False},
+    {"key": "gray", "name": "Серый", "premium": False},
+    {"key": "green", "name": "Зелёный", "premium": False},
+    {"key": "blue", "name": "Синий", "premium": False},
+    {"key": "red", "name": "Красный", "premium": False},
+    {"key": "aurora", "name": "Аврора", "premium": True},
+    {"key": "phoenix", "name": "Феникс", "premium": True},
+    {"key": "dragon", "name": "Дракон", "premium": True},
+    {"key": "diamond", "name": "Алмаз", "premium": True},
+    {"key": "imperial", "name": "Империал", "premium": True},
+]
+FRAME_KEYS = {f["key"]: f["premium"] for f in FRAME_CATALOG}
+# Файлов украшений в репозитории нет (assets/faceit содержит только level-*.svg):
+# каталог пуст, экран украшений честно показывает пустое состояние.
+DECO_CATALOG = []
+BG_PRESETS = ["default", "neon", "fire", "aurora", "ice"]
+
+
+def _has_premium(db, tid, role):
+    if has_role(role, "admin"):
+        return True
+    urow = db.execute("SELECT premium_until FROM users WHERE telegram_id=?", (tid,)).fetchone()
+    return bool(urow and urow["premium_until"] and urow["premium_until"] > int(time.time()))
+
+
+def _owned_items(db, tid):
+    try:
+        rows = db.execute("SELECT item FROM purchases WHERE user_id=?", (tid,)).fetchall()
+        return {r["item"] for r in rows}
+    except Exception:
+        return set()
+
+
+@bp.route("/api/profile/catalog")
+def profile_catalog():
+    auth = _require_auth()
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True, frames=FRAME_CATALOG, decos=[], backgrounds=[{"key": k, "name": k, "premium": False} for k in BG_PRESETS], premium=False, owned=[])
+    db = get_db()
+    return _json(True, frames=FRAME_CATALOG, decos=DECO_CATALOG,
+                 backgrounds=[{"key": k, "name": k, "premium": False} for k in BG_PRESETS],
+                 premium=_has_premium(db, tid, role), owned=sorted(_owned_items(db, tid)))
+
+
+def _is_animated(data, kind):
+    if kind == "gif":
+        return data.count(b"\x21\xf9") >= 2
+    if kind == "webp":
+        return b"ANMF" in data[:4096]
+    if kind == "mp4":
+        return True
+    return False
+
+
+def _mp4_duration(data):
+    """Длительность из mvhd (timescale/duration), None если не нашлась."""
+    import struct as _st
+    idx = data.find(b"mvhd")
+    if idx < 0:
+        return None
+    try:
+        ver = data[idx + 4]
+        if ver == 1:
+            timescale, duration = _st.unpack(">II", data[idx + 4 + 4 + 8 + 8: idx + 4 + 4 + 8 + 8 + 8])
+        else:
+            timescale, duration = _st.unpack(">II", data[idx + 4 + 4 + 4 + 4: idx + 4 + 4 + 4 + 4 + 8])
+        if timescale:
+            return duration / timescale
+    except Exception:
+        pass
+    return None
+
+
+def _upload_media(kind_want):
+    """Загрузка аватара (kind_want='avatar') или своего фона ('bg') с проверками по содержимому."""
+    auth = _require_auth()
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(False, error="demo_readonly"), 403
+    if "file" not in request.files:
+        return _json(False, error="no_file"), 400
+    data = request.files["file"].read()
+    kind = _detect_image_type(data)
+    ext = None
+    if data[4:8] == b"ftyp":
+        kind = "mp4"; ext = "mp4"
+    if not kind:
+        return _json(False, error="bad_type"), 400
+    ext = ext or kind
+    animated = _is_animated(data, kind)
+    db = get_db()
+    premium = _has_premium(db, tid, role)
+    if kind_want == "bg" and not premium:
+        return _json(False, error="premium_required"), 403
+    if animated and not premium:
+        return _json(False, error="premium_required"), 403
+    if animated:
+        if len(data) > cfg_int("max_anim_mb", 15) * 1024 * 1024:
+            return _json(False, error="too_large"), 400
+        if kind == "mp4":
+            dur = _mp4_duration(data)
+            if dur is None or dur > cfg_int("max_anim_sec", 10):
+                return _json(False, error="anim_too_long"), 400
+    else:
+        if len(data) > cfg_int("max_upload_mb", 10) * 1024 * 1024:
+            return _json(False, error="too_large"), 400
+    name = uuid.uuid4().hex + "." + ext
+    with open(os.path.join(UPLOAD_DIR, name), "wb") as fh:
+        fh.write(data)
+    audit(tid, "media_upload", None, {"kind": kind_want, "ext": ext}, {"url": "/uploads/" + name, "animated": animated})
+    return _json(True, url="/uploads/" + name, animated=animated)
+
+
+@bp.route("/api/avatar/upload", methods=["POST"])
+def avatar_upload():
+    return _upload_media("avatar")
+
+
+@bp.route("/api/bg/upload", methods=["POST"])
+def bg_upload():
+    return _upload_media("bg")
+
+
 @bp.route("/api/user/update", methods=["POST"])
 def user_update():
     auth = _require_auth()
@@ -759,19 +889,47 @@ def user_update():
             fields[k] = data[k]
     if not fields:
         return _json(True)
-    # Премиум-функции отключаются по сроку: украшения/фон/цвет обводки без активного премиума не ставить.
-    premium_fields = [k for k in ("equipped_deco", "equipped_frame_color", "equipped_bg") if k in fields and fields[k]]
-    if premium_fields and not has_role(role, "admin"):
-        urow = db.execute("SELECT premium_until FROM users WHERE telegram_id=?", (tid,)).fetchone()
-        has_deco = db.execute("SELECT 1 FROM purchases WHERE user_id=? AND type='deco'", (tid,)).fetchone()
-        if not ((urow and urow["premium_until"] > int(time.time())) or has_deco):
+    premium = _has_premium(db, tid, role)
+    owned = _owned_items(db, tid)
+    # --- проверки по полям (сервер — источник правды) ---
+    if "lang" in fields and fields["lang"] not in ("ru", "en"):
+        return _json(False, error="invalid_lang"), 400
+    if "avatar" in fields:
+        av = str(fields["avatar"] or "")
+        if av and not (av.startswith("/uploads/") or av.startswith("https://t.me/") or av.startswith("https://") and "telegram" in av):
+            # аватар из Telegram уже лежит в users.avatar при входе; сюда принимаем только серверные загрузки
+            if not av.startswith("/uploads/"):
+                return _json(False, error="bad_avatar"), 400
+        fields["avatar"] = av
+    if "equipped_frame_color" in fields:
+        v = str(fields["equipped_frame_color"] or "")
+        if v and v not in FRAME_KEYS:
+            return _json(False, error="invalid_frame"), 400
+        if v and FRAME_KEYS.get(v) and not (premium or v in owned or any(o in FRAME_KEYS and FRAME_KEYS.get(o) for o in owned)):
             return _json(False, error="premium_required"), 403
+        fields["equipped_frame_color"] = v
+    if "equipped_deco" in fields:
+        v = str(fields["equipped_deco"] or "")
+        catalog_names = {d.get("name") for d in DECO_CATALOG}
+        if v and v not in catalog_names and v not in owned:
+            return _json(False, error="invalid_deco"), 400
+        if v and not (premium or v in owned):
+            return _json(False, error="premium_required"), 403
+        fields["equipped_deco"] = v
+    if "equipped_bg" in fields:
+        v = str(fields["equipped_bg"] or "")
+        if v and v not in BG_PRESETS and not v.startswith("/uploads/"):
+            return _json(False, error="invalid_bg"), 400
+        if v.startswith("/uploads/") and not premium:
+            return _json(False, error="premium_required"), 403
+        fields["equipped_bg"] = v
     if "nick" in fields:
         fields["nick"] = str(fields["nick"]).strip()[:40] or (row["nick"] if row else "Player")
     sets = ", ".join(f"{k}=?" for k in fields)
     vals = list(fields.values()) + [int(time.time()), tid]
     db.execute(f"UPDATE users SET {sets}, updated_at=? WHERE telegram_id=?", vals)
     db.commit()
+    audit(tid, "profile_update", tid, None, {"fields": sorted(fields.keys())})
     return _json(True)
 
 
@@ -1937,10 +2095,10 @@ def dm_threads():
     items = []
     for r in rows:
         other = r["user_b"] if r["user_a"] == tid else r["user_a"]
-        u = db.execute("SELECT nick,avatar,level,short_id,is_banned FROM users WHERE telegram_id=?", (other,)).fetchone()
+        u = db.execute("SELECT nick,avatar,level,short_id,is_banned,equipped_frame_color FROM users WHERE telegram_id=?", (other,)).fetchone()
         last = db.execute("SELECT text,ts FROM dm_messages WHERE thread_id=? AND hidden=0 ORDER BY ts DESC LIMIT 1", (r["id"],)).fetchone()
         unread = db.execute("SELECT COUNT(*) c FROM dm_messages WHERE thread_id=? AND sender_id!=? AND read=0 AND hidden=0", (r["id"], tid)).fetchone()["c"]
-        items.append({"id": r["id"], "other_id": other, "other_nick": u["nick"] if u else "?", "other_avatar": (u["avatar"] if u else "") or "", "other_level": u["level"] if u else 1, "other_short_id": u["short_id"] if u else None, "other_is_banned": bool(u["is_banned"]) if u else False, "last_text": last["text"] if last else "", "last_ts": last["ts"] if last else 0, "unread": unread})
+        items.append({"id": r["id"], "other_id": other, "other_nick": u["nick"] if u else "?", "other_avatar": (u["avatar"] if u else "") or "", "other_level": u["level"] if u else 1, "other_short_id": u["short_id"] if u else None, "other_is_banned": bool(u["is_banned"]) if u else False, "other_frame_color": (u["equipped_frame_color"] if u else "") or "", "last_text": last["text"] if last else "", "last_ts": last["ts"] if last else 0, "unread": unread})
     return _json(True, items=items)
 
 
@@ -2095,9 +2253,9 @@ def users_search():
         return _json(True, items=[])
     db = get_db()
     rows = db.execute(
-        "SELECT telegram_id,short_id,nick,avatar,level,role,is_banned FROM users WHERE telegram_id!=? AND (nick LIKE ? OR CAST(short_id AS TEXT)=? OR CAST(telegram_id AS TEXT)=?) ORDER BY elo DESC LIMIT 10",
+        "SELECT telegram_id,short_id,nick,avatar,level,role,is_banned,equipped_frame_color FROM users WHERE telegram_id!=? AND (nick LIKE ? OR CAST(short_id AS TEXT)=? OR CAST(telegram_id AS TEXT)=?) ORDER BY elo DESC LIMIT 10",
         (tid, f"%{q}%", q, q)).fetchall()
-    items = [{"telegram_id": r["telegram_id"], "short_id": r["short_id"], "nick": r["nick"], "avatar": r["avatar"] or "", "level": r["level"], "role": r["role"], "is_banned": bool(r["is_banned"])} for r in rows]
+    items = [{"telegram_id": r["telegram_id"], "short_id": r["short_id"], "nick": r["nick"], "avatar": r["avatar"] or "", "level": r["level"], "role": r["role"], "is_banned": bool(r["is_banned"]), "equipped_frame_color": r["equipped_frame_color"] or ""} for r in rows]
     return _json(True, items=items)
 
 
@@ -2869,6 +3027,26 @@ def _process_premium(conn):
                 _premium_insert(conn, uid, "premium_expired", "Премиум закончился",
                                 "Ваш Flare Premium закончился. Продлите его в магазине, чтобы сохранить украшения.", until)
             conn.execute("UPDATE users SET premium_until=0 WHERE telegram_id=? AND premium_until=?", (uid, until))
+            # автоматический сброс премиум-визуала на обычный (купленные украшения не трогаем)
+            urow = conn.execute("SELECT role, equipped_deco, equipped_frame_color, equipped_bg, avatar FROM users WHERE telegram_id=?", (uid,)).fetchone()
+            if urow and urow["role"] not in ("admin", "developer"):
+                owned = set()
+                try:
+                    owned = {r[0] for r in conn.execute("SELECT item FROM purchases WHERE user_id=?", (uid,)).fetchall()}
+                except Exception:
+                    pass
+                sets = []
+                if urow["equipped_deco"] and urow["equipped_deco"] not in owned:
+                    sets.append("equipped_deco=''")
+                if urow["equipped_frame_color"] and FRAME_KEYS.get(urow["equipped_frame_color"]) and urow["equipped_frame_color"] not in owned:
+                    sets.append("equipped_frame_color='orange'")
+                if urow["equipped_bg"] and (str(urow["equipped_bg"]).startswith("/uploads/")):
+                    sets.append("equipped_bg=''")
+                av = str(urow["avatar"] or "")
+                if av.startswith("/uploads/") and (av.endswith(".gif") or av.endswith(".mp4")):
+                    sets.append("avatar=''")
+                if sets:
+                    conn.execute("UPDATE users SET " + ", ".join(sets) + " WHERE telegram_id=?", (uid,))
         elif until - now <= 3 * 86400:
             if not _premium_notified(conn, uid, "premium_expiring", until):
                 days_left = max(1, -(-(until - now) // 86400))  # ceil

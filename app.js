@@ -149,6 +149,12 @@ const ERROR_MESSAGES = {
   user_limit: 'Лимит для вашего аккаунта исчерпан.',
   not_host: 'Вы не организатор матча.',
   invalid_map: 'Такой карты нет в пуле.',
+  invalid_lang: 'Такого языка нет.',
+  bad_avatar: 'Аватар можно загрузить только файлом или из Telegram.',
+  invalid_frame: 'Такой обводки нет.',
+  invalid_deco: 'Такого украшения нет.',
+  invalid_bg: 'Такого фона нет.',
+  anim_too_long: 'Анимация длиннее 10 секунд.',
   results_not_open: 'Результаты ещё недоступны.',
   demo: 'Демо-режим недоступен.',
   demo_readonly: 'В демо-режиме действия недоступны.',
@@ -242,7 +248,7 @@ function showScreen(name) {
 
 // Крестик X: на всех панелях/модалках, где его ещё нет (полноэкранные экраны матча,
 // чат, профиль, тикеты и т.д.). Существующие кнопки «Закрыть» не дублируются.
-const CLOSE_X_TARGETS = { search:'leave', matchfound:'home', mapvote:'home', side:'home', match:'home', results:'home', check:'home', verdict:'home', matchadmin:'admin', helper:'more', admin:'more', dmchat:'dm', dm:'home', profile:'home', support:'home', ticket:'home', notif:'home' };
+const CLOSE_X_TARGETS = { search:'leave', matchfound:'home', mapvote:'home', side:'home', match:'home', results:'home', check:'home', verdict:'home', matchadmin:'admin', helper:'more', admin:'more', dmchat:'dm', dm:'home', profile:'home', psettings:'profile', support:'home', ticket:'home', notif:'home' };
 function injectCloseX(name) {
   const target = CLOSE_X_TARGETS[name];
   if (!target) return;
@@ -520,6 +526,27 @@ function openUserProfile(uid) {
   state.profileViewId = uid;
   showScreen('profile');
 }
+function avatarEl(u, size) {
+  size = size || 48;
+  const wrap = el('div', 'framed-avatar fr-' + ((u && u.equipped_frame_color) || 'orange'));
+  wrap.style.cssText = 'width:' + size + 'px;height:' + size + 'px;flex:0 0 ' + size + 'px';
+  const src = (u && u.avatar) || 'assets/avatar/flare-faceit-avatar.png';
+  if (/\.mp4($|\?)/i.test(src)) {
+    const v = el('video', 'framed-media'); v.src = src; v.autoplay = true; v.loop = true; v.muted = true; v.playsInline = true; wrap.appendChild(v);
+  } else {
+    const im = el('img', 'framed-media'); im.src = src; im.alt = ''; wrap.appendChild(im);
+  }
+  return wrap;
+}
+async function uploadMediaFile(file, path) {
+  const fd = new FormData(); fd.append('file', file);
+  const opts = { method: 'POST', body: fd, headers: {} };
+  const _id = getInitData(); if (_id) opts.headers['X-Telegram-Init-Data'] = _id;
+  if (IS_TEST) { const tu = getTestUser(); if (tu) opts.headers['X-Test-User'] = tu; }
+  const ts = localStorage.getItem('flare_test_session'); if (ts) opts.headers['X-Test-Session'] = ts;
+  const r = await fetch(API_BASE + path, opts);
+  return { status: r.status, body: await r.json().catch(() => ({})) };
+}
 function makePlayerClickable(elm, uid) {
   if (!elm || !uid || DEMO) return;
   elm.style.cursor = 'pointer';
@@ -540,6 +567,7 @@ function renderRatingList(root, rawPlayers) {
   const players = [...rawPlayers].sort((a,b) => (b.elo||0) - (a.elo||0)).map(p => ({
     name: p.nick || p.name || '—', elo: p.elo || 0, level: p.level || 1,
     tgId: p.telegram_id || p.tgId || null,
+    equipped_frame_color: p.equipped_frame_color || p.frameColor || '',
     frame: p.equipped_deco || p.frame || '',
     avatar: p.avatar || 'assets/avatar/flare-faceit-avatar.png'
   }));
@@ -552,13 +580,14 @@ function renderRatingList(root, rawPlayers) {
     '<div class="shimmer"></div>' +
     '<div style="display:flex;gap:10px;align-items:center">' +
     '<div class="rank">#1</div>' +
-    '<img class="avatar" src="' + t1.avatar + '" alt="">' +
+    '<span class="avatar-slot"></span>' +
     '<div style="flex:1;min-width:0">' +
     '<div class="name">' + t1.name + '</div>' +
     '<div style="font-size:12px;color:var(--muted);margin-top:2px">' + t1.frame + '</div>' +
     '</div>' +
     '<div class="elo" style="display:flex;align-items:center;gap:6px"><img src="' + levelIcon(t1.level) + '" style="width:24px;height:24px">' + t1.elo + '</div>' +
     '</div>';
+  { const slot = top1.querySelector('.avatar-slot'); if (slot) slot.replaceWith(avatarEl(t1, 44)); const nm = top1.querySelector('.name'); if (nm) nm.textContent = t1.name; }
   makePlayerClickable(top1, t1.tgId);
   root.appendChild(top1);
 
@@ -569,9 +598,10 @@ function renderRatingList(root, rawPlayers) {
       const c = el('div', 'glass', '');
       c.style.cssText = 'flex:1;padding:12px;text-align:center';
       c.innerHTML = '<div style="font-weight:900;font-size:24px;color:var(--amber)">#' + (i+2) + '</div>' +
-        '<img src="' + p.avatar + '" style="width:48px;height:48px;border-radius:14px;margin:6px auto;display:block;border:2px solid rgba(255,255,255,.2)">' +
+        '<span class="avatar-slot" style="display:flex;justify-content:center;margin:6px auto"></span>' +
         '<div style="font-weight:700;font-size:14px;margin-top:4px;overflow-wrap:anywhere">' + p.name + '</div>' +
         '<div style="font-weight:800;font-size:16px;color:var(--accent);display:flex;align-items:center;justify-content:center;gap:4px"><img src="' + levelIcon(p.level) + '" style="width:24px;height:24px">' + p.elo + '</div>';
+      { const slot = c.querySelector('.avatar-slot'); if (slot) slot.appendChild(avatarEl(p, 48)); }
       makePlayerClickable(c, p.tgId);
       row.appendChild(c);
     });
@@ -585,9 +615,10 @@ function renderRatingList(root, rawPlayers) {
       const pc = el('div', 'player-card', '');
       pc.style.backgroundImage = 'url(assets/avatar/flare-faceit-avatar.png)';
       pc.innerHTML =
-        '<div class="avatar-wrap"><img class="avatar" src="' + p.avatar + '" alt=""><img class="level-icon" src="' + levelIcon(p.level) + '" alt=""></div>' +
+        '<div class="avatar-wrap"><span class="avatar-slot"></span><img class="level-icon" src="' + levelIcon(p.level) + '" alt=""></div>' +
         '<div style="flex:1;min-width:0"><div class="name">' + p.name + '</div><div class="elo" style="display:flex;align-items:center;gap:4px"><img src="' + levelIcon(p.level) + '" style="width:22px;height:22px">' + p.elo + ' ELO</div></div>' +
         '<div style="font-weight:900;font-size:18px;color:var(--muted)">#' + (i + 4) + '</div>';
+      { const slot = pc.querySelector('.avatar-slot'); if (slot) slot.replaceWith(avatarEl(p, 48)); const nm2 = pc.querySelector('.name'); if (nm2) nm2.textContent = p.name; }
       makePlayerClickable(pc, p.tgId);
       root.appendChild(pc);
     });
@@ -723,7 +754,7 @@ SCREEN_RENDERERS.profile = async function () {
     winrate: isBannedView ? null : (viewUser.stats ? (viewUser.stats.winrate != null ? viewUser.stats.winrate : null) : null),
     matches: isBannedView ? null : (viewUser.stats ? viewUser.stats.matches : null),
     avatar: viewUser.avatar, banner: viewUser.banner,
-    frame: viewUser.equipped_deco, mapStats: isBannedView ? [] : (viewUser.map_stats || []),
+    frame: viewUser.equipped_deco, equipped_frame_color: viewUser.equipped_frame_color || '', equipped_bg: viewUser.equipped_bg || '', mapStats: isBannedView ? [] : (viewUser.map_stats || []),
     is_banned: !!viewUser.is_banned
   } : state.user;
   // плашка с баннером
@@ -733,9 +764,13 @@ SCREEN_RENDERERS.profile = async function () {
   const overlay = 'linear-gradient(120deg, rgba(6,5,7,.9) 0, rgba(6,5,7,.5) 100%)';
   card.style.backgroundImage = overlay + ', url(assets/avatar/flare-faceit-avatar.png)';
   {
+    const bgv = u.equipped_bg || (state.user && state.user.equipped_bg) || '';
+    if (bgv && ['neon','fire','aurora','ice'].includes(bgv)) card.classList.add('bgpreset-' + bgv);
+    else if (bgv && bgv.indexOf('/uploads/') === 0 && !/\.mp4($|\?)/i.test(bgv)) card.style.backgroundImage = overlay + ', url(' + bgv + ')';
+  }
+  {
     const rowEl = el('div',''); rowEl.style.cssText = 'display:flex;gap:14px;align-items:center';
-    const avEl = el('img',''); avEl.src = u.avatar || 'assets/avatar/flare-faceit-avatar.png'; avEl.alt = '';
-    avEl.style.cssText = 'width:84px;height:84px;border-radius:22px;border:2.5px solid var(--accent);object-fit:cover';
+    const avEl = avatarEl(u, 84);
     const bodyEl = el('div',''); bodyEl.style.cssText = 'flex:1;min-width:0';
     const nmEl = el('div',''); nmEl.style.cssText = 'font-weight:800;font-size:18px;overflow-wrap:anywhere'; nmEl.textContent = u.name || '—';
     const idEl = el('div',''); idEl.style.cssText = 'font-size:12px;color:var(--muted);margin-top:2px'; idEl.textContent = 'ID ' + (u.id || '—');
@@ -812,13 +847,14 @@ SCREEN_RENDERERS.profile = async function () {
   if (!viewUser) {
   // баннеры настроек
   root.appendChild(makeSection('Настройки'));
+  const FRAME_NAMES = { orange:'Оранжевый', white:'Белый', gray:'Серый', green:'Зелёный', blue:'Синий', red:'Красный', aurora:'Аврора', phoenix:'Феникс', dragon:'Дракон', diamond:'Алмаз', imperial:'Империал' };
+  const openPS = (mode) => { state.psettingMode = mode; showScreen('psettings'); };
   const settings = [
-    { icon: icon('globe',22), title: 'Язык', sub: 'Русский' },
-    { icon: icon('camera',22), title: 'Аватар', sub: 'Премиум' },
-    { icon: icon('palette',22), title: 'Украшение аватара', sub: 'Империал' },
-    { icon: icon('palette',22), title: 'Цвет обводки', sub: 'Оранжевый' },
-    { icon: icon('palette',22), title: 'Фон профиля', sub: 'По умолчанию' },
-    { icon: icon('bag',22), title: 'Мои заказы', sub: 'История покупок' },
+    { icon: icon('globe',22), title: 'Язык', sub: state.user.lang === 'en' ? 'English' : 'Русский', action: () => openPS('lang') },
+    { icon: icon('camera',22), title: 'Аватар', sub: 'Картинка / премиум-анимация', action: () => openPS('avatar') },
+    { icon: icon('palette',22), title: 'Украшение аватара', sub: state.user.equipped_deco || 'Нет', action: () => openPS('deco') },
+    { icon: icon('palette',22), title: 'Цвет обводки', sub: FRAME_NAMES[state.user.equipped_frame_color || 'orange'] || 'Оранжевый', action: () => openPS('frame') },
+    { icon: icon('palette',22), title: 'Фон профиля', sub: state.user.equipped_bg || 'По умолчанию', action: () => openPS('bg') },
     { icon: icon('flag',22), title: 'Мои заявки', sub: 'Жалобы и тикеты', action: () => showScreen('support') }
   ];
   settings.forEach(s => {
@@ -908,6 +944,148 @@ SCREEN_RENDERERS.profile = async function () {
     back.addEventListener('click', () => { state.profileViewId = null; showScreen(state.prevScreen || 'home'); });
     root.appendChild(back);
   }
+};
+
+// ---------- экран: Настройки профиля ----------
+SCREEN_RENDERERS.psettings = async function () {
+  const root = $('screen-psettings');
+  root.innerHTML = '';
+  const mode = state.psettingMode || 'lang';
+  const titles = { lang: 'Язык', avatar: 'Аватар', deco: 'Украшение аватара', frame: 'Цвет обводки', bg: 'Фон профиля' };
+  root.appendChild(el('div', 'screen-title', titles[mode] || 'Настройки'));
+  const back = el('button','btn glass','НАЗАД'); back.style.marginTop = '8px';
+  back.addEventListener('click', () => showScreen('profile'));
+  const finish = () => { root.appendChild(back); };
+  const applyUpd = async (fields) => {
+    const r = await api('POST','/api/user/update', fields);
+    if (r.status === 200 && r.body.ok) { Object.assign(state.user, fields); if (fields.avatar !== undefined) state.user.avatar = fields.avatar; toast('Сохранено', 'success'); return true; }
+    toastError(r.body); return false;
+  };
+  if (DEMO) { root.appendChild(emptyState(icon('shield',32), 'Демо-режим')); finish(); return; }
+  let catalog = state._catalog;
+  if (!catalog) {
+    try { const {body} = await api('GET','/api/profile/catalog'); if (body && body.ok) { catalog = body; state._catalog = body; } } catch(e){}
+  }
+  const isPremium = !!(catalog && catalog.premium) || (state.user.premium_until && state.user.premium_until > Math.floor(Date.now()/1000));
+  if (mode === 'lang') {
+    [['ru','Русский'],['en','English']].forEach(([code,label]) => {
+      const b = banner({ icon: icon('globe',22), title: label, sub: (state.user.lang === code ? 'Выбран' : ''), noChevron: true });
+      const ch = b.querySelector('.chev'); if (ch) ch.remove();
+      b.style.cursor = 'pointer';
+      b.addEventListener('click', async () => { if (await applyUpd({lang: code})) SCREEN_RENDERERS.psettings(); });
+      root.appendChild(b);
+    });
+  } else if (mode === 'avatar') {
+    const prev = el('div','glass',''); prev.style.cssText = 'padding:18px;display:flex;flex-direction:column;align-items:center;gap:12px';
+    prev.appendChild(avatarEl(state.user, 96));
+    const hint = el('div',''); hint.style.cssText = 'font-size:12px;color:var(--muted);text-align:center;line-height:1.5';
+    hint.textContent = 'Картинка — всем. Анимированный аватар (GIF/видео до 10 сек и 15 МБ) — только с премиумом.';
+    prev.appendChild(hint);
+    const inp = el('input','input',''); inp.type = 'file'; inp.accept = 'image/*,video/mp4';
+    const btn = el('button','btn primary','ЗАГРУЗИТЬ АВАТАР');
+    btn.addEventListener('click', async () => {
+      const f = inp.files && inp.files[0]; if (!f) { toast('Выберите файл'); return; }
+      btn.disabled = true;
+      try {
+        const up = await uploadMediaFile(f, '/api/avatar/upload');
+        if (up.status === 200 && up.body.ok && await applyUpd({avatar: up.body.url})) SCREEN_RENDERERS.psettings();
+        else if (up.status !== 200 || !up.body.ok) toastError(up.body);
+      } catch(e){ toast('Ошибка соединения'); }
+      btn.disabled = false;
+    });
+    prev.appendChild(inp); prev.appendChild(btn);
+    root.appendChild(prev);
+  } else if (mode === 'deco') {
+    const decos = (catalog && catalog.decos) || [];
+    if (!decos.length) {
+      root.appendChild(emptyState(icon('palette',32), 'Украшения пока недоступны: в репозитории нет файлов украшений (нужны assets/deco/*)'));
+    } else {
+      const owned = (catalog && catalog.owned) || [];
+      const g = el('div','grid2','');
+      decos.forEach(dc => {
+        const c = el('div','glass',''); c.style.cssText = 'padding:12px;display:flex;flex-direction:column;gap:8px;align-items:center;text-align:center';
+        const prevWrap = el('div',''); prevWrap.style.cssText = 'position:relative';
+        prevWrap.appendChild(avatarEl(state.user, 72));
+        if (dc.file) { const ov = el('img',''); ov.src = dc.file; ov.alt=''; ov.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none'; prevWrap.appendChild(ov); }
+        c.appendChild(prevWrap);
+        const nm = el('div',''); nm.style.cssText = 'font-weight:700;font-size:14px'; nm.textContent = dc.name || '';
+        c.appendChild(nm);
+        const isOwned = owned.includes(dc.name);
+        const isEquipped = state.user.equipped_deco === dc.name;
+        if (dc.premium && !isOwned && !isPremium) {
+          const buy = el('button','btn glass inline compact','КУПИТЬ'); buy.style.alignSelf = 'center';
+          buy.addEventListener('click', () => openPurchaseSheet('Украшение «' + (dc.name||'') + '»', '199'));
+          c.appendChild(buy);
+        } else {
+          const b = el('button','btn ' + (isEquipped ? 'glass' : 'primary') + ' inline compact', isEquipped ? 'СНЯТЬ' : 'НАДЕТЬ'); b.style.alignSelf = 'center';
+          b.addEventListener('click', async () => { if (await applyUpd({equipped_deco: isEquipped ? '' : dc.name})) SCREEN_RENDERERS.psettings(); });
+          c.appendChild(b);
+        }
+        g.appendChild(c);
+      });
+      root.appendChild(g);
+    }
+  } else if (mode === 'frame') {
+    const frames = (catalog && catalog.frames) || [];
+    const owned = (catalog && catalog.owned) || [];
+    const g = el('div','grid2','');
+    frames.forEach(fr => {
+      const c = el('div','glass',''); c.style.cssText = 'padding:12px;display:flex;flex-direction:column;gap:8px;align-items:center;text-align:center';
+      c.appendChild(avatarEl(Object.assign({}, state.user, {equipped_frame_color: fr.key}), 64));
+      const nm = el('div',''); nm.style.cssText = 'font-weight:700;font-size:14px'; nm.textContent = (fr.name || fr.key) + (fr.premium ? ' · Premium' : '');
+      c.appendChild(nm);
+      const locked = fr.premium && !isPremium && !owned.includes(fr.key);
+      if (locked) {
+        const buy = el('button','btn glass inline compact','КУПИТЬ'); buy.style.alignSelf = 'center';
+        buy.addEventListener('click', () => openPurchaseSheet('Обводка «' + (fr.name||fr.key) + '»', '199'));
+        c.appendChild(buy);
+      } else {
+        const isCur = (state.user.equipped_frame_color || 'orange') === fr.key;
+        const b = el('button','btn ' + (isCur ? 'glass' : 'primary') + ' inline compact', isCur ? 'ВЫБРАНО' : 'ВЫБРАТЬ'); b.style.alignSelf = 'center'; b.disabled = isCur;
+        b.addEventListener('click', async () => { if (await applyUpd({equipped_frame_color: fr.key})) SCREEN_RENDERERS.psettings(); });
+        c.appendChild(b);
+      }
+      g.appendChild(c);
+    });
+    root.appendChild(g);
+  } else if (mode === 'bg') {
+    const presets = (catalog && catalog.backgrounds) || [{key:'default'},{key:'neon'},{key:'fire'},{key:'aurora'},{key:'ice'}];
+    const g = el('div','grid2','');
+    presets.forEach(pr => {
+      const c = el('div','glass',''); c.style.cssText = 'padding:10px;display:flex;flex-direction:column;gap:8px;align-items:center;text-align:center';
+      const sw = el('div',''); sw.style.cssText = 'width:100%;aspect-ratio:16/9;border-radius:12px;background:rgba(255,255,255,.06)';
+      if (pr.key && pr.key !== 'default') sw.className = 'bgpreset-' + pr.key;
+      c.appendChild(sw);
+      const nm = el('div',''); nm.style.cssText = 'font-weight:700;font-size:14px'; nm.textContent = pr.key === 'default' ? 'По умолчанию' : pr.key;
+      c.appendChild(nm);
+      const isCur = (state.user.equipped_bg || '') === pr.key || (!state.user.equipped_bg && pr.key === 'default');
+      const b = el('button','btn ' + (isCur ? 'glass' : 'primary') + ' inline compact', isCur ? 'ВЫБРАНО' : 'ВЫБРАТЬ'); b.style.alignSelf = 'center'; b.disabled = isCur;
+      b.addEventListener('click', async () => { if (await applyUpd({equipped_bg: pr.key === 'default' ? '' : pr.key})) SCREEN_RENDERERS.psettings(); });
+      c.appendChild(b);
+      g.appendChild(c);
+    });
+    root.appendChild(g);
+    root.appendChild(makeSection('Свой фон (премиум)'));
+    const upCard = el('div','glass',''); upCard.style.cssText = 'padding:14px;display:flex;flex-direction:column;gap:8px';
+    const hint = el('div',''); hint.style.cssText = 'font-size:12px;color:var(--muted);line-height:1.5';
+    hint.textContent = 'GIF или MP4 до 10 секунд и 15 МБ — только с Flare Premium.';
+    upCard.appendChild(hint);
+    const inp = el('input','input',''); inp.type = 'file'; inp.accept = 'image/gif,video/mp4';
+    const btn = el('button','btn primary','ЗАГРУЗИТЬ СВОЙ ФОН');
+    btn.addEventListener('click', async () => {
+      const f = inp.files && inp.files[0]; if (!f) { toast('Выберите файл'); return; }
+      btn.disabled = true;
+      try {
+        const up = await uploadMediaFile(f, '/api/bg/upload');
+        if (up.status === 200 && up.body.ok && await applyUpd({equipped_bg: up.body.url})) SCREEN_RENDERERS.psettings();
+        else if (up.status !== 200 || !up.body.ok) toastError(up.body);
+      } catch(e){ toast('Ошибка соединения'); }
+      btn.disabled = false;
+    });
+    upCard.appendChild(inp); upCard.appendChild(btn);
+    root.appendChild(upCard);
+  }
+  finish();
 };
 
 // ---------- экран: Ещё ----------
@@ -1717,7 +1895,7 @@ SCREEN_RENDERERS.dm = async function () {
         if (!items.length) { searchRes.appendChild(emptyState(icon('user',32), 'Не найдено')); return; }
         items.forEach(u => {
           const row = el('div', 'glass dm-row', '');
-          const _av = dmAvatarEl(u.avatar, u.level, u.is_banned); makePlayerClickable(_av, u.telegram_id); row.appendChild(_av);
+          const _av = dmAvatarEl(u.avatar, u.level, u.is_banned, u.equipped_frame_color); makePlayerClickable(_av, u.telegram_id); row.appendChild(_av);
           const b = el('div', 'dm-body', '');
           const nm = el('div', 'dm-name', ''); nm.textContent = u.is_banned ? 'Игрок заблокирован' : (u.nick || '—');
           const sb = el('div', '', ''); sb.style.cssText = 'font-size:12px;color:var(--muted)'; sb.textContent = u.is_banned ? 'заблокирован · ID ' + (u.short_id || '—') : 'ID ' + (u.short_id || '—');
@@ -1740,7 +1918,7 @@ SCREEN_RENDERERS.dm = async function () {
   if (!threads.length) listBox.appendChild(emptyState(icon('chat',32), 'Чатов пока нет. Найдите игрока выше.'));
   threads.forEach(th => {
     const row = el('div', 'glass dm-row', '');
-    const _av2 = dmAvatarEl(th.other_avatar, th.other_level, th.other_is_banned); makePlayerClickable(_av2, th.other_id); row.appendChild(_av2);
+    const _av2 = dmAvatarEl(th.other_avatar, th.other_level, th.other_is_banned, th.other_frame_color); makePlayerClickable(_av2, th.other_id); row.appendChild(_av2);
     const b = el('div', 'dm-body', '');
     const nm = el('div', 'dm-name', ''); nm.textContent = th.other_is_banned ? 'Игрок заблокирован' : (th.other_nick || '—');
     const lt = el('div', 'dm-last', ''); lt.textContent = th.other_is_banned ? 'заблокирован' : (th.last_text || 'Нет сообщений');
@@ -1759,7 +1937,7 @@ SCREEN_RENDERERS.dm = async function () {
     listBox.appendChild(row);
   });
 };
-function dmAvatarEl(avatar, level, banned) {
+function dmAvatarEl(avatar, level, banned, frameColor) {
   const wrap = el('div', ''); wrap.style.cssText = 'position:relative;width:48px;height:48px;flex:0 0 48px';
   if (banned) {
     const ph = el('div', ''); ph.style.cssText = 'width:48px;height:48px;border-radius:29%;background:rgba(255,255,255,.08);border:2px solid rgba(255,255,255,.15);display:flex;align-items:center;justify-content:center;color:var(--red)';
@@ -1767,9 +1945,7 @@ function dmAvatarEl(avatar, level, banned) {
     wrap.appendChild(ph);
     return wrap;
   }
-  const img = el('img', ''); img.src = avatar || 'assets/avatar/flare-faceit-avatar.png';
-  img.style.cssText = 'width:48px;height:48px;border-radius:29%;object-fit:cover;border:2px solid rgba(255,255,255,.2)';
-  wrap.appendChild(img);
+  wrap.appendChild(avatarEl({ avatar, equipped_frame_color: frameColor || '' }, 48));
   if (level) {
     const li = el('img', ''); li.src = levelIcon(level);
     li.style.cssText = 'position:absolute;right:1px;bottom:1px;width:17px;height:17px;pointer-events:none';
@@ -2063,9 +2239,9 @@ function playerCard(p) {
   const pc = el('div', 'player-card', '');
   pc.style.backgroundImage = 'url(assets/avatar/flare-faceit-avatar.png)';
   const aw = el('div', 'avatar-wrap', '');
-  const avImg = el('img', 'avatar', ''); avImg.src = p.avatar || 'assets/avatar/flare-faceit-avatar.png'; avImg.alt = '';
+  aw.appendChild(avatarEl(p, 48));
   const lv = el('img', 'level-icon', ''); lv.src = levelIcon(p.level || 1); lv.alt = '';
-  aw.appendChild(avImg); aw.appendChild(lv); pc.appendChild(aw);
+  aw.appendChild(lv); pc.appendChild(aw);
   const mid = el('div', ''); mid.style.cssText = 'flex:1;min-width:0';
   const nm = el('div', 'name', ''); nm.textContent = p.nick || p.name || '—';
   const el2 = el('div', 'elo', ''); el2.textContent = (p.elo || 0) + ' ELO';
@@ -2080,9 +2256,9 @@ function teamListEl(players, title) {
     const pc = el('div', 'player-card', '');
     pc.style.backgroundImage = 'url(assets/avatar/flare-faceit-avatar.png)';
     const aw = el('div', 'avatar-wrap', '');
-    const avImg = el('img', 'avatar', ''); avImg.src = p.avatar || 'assets/avatar/flare-faceit-avatar.png'; avImg.alt = '';
+    aw.appendChild(avatarEl(p, 48));
     const lv = el('img', 'level-icon', ''); lv.src = levelIcon(p.level || 1); lv.alt = '';
-    aw.appendChild(avImg); aw.appendChild(lv); pc.appendChild(aw);
+    aw.appendChild(lv); pc.appendChild(aw);
     const mid = el('div', ''); mid.style.cssText = 'flex:1;min-width:0';
     const nm = el('div', 'name', ''); nm.textContent = p.nick || '—';
     const el2 = el('div', 'elo', ''); el2.textContent = (p.elo || 0) + ' ELO';
