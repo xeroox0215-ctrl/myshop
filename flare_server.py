@@ -87,6 +87,21 @@ def close_db(e=None):
         db.close()
 
 
+def _mark_test_users(conn):
+    """Помечает тестовые аккаунты (Test*, боты и фикстуры тестов). Идемпотентно, ничего не удаляет."""
+    for cond in (
+        "nick LIKE 'Test%'",
+        "is_bot = 1",
+        "telegram_id IN (201,301,302,501,502,503,500001,500002,500003,500004,601,602,603,604,605,606,607,608,609,610,611,612,613,614,615,616,617,618,619,620,701,702,703,704,705,711,712,713,714,715,716,717,718,719,720,801,802,811,831,841,910001,921641,927880,979481,981166,989453,999001,999002)",
+    ):
+        conn.execute("UPDATE users SET is_test=1 WHERE " + cond)
+
+
+def _test_filter(alias="u"):
+    """Условие «не тестовый пользователь» для запросов к users."""
+    return f"COALESCE({alias}.is_test,0)=0"
+
+
 def init_db():
     os.makedirs(DATA_DIR, exist_ok=True)
     conn = sqlite3.connect(DB_PATH, timeout=30)
@@ -120,14 +135,17 @@ def init_db():
         conn.commit()
     except Exception:
         pass
-    # config defaults
-    for k, v in CONFIG_DEFAULTS.items():
-        conn.execute("INSERT OR IGNORE INTO config(key,value) VALUES(?,?)", (k, v))
-    # developer_ids не должен быть пустым: главный разработчик всегда в списке по умолчанию
-    _dv = conn.execute("SELECT value FROM config WHERE key='developer_ids'").fetchone()
-    if not _dv or not str(_dv[0] or "").strip():
-        conn.execute("INSERT INTO config(key,value) VALUES('developer_ids','1494459013') ON CONFLICT(key) DO UPDATE SET value='1494459013'")
-    conn.commit()
+    try:
+        conn.execute("ALTER TABLE users ADD COLUMN is_test INTEGER DEFAULT 0")
+        conn.commit()
+    except Exception:
+        pass
+    # помечаем тестовые аккаунты (идемпотентно) — без удаления данных
+    try:
+        _mark_test_users(conn)
+        conn.commit()
+    except Exception:
+        pass
     conn.close()
 
 
@@ -941,7 +959,7 @@ def me():
     st = db.execute("SELECT * FROM user_stats WHERE user_id=?", (tid,)).fetchone()
     ms = db.execute("SELECT map,matches,wins FROM map_stats WHERE user_id=?", (tid,)).fetchall()
     notif_count = db.execute("SELECT COUNT(*) c FROM notifications WHERE user_id=? AND read=0", (tid,)).fetchone()["c"]
-    search_count = db.execute("SELECT COUNT(*) c FROM matches WHERE status IN ('searching','found')").fetchone()["c"]
+    search_count = db.execute("SELECT COUNT(*) c FROM matches WHERE status IN ('searching','found') AND is_test=0").fetchone()["c"]
     # активные бан/мут — для серой кнопки «Играть» и деталей на главном экране
     ban_row = db.execute("SELECT reason,duration,expires_at,ts FROM bans WHERE user_id=? AND status='active' ORDER BY ts DESC LIMIT 1", (tid,)).fetchone()
     mute_row = db.execute("SELECT reason,expires_at,ts FROM mutes WHERE user_id=? AND (expires_at=0 OR expires_at>?) ORDER BY ts DESC LIMIT 1", (tid, int(time.time()))).fetchone()
@@ -988,7 +1006,7 @@ def user_profile(uid):
     tid = auth[0][0]
     db = get_db()
     row = db.execute("SELECT * FROM users WHERE telegram_id=?", (uid,)).fetchone()
-    if not row:
+    if not row or row["is_test"]:
         return _json(False, error="not_found"), 404
     st = db.execute("SELECT * FROM user_stats WHERE user_id=?", (uid,)).fetchone()
     ms = db.execute("SELECT map,matches,wins FROM map_stats WHERE user_id=?", (uid,)).fetchall()
@@ -1212,7 +1230,7 @@ def rating():
     if isinstance(auth[1], tuple):
         return auth[1]
     db = get_db()
-    rows = db.execute("SELECT * FROM users WHERE COALESCE(is_bot,0)=0 ORDER BY elo DESC LIMIT 100").fetchall()
+    rows = db.execute("SELECT * FROM users WHERE COALESCE(is_bot,0)=0 AND COALESCE(is_test,0)=0 ORDER BY elo DESC LIMIT 100").fetchall()
     out = []
     for r in rows:
         st = db.execute("SELECT matches,wins,kills,deaths FROM user_stats WHERE user_id=?", (r["telegram_id"],)).fetchone()
@@ -1450,12 +1468,12 @@ def match_join():
     active = db.execute("SELECT 1 FROM matches WHERE status NOT IN ('finished','cancelled') AND (team1_ids LIKE ? OR team2_ids LIKE ?)", (f"%{tid}%", f"%{tid}%")).fetchone()
     if active:
         return _json(False, error="already_in_match"), 409
-    # find existing searching match with same mode and space
-    m = db.execute("SELECT * FROM matches WHERE status='searching' AND mode=? ORDER BY id DESC LIMIT 1", (mode,)).fetchone()
+    # find existing searching (not test) match with same mode and space
+    m = db.execute("SELECT * FROM matches WHERE status='searching' AND mode=? AND is_test=0 ORDER BY id DESC LIMIT 1", (mode,)).fetchone()
     if not m:
-        db.execute("INSERT INTO matches(mode,status,created_at,team1_ids,team2_ids) VALUES(?,?,?,?,?)", (mode, "searching", int(time.time()), "[]", "[]"))
+        db.execute("INSERT INTO matches(mode,status,created_at,team1_ids,team2_ids) VALUES(?,?,?,?,?,0)", (mode, "searching", int(time.time()), "[]", "[]"))
         db.commit()
-        m = db.execute("SELECT * FROM matches WHERE status='searching' AND mode=? ORDER BY id DESC LIMIT 1", (mode,)).fetchone()
+        m = db.execute("SELECT * FROM matches WHERE status='searching' AND mode=? AND is_test=0 ORDER BY id DESC LIMIT 1", (mode,)).fetchone()
     t1 = json.loads(m["team1_ids"] or "[]")
     t2 = json.loads(m["team2_ids"] or "[]")
     if tid in t1 or tid in t2:
@@ -1473,10 +1491,9 @@ def match_join():
         t2.append(tid)
     else:
         # create new match
-        db.execute("INSERT INTO matches(mode,status,created_at,team1_ids,team2_ids) VALUES(?,?,?,?,?)", (mode, "searching", int(time.time()), json.dumps([tid]), "[]"))
+        db.execute("INSERT INTO matches(mode,status,created_at,team1_ids,team2_ids,is_test) VALUES(?,?,?,?,?,0)", (mode, "searching", int(time.time()), json.dumps([tid]), "[]"))
         db.commit()
-        m = db.execute("SELECT * FROM matches WHERE status='searching' AND mode=? ORDER BY id DESC LIMIT 1", (mode,)).fetchone()
-        t1 = [tid]; t2 = []
+        m = db.execute("SELECT * FROM matches WHERE status='searching' AND mode=? AND is_test=0 ORDER BY id DESC LIMIT 1", (mode,)).fetchone()
     now = int(time.time())
     queued = json.loads(m["queued_at"] or "{}")
     if str(tid) not in queued:
