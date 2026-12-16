@@ -3639,11 +3639,6 @@ def _detect_image_type(data):
     return None
 
 
-# register upload serving in main.py via static? We'll add route in main.py.
-bp.add_url_rule  # placeholder
-""" end """
-
-
 # ---- background scheduler (timers persist via DB) ----
 def _bg_conn():
     c = sqlite3.connect(DB_PATH, timeout=30)

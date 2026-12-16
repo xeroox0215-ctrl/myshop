@@ -84,7 +84,10 @@ def main():
     m = b.get("match") or {}
     mid9 = m.get("id"); mids.append(mid9)
     step("admin creates with_admin match (admin in either team)", ok(s, b) and ADMIN in ((m.get("team1") or []) + (m.get("team2") or [])))
-    step("9 bots + admin = 10", len((m.get("team1") or []) + (m.get("team2") or [])) == 10)
+    # боты подключаются по одному через фоновый _bot_step — ждём 10 участников, а не снапшот сразу после создания
+    started = wait_status(mid9, {"found", "confirming", "mapvote", "side", "host", "running", "helper", "finished"}, 120)
+    step("9 bots + admin = 10", len((started.get("team1") or []) + (started.get("team2") or [])) == 10)
+    step("admin is in the 10-player test match", ADMIN in ((started.get("team1") or []) + (started.get("team2") or [])))
     failed = [n for n, c in results if not c]
     print(f"\nTotal steps: {len(results)}, failed: {len(failed)}")
     if failed:
