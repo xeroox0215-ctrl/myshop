@@ -4250,7 +4250,6 @@ async function fetchMyMatch() {
 }
 function playerCard(p) {
   const pc = el('div', 'player-card', '');
-  pc.style.backgroundImage = 'url(assets/avatar/flare-faceit-avatar.png)';
   const aw = el('div', 'avatar-wrap', '');
   aw.appendChild(avatarEl(p, 48));
   const lv = el('img', 'level-icon', ''); lv.src = levelIcon(p.level || 1); lv.alt = '';
@@ -4285,7 +4284,6 @@ function teamListEl(players, title, hostId, confirmedIds) {
     const isHost = hostId != null && String(p.telegram_id) === String(hostId);
     const pc = el('div', 'player-card', '');
     if (isHost) pc.style.borderColor = 'var(--amber)';
-    pc.style.backgroundImage = 'url(assets/avatar/flare-faceit-avatar.png)';
     const aw = el('div', 'avatar-wrap', '');
     aw.appendChild(avatarEl(p, 48));
     const lv = el('img', 'level-icon', ''); lv.src = levelIcon(p.level || 1); lv.alt = '';

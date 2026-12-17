@@ -251,10 +251,12 @@ input[type="file"]::-webkit-file-upload-button {
 
 /* ---------- карточка игрока ---------- */
 .player-card {
-  position: relative; height: 66px; border-radius: 18px; overflow: hidden;
-  background: var(--glass-bg); border: 1px solid var(--glass-border);
+  position: relative; height: 66px; border-radius: 12px; overflow: hidden;
+  background: rgba(10, 9, 12, 0.55); border: 1px solid var(--glass-border);
   display: flex; align-items: center; gap: 12px; padding: 0 14px;
-  background-size: cover; background-position: center;
+  background-image: repeating-linear-gradient(45deg, rgba(255,122,26,.06) 0, rgba(255,122,26,.06) 4px, transparent 4px, transparent 8px);
+  background-size: 16px 16px;
+  contain: layout paint style;
 }
 .player-card::before {
   content: ''; position: absolute; inset: 0;
@@ -273,7 +275,7 @@ input[type="file"]::-webkit-file-upload-button {
 }
 .player-card .deco {
   position: absolute; inset: -24%; width: 148%; height: 148%;
-  object-fit: contain; pointer-events: none; mix-blend-mode: screen;
+  object-fit: contain; pointer-events: none;
 }
 .player-card .name { font-weight: 700; font-size: 16px; line-height: 1.15; overflow-wrap: anywhere; }
 .player-card .elo { font-weight: 800; font-size: 13px; color: var(--accent); margin-top: 2px; }
