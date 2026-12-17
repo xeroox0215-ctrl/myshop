@@ -580,3 +580,75 @@ input[type="file"]::-webkit-file-upload-button {
 .tile-label { font-size: 10px !important; color: var(--muted); font-weight: 800 !important; text-transform: uppercase; letter-spacing: .12em; }
 .tile-value { font-weight: 900 !important; font-size: 20px !important; font-variant-numeric: tabular-nums; }
 .search-count-label, .search-sub { font-weight: 700; }
+
+/* ================= v26 · Flare redesign pass ================= */
+/* Дисплейный шрифт: Unbounded (кириллица) — заголовки, крупные числа, кнопка ИГРАТЬ.
+   Тело остаётся Onest. Один смелый ход — типографика, остальное сдержанно. */
+:root { --font-display: 'Unbounded', 'Onest', system-ui, sans-serif; }
+
+.screen-title {
+  font-family: var(--font-display);
+  font-style: normal;
+  font-weight: 900;
+  font-size: 24px;
+  letter-spacing: .02em;
+  text-transform: uppercase;
+  line-height: 1.1;
+}
+.screen-title::after { height: 3px; border-radius: 2px; }
+
+/* крупные числа — дисплейный шрифт */
+.tile-value, .tb-elo, #tb-elo, [data-balance-f],
+.search-count-num, .search-count-num span, .elo, .search-elo,
+.kd-num, .big-num {
+  font-family: var(--font-display);
+  font-weight: 700;
+  letter-spacing: .01em;
+}
+#tb-elo, .tb-elo { font-size: 14px; font-weight: 700; }
+
+/* кнопка ИГРАТЬ — дисплейная */
+.play-main span, .btn.play-main span {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 15px;
+  letter-spacing: .18em;
+}
+
+/* навигация: активный пункт — янтарное свечение */
+.nav-item { position: relative; transition: color .15s ease; }
+.nav-item.active { color: var(--accent); }
+.nav-item.active::before {
+  content: '';
+  position: absolute; inset: -6px -10px;
+  border-radius: 18px;
+  background: radial-gradient(60% 60% at 50% 60%, rgba(255,122,26,.22), transparent 70%);
+  pointer-events: none;
+  z-index: -1;
+}
+
+/* стекло: тонкий внутренний блик */
+.glass {
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 8px 24px rgba(0,0,0,.35);
+}
+
+/* тосты: появление снизу */
+#toast, .toast {
+  animation: toastIn .22s cubic-bezier(.2,.9,.3,1.2) !important;
+}
+@keyframes toastIn { from { opacity: 0; transform: translateY(14px) scale(.96); } to { opacity: 1; transform: none; } }
+
+/* фокус и скроллбар */
+button:focus-visible, input:focus-visible, textarea:focus-visible {
+  outline: 2px solid rgba(255,122,26,.7);
+  outline-offset: 2px;
+}
+::-webkit-scrollbar { width: 4px; }
+::-webkit-scrollbar-thumb { background: rgba(255,122,26,.35); border-radius: 2px; }
+::-webkit-scrollbar-track { background: transparent; }
+
+/* уважение к reduced-motion */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+  .ember { display: none !important; }
+}
