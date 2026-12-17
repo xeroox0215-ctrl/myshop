@@ -744,6 +744,14 @@ def rate_limit(key, window_sec, max_count):
 # ---- blueprint ----
 bp = Blueprint("flare", __name__)
 
+CODE_VERSION = "v35"
+
+
+@bp.route("/api/version")
+def api_version():
+    """Версия кода: клиент сверяет и при расхождении сбрасывает кеш (reload)."""
+    return _json(True, version=CODE_VERSION, ts=int(time.time()))
+
 
 def _json(ok=True, **kw):
     d = {"ok": ok}

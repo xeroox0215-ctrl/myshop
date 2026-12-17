@@ -791,6 +791,7 @@ async function loadMe() {
       updateTopbar();
       saveUserSnapshot();
       state._meFails = 0;
+      try { if (!state._verChecked) { state._verChecked = true; versionGate(); } } catch (e) {}
       // re-render current screen
       try { renderScreen(state.currentScreen); } catch (renderErr) { console.warn('render after loadMe failed', renderErr); try { renderScreen(state.currentScreen); } catch (e2) {} }
     }
@@ -4100,7 +4101,12 @@ function tickCountdowns() {
 }
 setInterval(() => { if (!document.hidden) tickCountdowns(); }, 1000);
 // видео-фоны иногда встают на паузу в WebView — тихо поднимаем их, без морганий
-setInterval(() => { if (!document.hidden) document.querySelectorAll('video.card-bg-video').forEach(v => { if (v.paused) { try { const p = v.play(); if (p && p.catch) p.catch(() => {}); } catch (e) {} } }); }, 3000);
+setInterval(() => { if (!document.hidden) document.querySelectorAll('video.card-bg-video').forEach(v => {
+  try {
+    if (v.readyState === 0 && v.src && !v.dataset.reloading) { v.dataset.reloading = '1'; v.load(); }
+    if (v.paused) { const p = v.play(); if (p && p.catch) p.catch(() => {}); }
+  } catch (e) {}
+}); }, 3000);
 
 function stageSig(m) {
   if (!m) return '';
@@ -5138,4 +5144,24 @@ async function init() {
   }, 30000);
 }
 
+// защита от устаревшего кеша: сверяем версию клиента с сервером, при расхождении один раз перезагружаемся
+const CLIENT_VERSION = 'v35';
+async function versionGate() {
+  if (DEMO) return;
+  try {
+    const r = await fetch('/api/version', { cache: 'no-store' });
+    const j = await r.json();
+    const srv = j && j.version;
+    const seen = localStorage.getItem('flare_client_ver');
+    if (srv && seen && seen !== srv) {
+      // новая версия на сервере: чистим локальные кеши и перезагружаемся один раз
+      try { localStorage.setItem('flare_client_ver', srv); } catch (e) {}
+      try { sessionStorage.clear(); } catch (e) {}
+      location.reload();
+    } else if (srv && !seen) {
+      try { localStorage.setItem('flare_client_ver', srv); } catch (e) {}
+    }
+  } catch (e) {}
+}
 document.addEventListener('DOMContentLoaded', init);
+document.addEventListener('DOMContentLoaded', versionGate);
