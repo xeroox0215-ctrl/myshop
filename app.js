@@ -424,7 +424,13 @@ function updateTopbar() {
     if (avSlot.dataset.avKey !== avKey) { avSlot.dataset.avKey = avKey; avSlot.innerHTML = ''; avSlot.appendChild(PlayerAvatar(u, 60)); }
   }
   const tb = $('topbar');
-  if (tb) { tb.querySelectorAll('.card-bg-video').forEach(v => v.remove()); tb.classList.remove('bgpreset-neon','bgpreset-fire','bgpreset-aurora','bgpreset-ice'); tb.style.backgroundImage = ''; applyPlayerBg(tb, u.equipped_bg || ''); }
+  if (tb) { tb.querySelectorAll('.card-bg-video').forEach(v => v.remove()); tb.classList.remove('bgpreset-neon','bgpreset-fire','bgpreset-aurora','bgpreset-ice'); tb.style.backgroundImage = ''; applyPlayerBg(tb, u.equipped_bg || '');
+  if (u.balanceF !== undefined) {
+    const bal = document.getElementById('tb-balance');
+    if (!bal) { const b = el('div',''); b.id = 'tb-balance'; b.style.cssText = 'font-weight:900;font-size:15px;color:var(--amber);display:flex;align-items:center;gap:5px;margin-left:10px'; b.innerHTML = '<span class="f-coin">F</span><span></span>'; b.querySelector('span').textContent = u.balanceF || 0; $('topbar .actions').prepend(b); }
+    else { bal.querySelector('span').textContent = u.balanceF || 0; }
+  }
+  }
   const badge = $('tb-bell-badge');
   badge.textContent = state.notifCount;
   badge.style.display = state.notifCount > 0 ? 'flex' : 'none';
@@ -626,64 +632,103 @@ SCREEN_RENDERERS.home = function () {
   }
 
   // главная кнопка ИГРАТЬ: при активном бане — серая с замком, клик показывает детали бана
-  const isLocked = !DEMO && state.activeBan && state.role !== 'admin' && state.role !== 'developer';
+  const isStaff = state.role === 'admin' || state.role === 'developer';
+  const isLocked = !DEMO && (state.activeBan || state.activeMute) && !isStaff;
+  const activeMuteOnly = !DEMO && !state.activeBan && state.activeMute && !isStaff;
   const _mm = state.myMatch;
-  const playBtn = el('button', 'btn primary', icon('play',20) + ' ' + (_mm ? (_mm.status === 'searching' ? 'ВЕРНУТЬСЯ В ПОДБОР' : 'ВЕРНУТЬСЯ В МАТЧ') : 'ИГРАТЬ'));
-  playBtn.style.marginTop = '4px';
-  if (isLocked) {
-    playBtn.className = 'btn play-locked';
-    playBtn.innerHTML = icon('lock',20) + ' ЗАБАНЕНЫ';
-  }
-  playBtn.addEventListener('click', async () => { haptic();
-    if (state.myMatch) {
-      const fresh = await fetchMyMatch();
-      const st = fresh ? fresh.status : state.myMatch.status;
-      if (fresh) state.myMatch = { id: fresh.id, status: fresh.status, mode: fresh.mode };
-      const dest = { searching:'search', found:'matchfound', confirming:'matchfound', mapvote:'mapvote', side:'side', host:'match', running:'match', helper:'match', finished:'results' }[st];
-      if (dest) { showScreen(dest); return; }
-      state.myMatch = null;
-    }
+  const _playLabel = () => _mm ? (_mm.status === 'searching' ? 'ВЕРНУТЬСЯ В ПОДБОР' : 'ВЕРНУТЬСЯ В МАТЧ') : 'ИГРАТЬ';
+  const playBtn = el('button', 'btn primary play-main', icon('play',22) + '<span>' + _playLabel() + '</span>');
+  playBtn.style.marginTop = '8px';
+  playBtn.style.alignSelf = 'stretch';
+  playBtn.style.width = '100%';
+  playBtn.style.padding = '16px 18px';
+  playBtn.style.fontSize = '17px';
+  playBtn.style.borderRadius = '20px';
+  playBtn.style.background = 'linear-gradient(180deg, rgba(255,255,255,.10), rgba(255,255,255,.04))';
+  playBtn.style.border = '1px solid rgba(255,255,255,.14)';
+  playBtn.style.boxShadow = 'inset 0 1px 0 rgba(255,255,255,.10)';
+  playBtn.style.color = 'var(--text)';
+  playBtn.style.backdropFilter = 'blur(14px) saturate(140%)';
+  playBtn.style.display = 'flex';
+  playBtn.style.alignItems = 'center';
+  playBtn.style.justifyContent = 'center';
+  playBtn.style.gap = '10px';
+  playBtn.style.lineHeight = '1.2';
+  playBtn.style.flex = '0 0 auto';
+  playBtn.addEventListener('click', async () => {
+    haptic();
+    if (!DEMO && state.activeBan) loadMe();
     if (isLocked) {
-      const b = state.activeBan;
+      if (state.activeMute && !state.activeBan) {
+        const mRow = el('div', 'glass', '');
+        mRow.style.cssText = 'padding:16px;font-size:14px;display:flex;flex-direction:column;gap:10px;border-color:rgba(255,179,71,.45)';
+        const t1 = el('div',''); t1.style.fontWeight = '800'; t1.textContent = 'Мут активен';
+        const t2 = el('div',''); t2.style.color = 'var(--muted)'; t2.textContent = 'Причина: ' + (state.activeMute.reason || 'не указана') + ' · Срок: ' + (state.activeMute.expires_at ? new Date(state.activeMute.expires_at * 1000).toLocaleString('ru-RU') : 'навсегда');
+        mRow.appendChild(t1); mRow.appendChild(t2);
+        playBtn._banDetails = mRow;
+        playBtn.after(mRow);
+        mRow.style.display = mRow.style.display === 'none' ? '' : 'none';
+        return;
+      }
+      const b = state.activeBan || state.activeMute;
+      const kindTxt = state.activeBan ? 'Бан активен' : 'Мут активен';
       const untilTxt = b.expires_at ? ('до ' + new Date(b.expires_at * 1000).toLocaleString('ru-RU')) : 'навсегда';
       if (!playBtn._banDetails) {
         const d = el('div', 'glass', '');
-        d.style.cssText = 'padding:12px 14px;font-size:13px;display:flex;flex-direction:column;gap:8px';
-        const t1 = el('div',''); t1.style.fontWeight = '800'; t1.textContent = 'Бан активен';
+        d.style.cssText = 'padding:16px;font-size:14px;display:flex;flex-direction:column;gap:12px;border-color:rgba(255,74,61,.45)';
+        const t1 = el('div',''); t1.style.fontWeight = '800'; t1.textContent = kindTxt;
         const t2 = el('div',''); t2.style.color = 'var(--muted)'; t2.textContent = 'Причина: ' + (b.reason || 'не указана') + ' · Срок: ' + untilTxt;
-        const appeal = el('button','btn glass inline','ОБЖАЛОВАТЬ В ПОДДЕРЖКЕ');
-        appeal.addEventListener('click', () => { state.supportDraft = { subject: 'Обжалование бана', message: 'Прошу рассмотреть бан. Причина бана: ' + (b.reason || '') }; showScreen('support'); });
-        d.appendChild(t1); d.appendChild(t2); d.appendChild(appeal);
+        d.appendChild(t1); d.appendChild(t2);
+        if (state.activeBan) {
+          const appeal = el('button','btn glass','ОБЖАЛОВАТЬ В ПОДДЕРЖКЕ');
+          appeal.style.cssText = 'padding:14px 16px;font-size:15px;border-radius:18px';
+          appeal.addEventListener('click', () => { state.supportDraft = { subject: 'Обжалование бана', message: 'Прошу рассмотреть бан. Причина бана: ' + (b.reason || '') }; showScreen('support'); });
+          d.appendChild(appeal);
+        }
         playBtn._banDetails = d;
         playBtn.after(d);
       }
       playBtn._banDetails.style.display = playBtn._banDetails.style.display === 'none' ? '' : 'none';
       return;
     }
-    if (!DEMO) {
-      try {
-        const r = await api('POST','/api/match/join', { mode: state.mode });
-        if (r.status === 200 && r.body.ok && r.body.match) { state.currentMatchId = r.body.match.id; state.myMatch = { id: r.body.match.id, status: r.body.match.status, mode: r.body.match.mode }; }
-        if (!(r.status === 200 && r.body.ok)) {
-          // Уже в матче/очереди — всё равно открываем поиск: он подтянет актуальное состояние матча
-          if (r.body && r.body.error === 'already_in_match') { showScreen('search'); return; }
-          toastError(r.body);
-          if (r.body && r.body.error === 'banned') loadMe();
-          return;
-        }
-      } catch(e){ toast('Ошибка соединения'); return; }
+    if (!state.myMatch) {
+      playBtn.innerHTML = icon('play',22) + '<span>ИГРАТЬ</span>';
+      playBtn.style.color = '';
+      playBtn.style.background = '';
+      playBtn.style.border = '';
+      playBtn.style.boxShadow = '';
+      playBtn.style.backdropFilter = '';
+      const r0 = await api('POST','/api/match/join', { mode: state.mode });
+      if (r0.status === 200 && r0.body.ok && r0.body.match) {
+        state.myMatch = r0.body.match;
+        state.currentMatchId = r0.body.match.id;
+        showScreen(r0.body.match.status === 'searching' ? 'search' : 'matchfound');
+        return;
+      }
+      toastError(r0.body);
+      if (r0.body && r0.body.error === 'banned') loadMe();
+      return;
     }
-    showScreen('search');
+    const fresh = await fetchMyMatch();
+    const st = fresh ? fresh.status : state.myMatch.status;
+    if (fresh) state.myMatch = { id: fresh.id, status: fresh.status, mode: fresh.mode };
+    const dest = { searching:'search', found:'matchfound', confirming:'matchfound', mapvote:'mapvote', side:'side', host:'match', running:'match', helper:'match', finished:'results' }[st];
+    if (dest) { showScreen(dest); return; }
+    state.myMatch = null;
   });
+  if (isLocked) {
+    playBtn.className = 'btn play-locked';
+    playBtn.innerHTML = icon('lock',22) + '<span>' + (state.activeBan ? 'ЗАБАНЕНЫ' : 'ЗАМУЧЕН') + '</span>';
+    playBtn.style.color = 'var(--muted)';
+  } else if (activeMuteOnly) {
+    playBtn.className = 'btn glass play-main';
+    playBtn.innerHTML = icon('play',22) + '<span>ИГРАТЬ</span>';
+    playBtn.style.color = 'var(--muted)';
+  }
   root.appendChild(playBtn);
-  const sub = el('div', '', '');
-  sub.style.cssText = 'text-align:center;font-size:12px;color:var(--muted);font-weight:500';
-  sub.textContent = 'Режим: ' + state.mode;
-  root.appendChild(sub);
+  root.appendChild(makeSection('Последний матч'));
 
-  // последний матч
   if (DEMO) {
-    root.appendChild(makeSection('Последний матч'));
     const lm = el('div', 'glass', '');
     lm.style.padding = '14px';
     lm.innerHTML =
@@ -697,8 +742,13 @@ SCREEN_RENDERERS.home = function () {
     { const slot = lm.querySelector('.lm-map-slot'); if (slot) slot.appendChild(mapImgEl(DEMO_MATCH.map)); }
     root.appendChild(lm);
   } else {
-    root.appendChild(makeSection('Последний матч'));
     root.appendChild(emptyState(icon('clock',32), 'Матчей пока нет'));
+  }
+  if (isLocked || (state.activeMute && !state.activeBan)) {
+    const why = el('div', '', '');
+    why.style.cssText = 'text-align:center;font-size:12px;color:var(--muted);line-height:1.4;margin-top:6px';
+    why.textContent = (state.activeBan ? 'Игра недоступна из-за активного бана. Нажми «ЗАБАНЕНЫ», чтобы увидеть причину и обжаловать.' : 'Игра недоступна из-за мута. Нажми «ЗАМУЧЕН», чтобы увидеть срок: ' + (state.activeMute.expires_at ? new Date(state.activeMute.expires_at * 1000).toLocaleString('ru-RU') : 'навсегда') + '.');
+    root.appendChild(why);
   }
 };
 
@@ -808,6 +858,60 @@ async function uploadMediaFile(file, path) {
   const ts = localStorage.getItem('flare_test_session'); if (ts) opts.headers['X-Test-Session'] = ts;
   const r = await fetch(API_BASE + path, opts);
   return { status: r.status, body: await r.json().catch(() => ({})) };
+}
+// Прикрепить файл: стеклянная плитка с выпадающим списком + превью (без prompt/alert)
+function attachFileEl(opts) {
+  opts = opts || {};
+  const maxMB = opts.maxMB || 10;
+  const accept = opts.accept || 'image/*';
+  const label = opts.label || 'Прикрепить файл';
+  const hint = opts.hint || '';
+  const wrap = el('div', '', '');
+  wrap.style.cssText = 'display:flex;flex-direction:column;gap:8px;width:100%';
+  const input = document.createElement('input');
+  input.type = 'file'; input.accept = accept; input.style.display = 'none';
+  const tile = el('div', 'banner', '');
+  tile.style.cursor = 'pointer';
+  tile.style.background = 'linear-gradient(180deg, rgba(255,255,255,.10), rgba(255,255,255,.04))';
+  tile.style.border = '1px solid rgba(255,255,255,.14)';
+  tile.style.borderRadius = '18px';
+  const tileIcon = el('div', 'tile', '');
+  tileIcon.style.cssText = 'display:flex;align-items:center;justify-content:center;width:44px;height:44px;border-radius:14px;background:rgba(0,0,0,.35);border:1px solid rgba(255,255,255,.1);color:var(--accent)';
+  tileIcon.innerHTML = icon('upload', 22);
+  const body = el('div', 'body', '');
+  const t = el('div', 'title', ''); t.textContent = label;
+  body.appendChild(t);
+  if (hint) { const s = el('div', 'sub', ''); s.textContent = hint; body.appendChild(s); }
+  const right = el('div', 'right', ''); right.innerHTML = icon('chevron-right', 18);
+  tile.appendChild(tileIcon); tile.appendChild(body); tile.appendChild(right);
+  const preview = el('div', '', '');
+  preview.style.cssText = 'display:none;align-items:center;gap:10px;padding:10px;border-radius:14px;border:1px solid rgba(255,255,255,.12);background:rgba(0,0,0,.25)';
+  const pvImg = el('img', '', ''); pvImg.style.cssText = 'width:56px;height:56px;border-radius:12px;object-fit:cover;background:#000';
+  const pvInfo = el('div', '', '');
+  pvInfo.style.cssText = 'flex:1;min-width:0;font-size:13px;line-height:1.35';
+  const pvName = el('div',''); pvName.style.fontWeight = '800'; pvName.style.overflowWrap = 'anywhere';
+  const pvSize = el('div',''); pvSize.style.color = 'var(--muted)';
+  pvInfo.appendChild(pvName); pvInfo.appendChild(pvSize);
+  preview.appendChild(pvImg); preview.appendChild(pvInfo);
+  const clear = el('button', 'btn glass inline compact', 'УБРАТЬ');
+  clear.style.cssText = 'padding:10px 14px;font-size:13px';
+  let chosen = null;
+  const reset = () => { chosen = null; preview.style.display = 'none'; preview.removeChild(pvImg); preview.removeChild(pvInfo); preview.removeChild(clear); wrap.insertBefore(preview, tile.nextSibling); };
+  input.addEventListener('change', () => {
+    const f = input.files && input.files[0];
+    if (!f) return;
+    if (f.size > maxMB * 1024 * 1024) { toast('Файл больше ' + maxMB + ' МБ'); input.value = ''; return; }
+    chosen = f;
+    pvImg.src = URL.createObjectURL(f);
+    pvName.textContent = f.name || 'файл';
+    pvSize.textContent = (f.size / 1048576).toFixed(2) + ' МБ · ' + (f.type || 'файл');
+    preview.style.display = 'flex';
+    preview.appendChild(pvImg); preview.appendChild(pvInfo); preview.appendChild(clear);
+  });
+  clear.addEventListener('click', () => { input.value = ''; reset(); });
+  tile.addEventListener('click', () => input.click());
+  wrap.appendChild(tile); wrap.appendChild(input);
+  return { root: wrap, getFile: () => chosen, input };
 }
 function makePlayerClickable(elm, uid) {
   if (!elm || !uid || DEMO) return;
@@ -1055,38 +1159,58 @@ SCREEN_RENDERERS.profile = async function () {
   const card = el('div', 'glass', '');
   card.style.cssText = 'padding:16px;background-size:cover;background-position:center;background-image:url(assets/avatar/flare-faceit-avatar.png)';
   // overlay
-  const overlay = 'linear-gradient(120deg, rgba(6,5,7,.9) 0, rgba(6,5,7,.5) 100%)';
+  const overlay = 'linear-gradient(90deg, rgba(6,5,7,.94) 0%, rgba(6,5,7,.82) 42%, rgba(6,5,7,.35) 72%, rgba(6,5,7,.55) 100%)';
   card.style.backgroundImage = overlay + ', linear-gradient(135deg, rgba(255,122,26,.14), rgba(255,255,255,.03) 55%, rgba(0,0,0,.25))';
+  card.style.position = 'relative';
+  card.style.isolation = 'isolate';
   {
     const bgv = u.equipped_bg || (state.user && state.user.equipped_bg) || '';
     if (bgv && ['neon','fire','aurora','ice'].includes(bgv)) card.classList.add('bgpreset-' + bgv);
     else if (bgv && bgv.indexOf('/uploads/') === 0 && !/\.mp4($|\?)/i.test(bgv)) card.style.backgroundImage = overlay + ', url(' + bgv + ')';
-    else if (bgv && /\.mp4($|\?)/i.test(bgv)) { const _bv = el('video','card-bg-video'); _bv.src = bgv; _bv.poster = 'assets/avatar/flare-faceit-avatar.png'; _bv.autoplay = true; _bv.loop = true; _bv.muted = true; _bv.playsInline = true; card.style.overflow = 'hidden'; card.prepend(_bv); }
+    else if (bgv && /\.mp4($|\?)/i.test(bgv)) { const _bv = el('video','card-bg-video'); _bv.src = bgv; _bv.poster = 'assets/avatar/flare-faceit-avatar.png'; _bv.autoplay = true; _bv.loop = true; _bv.muted = true; _bv.playsInline = true; _bv.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.45;z-index:0'; card.style.overflow = 'hidden'; card.prepend(_bv); }
+    else if (bgv && bgv.indexOf('/uploads/') === 0) {
+      // изображение-фон: затемняем и НЕ перекрываем текст — текст получает свою плашку
+      card.style.backgroundImage = overlay + ', url(' + bgv + ')';
+      card.style.backgroundSize = 'cover';
+      card.style.backgroundPosition = 'center';
+    }
   }
   {
+    const txtLayer = el('div',''); txtLayer.style.cssText = 'position:relative;z-index:1';
     const rowEl = el('div',''); rowEl.style.cssText = 'display:flex;gap:14px;align-items:center';
     const avEl = avatarEl(u, 84);
-    const bodyEl = el('div',''); bodyEl.style.cssText = 'flex:1;min-width:0';
-    const nmEl = el('div',''); nmEl.style.cssText = 'font-weight:800;font-size:18px;overflow-wrap:anywhere'; nmEl.textContent = u.name || '—';
-    const idEl = el('div',''); idEl.style.cssText = 'font-size:12px;color:var(--muted);margin-top:2px'; idEl.textContent = 'ID ' + (u.id || '—');
-    const eloRow = el('div',''); eloRow.style.cssText = 'display:flex;align-items:center;gap:6px;margin-top:6px';
+    const bodyEl = el('div',''); bodyEl.style.cssText = 'flex:1;min-width:0;text-shadow:0 1px 3px rgba(0,0,0,.95)';
+    const nmEl = el('div',''); nmEl.style.cssText = 'font-weight:800;font-size:18px;overflow-wrap:anywhere;text-shadow:0 1px 3px rgba(0,0,0,.9)'; nmEl.textContent = u.name || '—';
+    const idEl = el('div',''); idEl.style.cssText = 'font-size:12px;color:#D8D2CB;margin-top:2px;text-shadow:0 1px 2px rgba(0,0,0,.9)'; idEl.textContent = 'ID ' + (u.id || '—');
+    const eloRow = el('div',''); eloRow.style.cssText = 'display:flex;align-items:center;gap:6px;margin-top:6px;text-shadow:0 1px 2px rgba(0,0,0,.9)';
     eloRow.innerHTML = '<img src="' + levelIcon(u.level) + '" style="width:22px;height:22px">';
     const eloEl = el('span',''); eloEl.style.cssText = 'font-weight:900;font-size:20px;color:var(--accent);font-variant-numeric:tabular-nums'; eloEl.textContent = String(u.elo || 0);
     eloRow.appendChild(eloEl);
     bodyEl.appendChild(nmEl); bodyEl.appendChild(idEl); bodyEl.appendChild(eloRow);
     rowEl.appendChild(avEl); rowEl.appendChild(bodyEl);
-    card.appendChild(rowEl);
+    txtLayer.appendChild(rowEl);
   }
   if (viewBlockedByMe) {
-    const bl = el('div',''); bl.style.cssText = 'font-size:11px;font-weight:800;color:var(--red);margin-bottom:8px;text-transform:uppercase;letter-spacing:.06em';
+    const bl = el('div',''); bl.style.cssText = 'font-size:11px;font-weight:800;color:var(--red);margin-bottom:8px;text-transform:uppercase;letter-spacing:.06em;position:relative;z-index:1';
     bl.textContent = 'Он заблокирован у вас';
     card.prepend(bl);
   }
+  // затемнение слева + подложка под текстом: текст читается на любом фоне
+  const shade = el('div', '', '');
+  shade.style.cssText = 'position:absolute;inset:0;border-radius:inherit;background:linear-gradient(90deg, rgba(6,5,7,.95) 0%, rgba(6,5,7,.88) 40%, rgba(6,5,7,.55) 72%, rgba(6,5,7,.8) 100%);pointer-events:none;z-index:0';
+  card.appendChild(shade);
+  const txtCard = el('div', 'glass', '');
+  txtCard.style.cssText = 'position:absolute;left:14px;right:14px;top:14px;padding:14px;border-radius:18px;background:rgba(6,5,7,.72);backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.10);z-index:2';
+  card.appendChild(txtCard);
+  txtCard.appendChild(txtLayer);
+  // баннер-оверлей для забаненного: поверх текста, но ниже нативных кнопок
   var _bannedOverlay = null;
   if (isBannedView) {
     const avImg = card.querySelector('img');
     if (avImg) avImg.style.filter = 'grayscale(1) brightness(.6)';
     const ov = el('div', 'glass banned-overlay', '');
+    ov.style.cssText = 'position:absolute;inset:14px;padding:16px;text-align:center;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:10px;z-index:3;pointer-events:auto';
+    ov.dataset.place = 'profile-ban';
     _bannedOverlay = ov;
     const big = el('div', 'banned-big', 'Игрок Заблокирован');
     ov.appendChild(big);
@@ -1095,7 +1219,7 @@ SCREEN_RENDERERS.profile = async function () {
     const detBtn = el('button', 'btn glass inline compact', 'ПОДРОБНОСТИ');
     detBtn.addEventListener('click', () => { det.style.display = det.style.display === 'none' ? '' : 'none'; });
     ov.appendChild(detBtn); ov.appendChild(det);
-    // внизу профиля — после карточки/статистики/карт (см. ниже)
+    ov.addEventListener('click', (e) => e.stopPropagation());
   }
   root.appendChild(card);
 
@@ -1146,7 +1270,7 @@ SCREEN_RENDERERS.profile = async function () {
   const openPS = (mode) => { state.psettingMode = mode; showScreen('psettings'); };
   const settings = [
     { icon: icon('globe',22), title: 'Язык', sub: state.user.lang === 'en' ? 'English' : 'Русский', action: () => openPS('lang') },
-    { icon: icon('camera',22), title: 'Аватар', sub: 'Картинка / премиум-анимация', action: () => openPS('avatar') },
+    { icon: icon('camera',22), title: 'Аватар', sub: 'Поставить фото или анимацию', action: () => openPS('avatar') },
     { icon: icon('palette',22), title: 'Украшение аватара', sub: state.user.equipped_deco || 'Нет', action: () => openPS('deco') },
     { icon: icon('palette',22), title: 'Цвет обводки', sub: FRAME_NAMES[state.user.equipped_frame_color || 'orange'] || 'Оранжевый', action: () => openPS('frame') },
     { icon: icon('palette',22), title: 'Фон профиля', sub: state.user.equipped_bg || 'По умолчанию', action: () => openPS('bg') },
@@ -1381,24 +1505,47 @@ SCREEN_RENDERERS.psettings = async function () {
       root.appendChild(b);
     });
   } else if (mode === 'avatar') {
-    const prev = el('div','glass',''); prev.style.cssText = 'padding:18px;display:flex;flex-direction:column;align-items:center;gap:12px';
-    prev.appendChild(avatarEl(state.user, 96));
+    const prev = el('div','glass',''); prev.style.cssText = 'padding:18px;display:flex;flex-direction:column;align-items:center;gap:14px';
+    const curAv = avatarEl(state.user, 96);
+    prev.appendChild(curAv);
+    const curName = el('div',''); curName.style.cssText = 'font-size:13px;color:var(--muted);text-align:center';
+    curName.textContent = 'Сейчас на аватаре: ' + (state.user.avatar || 'иконка по умолчанию');
+    prev.appendChild(curName);
     const hint = el('div',''); hint.style.cssText = 'font-size:12px;color:var(--muted);text-align:center;line-height:1.5';
-    hint.textContent = 'Картинка — всем. Анимированный аватар (GIF/видео до 10 сек и 15 МБ) — только с премиумом.';
+    hint.textContent = 'Выберите обычное фото или анимированную аватарку. После загрузки применяется автоматически. Картинка — всем; анимация — только с премиумом.';
     prev.appendChild(hint);
-    const avAttach = attachFileEl({accept:'image/*,video/mp4', label:'Прикрепить аватар', maxMB:15, hint:'Картинка до 10 МБ · GIF/MP4 до 15 МБ и 10 сек (премиум)'});
-    const btn = el('button','btn primary','ЗАГРУЗИТЬ АВАТАР');
-    btn.addEventListener('click', async () => {
-      const f = avAttach.getFile(); if (!f) { toast('Выберите файл'); return; }
-      btn.disabled = true;
-      try {
-        const up = await uploadMediaFile(f, '/api/avatar/upload');
-        if (up.status === 200 && up.body.ok && await applyUpd({avatar: up.body.url})) SCREEN_RENDERERS.psettings();
-        else if (up.status !== 200 || !up.body.ok) toastError(up.body);
-      } catch(e){ toast('Ошибка соединения'); }
-      btn.disabled = false;
-    });
-    prev.appendChild(avAttach.root); prev.appendChild(btn);
+    const mkUpload = (accept, label, hintTxt, maxMB, btnLabel, animate) => {
+      const card = el('div','glass',''); card.style.cssText = 'padding:14px;display:flex;flex-direction:column;gap:10px;width:100%';
+      if (animate && !isPremium) {
+        const lock = el('div',''); lock.style.cssText = 'font-size:13px;font-weight:700;color:var(--amber);text-align:center';
+        lock.textContent = 'Нужен Flare Premium — анимированные аватары доступны только с премиумом';
+        const openShop = el('button','btn glass','ОТКРЫТЬ МАГАЗИН');
+        openShop.style.cssText = 'padding:14px 16px;font-size:15px;border-radius:18px;width:100%';
+        openShop.addEventListener('click', () => showScreen('shop'));
+        card.appendChild(lock); card.appendChild(openShop);
+        return card;
+      }
+      const att = attachFileEl({accept: accept, label: label, maxMB: maxMB, hint: hintTxt});
+      const up = el('button','btn primary', btnLabel);
+      up.style.cssText = 'padding:16px;font-size:16px;border-radius:18px;width:100%';
+      up.addEventListener('click', async () => {
+        const f = att.getFile(); if (!f) { toast('Выберите файл'); return; }
+        up.disabled = true;
+        try {
+          const res = await uploadMediaFile(f, '/api/avatar/upload');
+          if (res.status === 200 && res.body.ok && await applyUpd({avatar: res.body.url})) SCREEN_RENDERERS.psettings();
+          else if (res.status !== 200 || !res.body.ok) toastError(res.body);
+        } catch(e){ toast('Ошибка соединения'); }
+        up.disabled = false;
+      });
+      card.appendChild(att.root); card.appendChild(up);
+      return card;
+    };
+    prev.appendChild(mkUpload('image/png,image/jpeg,image/webp', 'Загрузить фото (JPG/PNG/WEBP)', 'До 10 МБ. Обычная аватарка, без премиума', 10, 'ЗАГРУЗИТЬ ОБЫЧНУЮ АВАТАР', false));
+    prev.appendChild(mkUpload('image/gif,video/mp4', 'Анимированный аватар (GIF/MP4)', 'До 15 МБ и 10 секунд · только Flare Premium', 15, 'ЗАГРУЗИТЬ АНИМИРОВАННУЮ АВАТАР', true));
+    const note = el('div',''); note.style.cssText = 'font-size:11px;color:var(--muted);text-align:center;line-height:1.4';
+    note.textContent = 'Применение автоматическое после загрузки: новое фото/анимация сразу видно в плашке, профиле и рейтинге.';
+    prev.appendChild(note);
     root.appendChild(prev);
   } else if (mode === 'deco') {
     const decos = (catalog && catalog.decos) || [];
