@@ -487,6 +487,21 @@ async function silentRefreshMe() {
     }
   } catch (e) {}
 }
+function saveUserSnapshot() {
+  try { localStorage.setItem('flare_user_cache', JSON.stringify({ u: state.user, ts: Date.now() })); } catch (e) {}
+}
+function restoreUserSnapshot() {
+  if (DEMO) return;
+  try {
+    const raw = localStorage.getItem('flare_user_cache');
+    if (!raw) return;
+    const snap = JSON.parse(raw);
+    if (snap && snap.u && snap.u.name && snap.u.name !== '—') {
+      state.user = Object.assign({}, REAL_USER, snap.u);
+      updateTopbar();
+    }
+  } catch (e) {}
+}
 function mergeFromMe(u) {
   const prevElo = state.user.elo, prevCal = state.user.statsCalibrated;
   Object.assign(state.user, Object.assign({
@@ -497,7 +512,7 @@ function mergeFromMe(u) {
   }, mergeUserData(u)));
   updateTopbar();
   document.querySelectorAll('[data-balance-f]').forEach(elm => { elm.textContent = state.user.balanceF || 0; });
-  // если ключевые цифры изменились — тихо перерисовываем открытый экран (иначе сводка остаётся с дефолтами)
+  saveUserSnapshot();
   const changed = prevElo !== state.user.elo || prevCal !== state.user.statsCalibrated;
   if (changed && !document.hidden) {
     const safe = { home: 1, rating: 1, shop: 1, profile: 1, more: 1, notif: 1 };
@@ -741,6 +756,7 @@ async function loadMe() {
       state.user.is_banned = u.is_banned; state.user.is_muted = u.is_muted;
       { const eb = $('exit-bot-btn'); if (eb && localStorage.getItem('flare_test_session')) eb.textContent = 'Вы вошли как ' + (u.nick || 'бот') + ' — выйти'; }
       updateTopbar();
+      saveUserSnapshot();
       state._meFails = 0;
       // re-render current screen
       try { renderScreen(state.currentScreen); } catch (renderErr) { console.warn('render after loadMe failed', renderErr); try { renderScreen(state.currentScreen); } catch (e2) {} }
@@ -5030,6 +5046,7 @@ async function init() {
   });
   $('icon-bell').innerHTML = icon('bell', 18);
   const bellBtn = $('tb-bell'); if (bellBtn) { bellBtn.style.cursor='pointer'; bellBtn.onclick = () => showScreen('notif'); }
+  if (!DEMO) restoreUserSnapshot();
   showScreen('home');
   if (!DEMO) loadMe();
   // если initData ещё не пришла от Telegram — первый /api/me вернёт 401; ждём её и пробуем снова

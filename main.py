@@ -2145,7 +2145,12 @@ STATIC_BLOCK = ('flare_data', '.git', 'backups', '.env', '__pycache__', 'app-and
 def health():
     index = os.path.join(BOT_DIR, 'index.html')
     if os.path.isfile(index):
-        return send_file(index)
+        resp = send_file(index)
+        # index.html всегда должен перепроверяться — иначе WebView держит старые версии app.js/css
+        resp.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate'
+        resp.headers['Pragma'] = 'no-cache'
+        resp.headers['Expires'] = '0'
+        return resp
     return "Bot is running!", 200
 
 
