@@ -77,6 +77,7 @@ def get_db():
         conn = sqlite3.connect(DB_PATH, timeout=30)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys=ON")
+        conn.execute("PRAGMA busy_timeout=10000")
         g.db = conn
     return g.db
 
@@ -105,6 +106,11 @@ def _test_filter(alias="u"):
 def init_db():
     os.makedirs(DATA_DIR, exist_ok=True)
     conn = sqlite3.connect(DB_PATH, timeout=30)
+    try:
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA busy_timeout=10000")
+    except Exception:
+        pass
     conn.executescript(SCHEMA_SQL)
     conn.commit()
     # migrations (add columns if missing)
@@ -3705,7 +3711,26 @@ def admin_grant():
         base = max(cur, now)
         premium_until = base + days * 86400 if days > 0 else max(0, base + days * 86400)
         db.execute("UPDATE users SET premium_until=? WHERE telegram_id=?", (premium_until, uid))
-    if added_coins == 0 and premium_until is None:
+    elo_delta = data.get("elo_delta")
+    if elo_delta not in (None, ""):
+        try:
+            ed = int(elo_delta)
+        except (ValueError, TypeError):
+            return _json(False, error="bad_elo"), 400
+        if ed != 0:
+            urow2 = db.execute("SELECT elo FROM users WHERE telegram_id=?", (uid,)).fetchone()
+            new_elo = max(100, (urow2["elo"] if urow2 else 1000) + ed)
+            db.execute("UPDATE users SET elo=?, level=? WHERE telegram_id=?", (new_elo, elo_to_level(new_elo), uid))
+            db.execute("INSERT INTO elo_log(match_id,user_id,before_elo,after_elo,delta,reason,changed_by,ts) VALUES(?,?,?,?,?,?,?,?)",
+                       (None, uid, new_elo - ed, new_elo, ed, reason, tid, int(time.time())))
+    if data.get("reset_elo"):
+        # обнуление: свежий игрок для проверки калибровки — эло 1000, статистика и калибровка сброшены
+        db.execute("UPDATE users SET elo=1000, level=? WHERE telegram_id=?", (elo_to_level(1000), uid))
+        db.execute("INSERT OR IGNORE INTO user_stats(user_id) VALUES(?)", (uid,))
+        db.execute("UPDATE user_stats SET matches=0, wins=0, losses=0, kills=0, deaths=0, calibrated_matches=0 WHERE user_id=?", (uid,))
+        db.execute("DELETE FROM map_stats WHERE user_id=?", (uid,))
+        db.execute("DELETE FROM elo_log WHERE user_id=?", (uid,))
+    if added_coins == 0 and premium_until is None and elo_delta in (None, "") and not data.get("reset_elo"):
         return _json(False, error="nothing_to_grant"), 400
     db.commit()
     after = db.execute("SELECT nick, balance_f, premium_until FROM users WHERE telegram_id=?", (uid,)).fetchone()

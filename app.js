@@ -503,10 +503,17 @@ async function loadMe() {
       state.user.is_banned = u.is_banned; state.user.is_muted = u.is_muted;
       { const eb = $('exit-bot-btn'); if (eb && localStorage.getItem('flare_test_session')) eb.textContent = 'Вы вошли как ' + (u.nick || 'бот') + ' — выйти'; }
       updateTopbar();
+      state._meFails = 0;
       // re-render current screen
       renderScreen(state.currentScreen);
     }
-  } catch (e) { console.warn('loadMe failed', e); toast('Ошибка соединения'); }
+  } catch (e) {
+    console.warn('loadMe failed', e);
+    // тихие ретраи: не спамим тостами, данные подтянутся при успехе
+    state._meFails = (state._meFails || 0) + 1;
+    if (state._meFails <= 6) setTimeout(loadMe, 2000 * state._meFails);
+    else toast('Ошибка соединения');
+  }
 }
 
 // Восстановление состояния матча при возврате в приложение (таймеры живут на сервере, в БД).
@@ -632,18 +639,45 @@ SCREEN_RENDERERS.home = function () {
   tiles.appendChild(statTile(icon('search',20), 'В поиске', state.searchCount));
   tiles.appendChild(statTile(icon('bolt',20), 'Эло', state.user.elo || 0));
   const lvlTile = statTile(icon('star',20), 'Уровень', state.user.level || 1);
-  if (state.user.statsCalibrated === false || (typeof state.user.statsCalibrated === 'number' && state.user.statsCalibrated < 10)) {
+  const calV = state.user.statsCalibrated;
+  if (calV === false || (typeof calV === 'number' && calV < 10)) {
+    // панель калибровки: заголовок + шкала из 10 сегментов
+    const done = Math.max(0, Math.min(10, typeof calV === 'number' ? calV : 0));
+    const cal = el('div','glass','');
+    cal.style.cssText = 'margin-top:10px;padding:14px;display:flex;align-items:center;gap:12px;border-color:rgba(255,179,71,.4)';
+    const lockIco = el('div',''); lockIco.style.cssText = 'flex:0 0 44px;width:44px;height:44px;border-radius:14px;background:rgba(255,255,255,.06);display:flex;align-items:center;justify-content:center;color:var(--muted)'; lockIco.innerHTML = icon('lock',24);
+    const cBody = el('div',''); cBody.style.cssText = 'flex:1;min-width:0';
+    const cT = el('div',''); cT.style.cssText = 'font-weight:800;font-size:14px;line-height:1.35'; cT.textContent = 'Пройдите калибровку, чтобы получить уровень';
+    const cN = el('div',''); cN.style.cssText = 'font-weight:900;font-size:15px;color:var(--amber);margin-top:2px'; cN.textContent = done + '/10 матчей';
+    const dots = el('div',''); dots.style.cssText = 'display:flex;gap:4px;margin-top:8px';
+    for (let i = 0; i < 10; i++) {
+      const d = el('span',''); d.style.cssText = 'flex:1;height:10px;border-radius:5px;background:' + (i < done ? 'linear-gradient(90deg,var(--accent),var(--amber))' : 'rgba(255,255,255,.10)') + ';transition:background .3s';
+      dots.appendChild(d);
+    }
+    cBody.appendChild(cT); cBody.appendChild(cN); cBody.appendChild(dots);
+    cal.appendChild(lockIco); cal.appendChild(cBody);
+    root.appendChild(cal);
+    // плитка уровня остаётся с замком
     lvlTile.querySelector('.tile-icon').innerHTML = icon('lock',20);
-    lvlTile.querySelector('.tile-icon').style.color = 'var(--muted)';
-    lvlTile.querySelector('.tile-icon').style.display = 'flex';
-    lvlTile.querySelector('.tile-icon').style.alignItems = 'center';
-    const sub = el('div',''); sub.style.cssText = 'font-size:10px;color:var(--muted)';
-    sub.textContent = 'Калибровка ' + (state.user.statsCalibrated || 0) + '/10';
-    lvlTile.appendChild(sub);
+    lvlTile.querySelector('.tile-icon').style.cssText += 'color:var(--muted);display:flex;align-items:center;justify-content:center';
+    tiles.appendChild(lvlTile);
   } else {
     lvlTile.querySelector('.tile-icon').innerHTML = '<img src="' + levelIcon(state.user.level) + '" style="width:22px;height:22px">';
+    // шкала прогресса уровня: ELO до следующего уровня
+    const thr = [0, 500, 700, 900, 1100, 1300, 1500, 1700, 1900, 2100];
+    const elo = state.user.elo || 0;
+    const lv = Math.min(10, Math.max(1, state.user.level || 1));
+    if (lv < 10) {
+      const lo = thr[lv - 1] != null ? thr[lv - 1] : 0, hi = thr[lv] != null ? thr[lv] : lo + 200;
+      const pct = Math.max(0, Math.min(100, Math.round((elo - lo) / Math.max(hi - lo, 1) * 100)));
+      const bar = el('div',''); bar.style.cssText = 'height:5px;border-radius:3px;background:rgba(255,255,255,.10);overflow:hidden;margin-top:6px';
+      const fill = el('span',''); fill.style.cssText = 'display:block;height:100%;width:' + pct + '%;background:linear-gradient(90deg,var(--accent),var(--amber))';
+      bar.appendChild(fill);
+      const pctT = el('div',''); pctT.style.cssText = 'font-size:10px;color:var(--muted);margin-top:3px'; pctT.textContent = pct + '% до ' + lv + '+' + ' уровня';
+      lvlTile.appendChild(bar); lvlTile.appendChild(pctT);
+    }
+    tiles.appendChild(lvlTile);
   }
-  tiles.appendChild(lvlTile);
   // 4-я плитка: онлайн (в матчах + бот) с анимацией пульсации
   {
     const onTile = statTile(icon('users',20), 'Онлайн', (state.user.online != null ? state.user.online : 0) + (DEMO ? 12 : 0));
@@ -2287,29 +2321,35 @@ SCREEN_RENDERERS.admin = async function () {
     const tgt = mkIn('Ник или Telegram ID');
     const coins = mkIn('Монеты F (например 100)', 'number');
     const days = mkIn('Премиум, дней (0 = не менять)', 'number');
+    const eloIn = mkIn('ELO: +выдать / −забрать (например -500)', 'number');
     const gmsg = el('div',''); gmsg.style.cssText = 'font-size:11px;color:var(--muted)';
     const gbtn = el('button','btn primary inline compact','ВЫДАТЬ');
+    const takeBtn = el('button','btn glass inline compact','ЗАБРАТЬ ELO');
+    const resetBtn = el('button','btn glass inline compact','ОБНУЛИТЬ ELO');
     gbtn.style.cssText += ';align-self:flex-start';
-    gbtn.addEventListener('click', async () => {
+    const doGrant = (extra) => async () => {
       if (!tgt.value.trim()) { gmsg.textContent = 'Укажи ник или TG ID'; return; }
-      if (!coins.value && !parseInt(days.value,10)) { gmsg.textContent = 'Укажи монеты или дни премиума'; return; }
-      gbtn.disabled = true; gmsg.textContent = '';
+      gbtn.disabled = takeBtn.disabled = resetBtn.disabled = true; gmsg.textContent = '';
       try {
-        const r = await api('POST','/api/admin/grant',{target: tgt.value.trim(), coins: coins.value === '' ? null : parseInt(coins.value,10), premium_days: days.value === '' ? 0 : parseInt(days.value,10), reason: 'Выдача через админ-панель'});
+        const payload = Object.assign({target: tgt.value.trim(), coins: coins.value === '' ? null : parseInt(coins.value,10), premium_days: days.value === '' ? 0 : parseInt(days.value,10), reason: 'Выдача через админ-панель'}, extra);
+        const r = await api('POST','/api/admin/grant', payload);
         if (r.status === 200 && r.body.ok && r.body.granted) {
           const gu = r.body.user || {};
           const parts = [];
           if (r.body.granted.coins) parts.push('+' + r.body.granted.coins + ' F');
           if (r.body.granted.premium_until) parts.push('премиум до ' + new Date(r.body.granted.premium_until*1000).toLocaleDateString('ru-RU'));
-          toast((gu.nick || 'Игрок') + ': ' + parts.join(', '), 'success');
+          toast((gu.nick || 'Игрок') + ': ' + (parts.join(', ') || 'готово'), 'success');
           gmsg.textContent = 'Готово: ' + (gu.nick || '') + ' · баланс ' + (gu.balance_f || 0) + ' F';
         } else { const em = (r.body && r.body.error) || 'ошибка'; gmsg.textContent = em === 'user_not_found' ? 'Игрок не найден' : ('Ошибка: ' + em); }
       } catch(e){ gmsg.textContent = 'Ошибка соединения'; }
-      gbtn.disabled = false;
-    });
+      gbtn.disabled = takeBtn.disabled = resetBtn.disabled = false;
+    };
+    gbtn.addEventListener('click', doGrant({elo_delta: eloIn.value === '' ? null : parseInt(eloIn.value,10) || null}));
+    takeBtn.addEventListener('click', doGrant({elo_delta: eloIn.value === '' ? -100 : -Math.abs(parseInt(eloIn.value,10) || 100)}));
+    resetBtn.addEventListener('click', doGrant({reset_elo: true}));
     [tgt, coins, days].forEach(x => gc.appendChild(x));
     const row = el('div',''); row.style.cssText = 'display:flex;gap:8px;align-items:center';
-    row.appendChild(gbtn); row.appendChild(gmsg);
+    row.appendChild(gbtn); row.appendChild(takeBtn); row.appendChild(resetBtn); row.appendChild(gmsg);
     gc.appendChild(row);
     root.appendChild(gc);
   }
