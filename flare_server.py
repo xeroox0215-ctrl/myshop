@@ -974,19 +974,22 @@ def me():
     active_cheat = {"id": cheat_row["id"], "expires_at": cheat_row["expires_at"], "discord": cheat_row["discord"] or "", "helper_id": cheat_row["helper_id"]} if cheat_row else None
     uret = _user_to_dict(row, st, ms)
     uret["rating_rank"] = _rating_rank(db, tid)
-    peak_elo = db.execute("SELECT COALESCE(MAX(after_elo),0) p FROM elo_log WHERE user_id=?", (tid,)).fetchone()["p"]
-    uret["peak_elo"] = max(peak_elo, row["elo"])
-    pkd = db.execute("SELECT COALESCE(MAX(kills*1.0/MAX(deaths,1)),0) p FROM match_players WHERE user_id=?", (tid,)).fetchone()["p"]
-    uret["peak_kd"] = round(pkd, 2)
-    if row["created_at"]:
-        uret["play_days"] = max(0, int((int(time.time()) - row["created_at"]) / 86400))
-    online = 0
-    for mrow in db.execute("SELECT team1_ids,team2_ids FROM matches WHERE status IN ('running','found','mapvote','side','host')").fetchall():
-        try:
-            online += len(json.loads(mrow["team1_ids"] or "[]")) + len(json.loads(mrow["team2_ids"] or "[]"))
-        except Exception:
-            pass
-    uret["online"] = online
+    try:
+        peak_elo = db.execute("SELECT COALESCE(MAX(after_elo),0) p FROM elo_log WHERE user_id=?", (tid,)).fetchone()["p"]
+        uret["peak_elo"] = max(peak_elo, row["elo"])
+        pkd = db.execute("SELECT COALESCE(MAX(kills*1.0/MAX(deaths,1)),0) p FROM match_players WHERE user_id=?", (tid,)).fetchone()["p"]
+        uret["peak_kd"] = round(pkd, 2)
+        if row["created_at"]:
+            uret["play_days"] = max(0, int((int(time.time()) - row["created_at"]) / 86400))
+        online = 0
+        for mrow in db.execute("SELECT team1_ids,team2_ids FROM matches WHERE status IN ('running','found','mapvote','side','host')").fetchall():
+            try:
+                online += len(json.loads(mrow["team1_ids"] or "[]")) + len(json.loads(mrow["team2_ids"] or "[]"))
+            except Exception:
+                pass
+        uret["online"] = online
+    except Exception as e:
+        log.warning("me extras error: %s", e)
     return _json(True, user=uret, notif_count=notif_count, search_count=search_count, role=role, is_developer=is_developer_id(tid, role), active_ban=active_ban, active_mute=active_mute, active_cheat=active_cheat, chsp=_chsp_info(db, tid), my_match=_my_match(db, tid))
 
 
@@ -2078,6 +2081,51 @@ def me_history():
     return _json(True, items=items)
 
 
+@bp.route("/api/admin/match/delete", methods=["POST"])
+def admin_match_delete():
+    """Удаление завершённого матча (только developer): полный откат результатов —
+    эло по elo_log, статистика, K/D, карта, записи match_players и elo_log, уведомления."""
+    auth = _require_auth()
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo" or not is_developer_id(tid, role):
+        return _json(False, error="forbidden"), 403
+    data = request.get_json(silent=True) or {}
+    mid = data.get("match_id")
+    db = get_db()
+    m = db.execute("SELECT * FROM matches WHERE id=?", (mid,)).fetchone()
+    if not m:
+        return _json(False, error="not_found"), 404
+    if m["status"] not in ("finished", "cancelled"):
+        return _json(False, error="bad_state"), 409
+    # откат эло и статистики по elo_log (реальные матчи писали туда даже при калибровке с delta=0)
+    for lg in db.execute("SELECT user_id,delta,after_elo,before_elo FROM elo_log WHERE match_id=?", (mid,)).fetchall():
+        uid = lg["user_id"]
+        urow = db.execute("SELECT elo FROM users WHERE telegram_id=?", (uid,)).fetchone()
+        if urow:
+            db.execute("UPDATE users SET elo=?, level=? WHERE telegram_id=?", (lg["before_elo"], elo_to_level(lg["before_elo"]), uid))
+        st = db.execute("SELECT matches,wins FROM user_stats WHERE user_id=?", (uid,)).fetchone()
+        if st:
+            was_win = 1 if (lg["delta"] or 0) > 0 else 0
+            db.execute("UPDATE user_stats SET matches=MAX(matches-1,0), wins=MAX(wins-?,0), calibrated_matches=MAX(calibrated_matches-1,0) WHERE user_id=?", (was_win, uid))
+    mrow = db.execute("SELECT map FROM matches WHERE id=?", (mid,)).fetchone()
+    if mrow and mrow["map"]:
+        for p in db.execute("SELECT user_id,team FROM match_players WHERE match_id=?", (mid,)).fetchall():
+            won = 1 if (m["winner_team"] in (1, 2, "1", "2") and int(m["winner_team"]) == p["team"]) else 0
+            db.execute("UPDATE map_stats SET matches=MAX(matches-1,0), wins=MAX(wins-?,0) WHERE user_id=? AND map=?", (won, p["user_id"], mrow["map"]))
+    # откат K/D из match_players
+    for p in db.execute("SELECT user_id,kills,deaths FROM match_players WHERE match_id=?", (mid,)).fetchall():
+        db.execute("UPDATE user_stats SET kills=MAX(kills-?,0), deaths=MAX(deaths-?,0) WHERE user_id=?", (p["kills"] or 0, p["deaths"] or 0, p["user_id"]))
+    db.execute("DELETE FROM match_players WHERE match_id=?", (mid,))
+    db.execute("DELETE FROM elo_log WHERE match_id=?", (mid,))
+    db.execute("DELETE FROM notifications WHERE data_json LIKE ?", ('%"match_id":' + str(mid) + '%',))
+    db.execute("DELETE FROM matches WHERE id=?", (mid,))
+    db.commit()
+    audit(tid, "match_delete", mid, {"status": m["status"]}, {"deleted": True})
+    return _json(True)
+
+
 @bp.route("/api/matches/history")
 def matches_history():
     """История матчей для хелпера: активные + завершённые (без тестовых в завершённых)."""
@@ -2117,36 +2165,13 @@ def _in_calib(db_or_conn, uid):
 
 
 def _apply_match_elo(db, m, winner_team, changed_by, reason):
-    # Тестовые матчи (is_test) эло/статистику не меняют.
-    if "is_test" in m.keys() and m["is_test"]:
-        db.execute("UPDATE matches SET elo_applied=1 WHERE id=?", (m["id"],))
-        db.commit()
-        return
+    # Тестовые матчи теперь тоже регистрируются (статистика/эло/калибровка) — помечены «Тест» в истории.
     t1 = json.loads(m["team1_ids"]); t2 = json.loads(m["team2_ids"])
-    for uid in t1:
+    def _apply(uid, team):
         before = db.execute("SELECT elo FROM users WHERE telegram_id=?", (uid,)).fetchone()["elo"]
-        strow = db.execute("SELECT calibrated_matches,matches FROM user_stats WHERE user_id=?", (uid,)).fetchone()
-        in_calib = (strow is None) or ((strow["calibrated_matches"] or 0) < 10 and (strow["matches"] or 0) < 10)
-        delta = 0 if in_calib else _elo_delta(before, winner_team == 1)
-        after = before + delta
-        if not in_calib:
-            db.execute("UPDATE users SET elo=?, level=? WHERE telegram_id=?", (after, elo_to_level(after), uid))
-        db.execute("INSERT INTO elo_log(match_id,user_id,before_elo,after_elo,delta,reason,changed_by,ts) VALUES(?,?,?,?,?,?,?,?)",
-                   (m["id"], uid, before, after, delta, reason, changed_by, int(time.time())))
-        # stats
-        db.execute("INSERT OR IGNORE INTO user_stats(user_id) VALUES(?)", (uid,))
-        strow = db.execute("SELECT calibrated_matches,matches FROM user_stats WHERE user_id=?", (uid,)).fetchone()
-        in_calib = (strow["calibrated_matches"] or 0) < 10 and (strow["matches"] or 0) < 10
-        if in_calib:
-            # калибровка: ELO заморожено на 1000, значок уровня закрыт; счётчик игр растёт до 10
-            db.execute("UPDATE user_stats SET matches=matches+1, wins=wins+?, calibrated_matches=MIN(calibrated_matches+1,10) WHERE user_id=?", (1 if winner_team==1 else 0, uid))
-        else:
-            db.execute("UPDATE user_stats SET matches=matches+1, wins=wins+? WHERE user_id=?", (1 if winner_team==1 else 0, uid))
-    for uid in t2:
-        before = db.execute("SELECT elo FROM users WHERE telegram_id=?", (uid,)).fetchone()["elo"]
-        strow = db.execute("SELECT calibrated_matches,matches FROM user_stats WHERE user_id=?", (uid,)).fetchone()
         in_calib = _in_calib(db, uid)
-        delta = 0 if in_calib else _elo_delta(before, winner_team == 2)
+        won = (team == winner_team)
+        delta = 0 if in_calib else _elo_delta(before, won)
         after = before + delta
         if not in_calib:
             db.execute("UPDATE users SET elo=?, level=? WHERE telegram_id=?", (after, elo_to_level(after), uid))
@@ -2154,9 +2179,20 @@ def _apply_match_elo(db, m, winner_team, changed_by, reason):
                    (m["id"], uid, before, after, delta, reason, changed_by, int(time.time())))
         db.execute("INSERT OR IGNORE INTO user_stats(user_id) VALUES(?)", (uid,))
         if _in_calib(db, uid):
-            db.execute("UPDATE user_stats SET matches=matches+1, wins=wins+?, calibrated_matches=MIN(calibrated_matches+1,10) WHERE user_id=?", (1 if winner_team==2 else 0, uid))
+            db.execute("UPDATE user_stats SET matches=matches+1, wins=wins+?, calibrated_matches=MIN(calibrated_matches+1,10) WHERE user_id=?", (1 if won else 0, uid))
         else:
-            db.execute("UPDATE user_stats SET matches=matches+1, wins=wins+? WHERE user_id=?", (1 if winner_team==2 else 0, uid))
+            db.execute("UPDATE user_stats SET matches=matches+1, wins=wins+? WHERE user_id=?", (1 if won else 0, uid))
+        # K/D и карта: забираем из сдачи результатов (match_players) и map_stats
+        mp = db.execute("SELECT kills,deaths FROM match_players WHERE match_id=? AND user_id=?", (m["id"], uid)).fetchone()
+        if mp:
+            db.execute("UPDATE user_stats SET kills=kills+?, deaths=deaths+? WHERE user_id=?", (mp["kills"] or 0, mp["deaths"] or 0, uid))
+        if m["map"]:
+            db.execute("INSERT OR IGNORE INTO map_stats(user_id,map,matches,wins) VALUES(?,?,0,0)", (uid, m["map"]))
+            db.execute("UPDATE map_stats SET matches=matches+1, wins=wins+? WHERE user_id=? AND map=?", (1 if won else 0, uid, m["map"]))
+    for uid in t1:
+        _apply(uid, 1)
+    for uid in t2:
+        _apply(uid, 2)
     db.execute("UPDATE matches SET elo_applied=1 WHERE id=?", (m["id"],))
     db.commit()
 

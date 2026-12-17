@@ -1333,8 +1333,11 @@ SCREEN_RENDERERS.profile = async function () {
     const balSrc = (viewUser && viewUser.balance_f !== undefined ? viewUser.balance_f : (state.user && state.user.balanceF));
     if (balSrc !== undefined && balSrc !== null) {
       const bal = el('div', 'glass', '');
-      bal.style.cssText = 'padding:10px 14px;display:flex;align-items:center;gap:8px;margin-top:10px';
-      bal.innerHTML = '<span class="f-coin">F</span><span style="font-weight:900;font-size:17px;color:var(--amber)">' + (balSrc || 0) + '</span><span style="font-size:12px;color:var(--muted);flex:1">Баланс F · покупка через менеджера @FlareFaceitManager</span>';
+      bal.style.cssText = 'position:relative;padding:12px 14px;display:flex;align-items:center;gap:12px;margin-top:10px;border:1px solid rgba(255,179,71,.5);background:linear-gradient(120deg, rgba(255,179,71,.14), rgba(255,122,26,.05) 60%, rgba(255,255,255,.03));box-shadow:0 0 18px rgba(255,179,71,.12);overflow:hidden';
+      const coin = el('div','f-coin','F'); coin.style.cssText = 'width:38px;height:38px;border-radius:50%;flex:0 0 38px;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:17px;background:radial-gradient(circle at 30% 30%, #FFD27A, #FF7A1A);color:#1A0E04;box-shadow:0 2px 10px rgba(255,122,26,.45)';
+      const v = el('span',''); v.style.cssText = 'font-weight:900;font-size:20px;color:var(--amber);font-variant-numeric:tabular-nums'; v.textContent = String(balSrc || 0); v.dataset.balanceF = '1';
+      const lbl = el('div',''); lbl.style.cssText = 'flex:1;min-width:0;font-size:11px;color:var(--muted);line-height:1.45'; lbl.textContent = 'Flare Coins · баланс · покупка через @FlareFaceitManager';
+      bal.appendChild(coin); bal.appendChild(v); bal.appendChild(lbl);
       root.appendChild(bal);
     }
   }
@@ -1378,23 +1381,27 @@ SCREEN_RENDERERS.profile = async function () {
   } else {
     root.appendChild(emptyState(icon('map',32), 'Нет данных'));
   }
-  // Сводка аккаунта: время на Flare, пики ELO и K/D, калибровка
+  // Сводка аккаунта: маленькие прозрачные стеклянные баннеры + шкала калибровки
   if (!DEMO && !viewUser) {
-    const sum = el('div','glass',''); sum.style.cssText = 'padding:12px;display:flex;flex-direction:column;gap:6px;margin-top:8px';
-    const rows = [];
-    if (u.playDays != null) rows.push(['Время на Flare', u.playDays + ' дн.']);
-    if (u.peakElo != null) rows.push(['Пиковый ELO', u.peakElo + (u.peakElo > (u.elo||0) ? ' · сейчас ' + u.elo : ' · рекорд!')]);
-    if (u.peakKd != null) rows.push(['Пиковый K/D', u.peakKd]);
+    const mkSum = (label, value, extra) => {
+      const b = el('div','glass',''); b.style.cssText = 'padding:10px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px';
+      const a = el('span',''); a.style.cssText = 'font-size:12px;color:var(--muted);font-weight:600;letter-spacing:.04em;text-transform:uppercase'; a.textContent = label;
+      const v = el('span',''); v.style.cssText = 'font-weight:800;font-size:14px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;text-align:right'; v.textContent = value;
+      b.appendChild(a); b.appendChild(v);
+      if (extra) b.appendChild(extra);
+      return b;
+    };
+    if (u.playDays != null) root.appendChild(mkSum('Время на Flare', u.playDays + ' дн.'));
+    if (u.peakElo != null) root.appendChild(mkSum('Пиковый ELO', u.peakElo + (u.peakElo > (u.elo||0) ? ' · сейчас ' + u.elo : ' · рекорд!')));
+    if (u.peakKd != null) root.appendChild(mkSum('Пиковый K/D', String(u.peakKd)));
     const cal = state.user.statsCalibrated;
-    if (cal === false || (typeof cal === 'number' && cal < 10)) rows.push(['Калибровка', 'Игр до конца: ' + (10 - (typeof cal === 'number' ? cal : 0))]);
-    rows.forEach(([k,v]) => {
-      const r = el('div',''); r.style.cssText = 'display:flex;justify-content:space-between;font-size:13px';
-      const a = el('span',''); a.style.color = 'var(--muted)'; a.textContent = k;
-      const b = el('span',''); b.style.fontWeight = '800'; b.textContent = v;
-      r.appendChild(a); r.appendChild(b);
-      sum.appendChild(r);
-    });
-    root.appendChild(sum);
+    if (cal === false || (typeof cal === 'number' && cal < 10)) {
+      const done = Math.max(0, Math.min(10, typeof cal === 'number' ? cal : 0));
+      const barWrap = el('div',''); barWrap.style.cssText = 'flex:1;min-width:80px;max-width:120px;height:6px;border-radius:3px;background:rgba(255,255,255,.08);overflow:hidden';
+      const bar = el('span',''); bar.style.cssText = 'display:block;height:100%;width:' + (done*10) + '%;background:linear-gradient(90deg,var(--accent),var(--amber));transition:width .4s';
+      barWrap.appendChild(bar);
+      root.appendChild(mkSum('Калибровка ' + done + '/10', 'Осталось игр: ' + (10 - done), barWrap));
+    }
   }
 
   if (_bannedOverlay) root.appendChild(_bannedOverlay);
@@ -2202,6 +2209,15 @@ SCREEN_RENDERERS.helper = async function () {
           rowW2.appendChild(wb);
         });
         archiveBox.appendChild(rowW2);
+        if (isDevClient()) {
+          const delM = el('button','btn danger','УДАЛИТЬ МАТЧ (ОТКАТ РЕЗУЛЬТАТОВ)');
+          delM.style.marginTop = '8px';
+          armedH(delM, 'ТОЧНО УДАЛИТЬ МАТЧ?', async () => {
+            const r = await api('POST', '/api/admin/match/delete', {match_id: mH.id});
+            if (r.status === 200 && r.body.ok) { toast('Матч удалён, результаты откачены', 'success'); state.helperMatchId = null; SCREEN_RENDERERS.helper(); } else toastError(r.body);
+          });
+          archiveBox.appendChild(delM);
+        }
       }
       archiveBox.appendChild(backH);
     }
