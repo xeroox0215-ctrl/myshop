@@ -452,7 +452,7 @@ async function loadMe() {
         frame: u.equipped_deco, frameColor: u.equipped_frame_color,
         lang: u.lang || 'ru', equipped_deco: u.equipped_deco || '', equipped_frame_color: u.equipped_frame_color || '', equipped_bg: u.equipped_bg || '',
         mapStats: u.map_stats || [],
-        premiumUntil: u.premium_until
+        premiumUntil: u.premium_until, balanceF: u.balance_f || 0
       };
       state.searchCount = body.search_count || 0;
       state.notifCount = body.notif_count || 0;
@@ -1024,6 +1024,12 @@ SCREEN_RENDERERS.shop = async function () {
   const root = $('screen-shop');
   root.innerHTML = '';
   root.appendChild(el('div', 'screen-title', 'Магазин'));
+  if (state.user.balanceF !== undefined) {
+    const balRow = el('div', 'glass', '');
+    balRow.style.cssText = 'padding:10px 14px;display:flex;align-items:center;gap:8px;margin-bottom:10px';
+    balRow.innerHTML = '<span class="f-coin">F</span><span style="font-weight:900;font-size:17px;color:var(--amber)">' + (state.user.balanceF || 0) + '</span><span style="font-size:12px;color:var(--muted);flex:1">твой баланс · покупка через менеджера @FlareFaceitManager</span>';
+    root.appendChild(balRow);
+  }
   const hasPremium = (state.user.premiumUntil && state.user.premiumUntil > Math.floor(Date.now() / 1000)) || state.role === 'developer';
   // Flare Premium: вытянутый стеклянный баннер в одну строку
   const prem = el('div', 'glass', '');
@@ -1222,6 +1228,17 @@ SCREEN_RENDERERS.profile = async function () {
     ov.addEventListener('click', (e) => e.stopPropagation());
   }
   root.appendChild(card);
+
+  // Баланс F (монеты, покупка через менеджера)
+  {
+    const balSrc = (viewUser && viewUser.balance_f !== undefined ? viewUser.balance_f : (state.user && state.user.balanceF));
+    if (balSrc !== undefined && balSrc !== null) {
+      const bal = el('div', 'glass', '');
+      bal.style.cssText = 'padding:10px 14px;display:flex;align-items:center;gap:8px;margin-top:10px';
+      bal.innerHTML = '<span class="f-coin">F</span><span style="font-weight:900;font-size:17px;color:var(--amber)">' + (balSrc || 0) + '</span><span style="font-size:12px;color:var(--muted);flex:1">Баланс F · покупка через менеджера @FlareFaceitManager</span>';
+      root.appendChild(bal);
+    }
+  }
 
   // плитки K/D / Побед / Матчей
   const tiles = el('div', 'grid2', '');
@@ -2045,6 +2062,40 @@ SCREEN_RENDERERS.admin = async function () {
   }
   if (DEMO) { root.appendChild(emptyState(icon('shield',32), 'Демо-режим')); return; }
   if (state.role !== 'admin' && state.role !== 'developer') { root.appendChild(emptyState(icon('shield',32), 'Нет доступа к админ-панели')); const bk = el('button','btn glass','НАЗАД'); bk.style.marginTop = '8px'; bk.addEventListener('click', () => showScreen('more')); root.appendChild(bk); return; }
+  // Выдача монет F и премиума: по нику или TG ID (покупка через менеджера)
+  {
+    root.appendChild(makeSection('Выдача'));
+    const gc = el('div','glass',''); gc.style.cssText = 'padding:12px;display:flex;flex-direction:column;gap:8px';
+    const mkIn = (ph, type) => { const i = el('input',''); i.type = type || 'text'; i.placeholder = ph; i.style.cssText = 'width:100%;box-sizing:border-box;padding:9px 12px;border-radius:12px;border:1px solid var(--border);background:var(--surface-2);color:var(--foreground);font-size:14px;outline:none'; return i; };
+    const tgt = mkIn('Ник или Telegram ID');
+    const coins = mkIn('Монеты F (например 100)', 'number');
+    const days = mkIn('Премиум, дней (0 = не менять)', 'number');
+    const gmsg = el('div',''); gmsg.style.cssText = 'font-size:11px;color:var(--muted)';
+    const gbtn = el('button','btn primary inline compact','ВЫДАТЬ');
+    gbtn.style.cssText += ';align-self:flex-start';
+    gbtn.addEventListener('click', async () => {
+      if (!tgt.value.trim()) { gmsg.textContent = 'Укажи ник или TG ID'; return; }
+      if (!coins.value && !parseInt(days.value,10)) { gmsg.textContent = 'Укажи монеты или дни премиума'; return; }
+      gbtn.disabled = true; gmsg.textContent = '';
+      try {
+        const r = await api('POST','/api/admin/grant',{target: tgt.value.trim(), coins: coins.value === '' ? null : parseInt(coins.value,10), premium_days: days.value === '' ? 0 : parseInt(days.value,10), reason: 'Выдача через админ-панель'});
+        if (r.status === 200 && r.body.ok && r.body.granted) {
+          const gu = r.body.user || {};
+          const parts = [];
+          if (r.body.granted.coins) parts.push('+' + r.body.granted.coins + ' F');
+          if (r.body.granted.premium_until) parts.push('премиум до ' + new Date(r.body.granted.premium_until*1000).toLocaleDateString('ru-RU'));
+          toast((gu.nick || 'Игрок') + ': ' + parts.join(', '), 'success');
+          gmsg.textContent = 'Готово: ' + (gu.nick || '') + ' · баланс ' + (gu.balance_f || 0) + ' F';
+        } else { const em = (r.body && r.body.error) || 'ошибка'; gmsg.textContent = em === 'user_not_found' ? 'Игрок не найден' : ('Ошибка: ' + em); }
+      } catch(e){ gmsg.textContent = 'Ошибка соединения'; }
+      gbtn.disabled = false;
+    });
+    [tgt, coins, days].forEach(x => gc.appendChild(x));
+    const row = el('div',''); row.style.cssText = 'display:flex;gap:8px;align-items:center';
+    row.appendChild(gbtn); row.appendChild(gmsg);
+    gc.appendChild(row);
+    root.appendChild(gc);
+  }
   // Ручной запуск матча: админ создаёт матч в поиске и смотрит панель матча целиком.
   {
     root.appendChild(makeSection('Матч'));
