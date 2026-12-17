@@ -458,7 +458,7 @@ async function loadMe() {
         frame: u.equipped_deco, frameColor: u.equipped_frame_color,
         lang: u.lang || 'ru', equipped_deco: u.equipped_deco || '', equipped_frame_color: u.equipped_frame_color || '', equipped_bg: u.equipped_bg || '',
         mapStats: u.map_stats || [],
-        premiumUntil: u.premium_until, balanceF: u.balance_f || 0
+        premiumUntil: u.premium_until, balanceF: u.balance_f || 0, ratingRank: u.rating_rank || null
       };
       state.searchCount = body.search_count || 0;
       state.notifCount = body.notif_count || 0;
@@ -1001,7 +1001,8 @@ function renderRatingList(root, rawPlayers) {
 SCREEN_RENDERERS.rating = function () {
   const root = $('screen-rating');
   root.innerHTML = '';
-  root.appendChild(el('div', 'screen-title', 'Зал славы'));
+  root.appendChild(el('div', 'screen-title', 'Топ 50'));
+  if (!DEMO) { const sub = el('div',''); sub.style.cssText = 'font-size:11px;color:var(--muted);text-align:center;margin-bottom:8px'; sub.textContent = 'Вход в топы: уровень 6–10 · анимированный фон профиля — только для топ-50'; root.appendChild(sub); }
   if (DEMO) {
     renderRatingList(root, DEMO_PLAYERS);
     return;
@@ -1642,10 +1643,12 @@ SCREEN_RENDERERS.psettings = async function () {
       g.appendChild(c);
     });
     root.appendChild(g);
-    root.appendChild(makeSection('Свой фон (премиум)'));
+    root.appendChild(makeSection('Свой фон (анимированный баннер)'));
     const upCard = el('div','glass',''); upCard.style.cssText = 'padding:14px;display:flex;flex-direction:column;gap:8px';
+    const myRank = (state.user && state.user.ratingRank) || null;
     const hint = el('div',''); hint.style.cssText = 'font-size:12px;color:var(--muted);line-height:1.5';
-    hint.textContent = 'GIF или MP4 до 10 секунд и 15 МБ — только с Flare Premium.';
+    hint.textContent = 'GIF или MP4 до 10 секунд и 15 МБ. Доступно только тем, кто вошёл в топ-50 (вход в топы: 6–10 лвл).' + (myRank ? (' Твоё место: ' + myRank) : '');
+    if (!myRank || myRank > 50) hint.style.color = 'var(--red)';
     upCard.appendChild(hint);
     const bgAttach = attachFileEl({accept:'image/gif,video/mp4', label:'Прикрепить фон', maxMB:15, hint:'GIF или MP4 до 10 секунд и 15 МБ — только с премиумом'});
     const btn = el('button','btn primary','ЗАГРУЗИТЬ СВОЙ ФОН');

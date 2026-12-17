@@ -1001,6 +1001,7 @@ def _user_to_dict(row, st=None, ms=None):
         d["winrate"] = round(st["wins"] / max(st["matches"], 1) * 100, 1) if st["matches"] else 0
     if ms:
         d["map_stats"] = [{"map": r["map"], "matches": r["matches"], "wins": r["wins"], "winrate": round(r["wins"]/max(r["matches"],1)*100,1)} for r in ms]
+    d["rating_rank"] = _rating_rank(db, tid)
     return d
 
 
@@ -1132,8 +1133,11 @@ def _upload_media(kind_want):
     animated = _is_animated(data, kind)
     db = get_db()
     premium = _has_premium(db, tid, role)
-    if kind_want == "bg" and not premium:
-        return _json(False, error="premium_required"), 403
+    if kind_want == "bg":
+        # анимированный баннер/фон профиля — только для топ-50 (вход в топы: 6–10 лвл)
+        rank = _rating_rank(db, tid)
+        if rank is None or rank > 50:
+            return _json(False, error="top50_required"), 403
     if animated and not premium:
         return _json(False, error="premium_required"), 403
     if animated:
@@ -1216,8 +1220,10 @@ def user_update():
         v = str(fields["equipped_bg"] or "")
         if v and v not in BG_PRESETS and not v.startswith("/uploads/"):
             return _json(False, error="invalid_bg"), 400
-        if v.startswith("/uploads/") and not premium:
-            return _json(False, error="premium_required"), 403
+        if v.startswith("/uploads/"):
+            rank = _rating_rank(db, tid)
+            if rank is None or rank > 50:
+                return _json(False, error="top50_required"), 403
         fields["equipped_bg"] = v
     if "nick" in fields:
         fields["nick"] = str(fields["nick"]).strip()[:40] or (row["nick"] if row else "Player")
@@ -1230,13 +1236,24 @@ def user_update():
 
 
 # ---- rating ----
+def _rating_rank(db, tid):
+    """Место в топе (1 = лучший). Учитываются обычные игроки с уровнем 6–10."""
+    u = db.execute("SELECT elo, level FROM users WHERE telegram_id=?", (tid,)).fetchone()
+    if not u:
+        return None
+    if not (6 <= (u["level"] or 0) <= 10):
+        return None
+    better = db.execute("SELECT COUNT(*) c FROM users WHERE COALESCE(is_bot,0)=0 AND COALESCE(is_test,0)=0 AND level BETWEEN 6 AND 10 AND elo>?", (u["elo"],)).fetchone()["c"]
+    return better + 1
+
+
 @bp.route("/api/rating")
 def rating():
     auth = _require_auth()
     if isinstance(auth[1], tuple):
         return auth[1]
     db = get_db()
-    rows = db.execute("SELECT * FROM users WHERE COALESCE(is_bot,0)=0 AND COALESCE(is_test,0)=0 ORDER BY elo DESC LIMIT 100").fetchall()
+    rows = db.execute("SELECT * FROM users WHERE COALESCE(is_bot,0)=0 AND COALESCE(is_test,0)=0 AND level BETWEEN 6 AND 10 ORDER BY elo DESC LIMIT 50").fetchall()
     out = []
     for r in rows:
         st = db.execute("SELECT matches,wins,kills,deaths FROM user_stats WHERE user_id=?", (r["telegram_id"],)).fetchone()
