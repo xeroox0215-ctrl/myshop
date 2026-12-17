@@ -972,7 +972,9 @@ def me():
     active_mute = {"reason": mute_row["reason"], "expires_at": mute_row["expires_at"]} if mute_row else None
     cheat_row = db.execute("SELECT id,expires_at,discord,helper_id FROM cheat_checks WHERE target_id=? AND status='active' ORDER BY started_at DESC LIMIT 1", (tid,)).fetchone()
     active_cheat = {"id": cheat_row["id"], "expires_at": cheat_row["expires_at"], "discord": cheat_row["discord"] or "", "helper_id": cheat_row["helper_id"]} if cheat_row else None
-    return _json(True, user=_user_to_dict(row, st, ms), notif_count=notif_count, search_count=search_count, role=role, is_developer=is_developer_id(tid, role), active_ban=active_ban, active_mute=active_mute, active_cheat=active_cheat, chsp=_chsp_info(db, tid), my_match=_my_match(db, tid))
+    uret = _user_to_dict(row, st, ms)
+    uret["rating_rank"] = _rating_rank(db, tid)
+    return _json(True, user=uret, notif_count=notif_count, search_count=search_count, role=role, is_developer=is_developer_id(tid, role), active_ban=active_ban, active_mute=active_mute, active_cheat=active_cheat, chsp=_chsp_info(db, tid), my_match=_my_match(db, tid))
 
 
 def _user_to_dict(row, st=None, ms=None):
@@ -1001,7 +1003,6 @@ def _user_to_dict(row, st=None, ms=None):
         d["winrate"] = round(st["wins"] / max(st["matches"], 1) * 100, 1) if st["matches"] else 0
     if ms:
         d["map_stats"] = [{"map": r["map"], "matches": r["matches"], "wins": r["wins"], "winrate": round(r["wins"]/max(r["matches"],1)*100,1)} for r in ms]
-    d["rating_rank"] = _rating_rank(db, tid)
     return d
 
 
@@ -1020,7 +1021,9 @@ def user_profile(uid):
     ban_row = db.execute("SELECT reason,duration,expires_at FROM bans WHERE user_id=? AND status='active' ORDER BY ts DESC LIMIT 1", (uid,)).fetchone()
     active_ban = {"reason": ban_row["reason"], "duration": ban_row["duration"], "expires_at": ban_row["expires_at"]} if ban_row else None
     blocked_by_me = bool(db.execute("SELECT 1 FROM blocks WHERE blocker_id=? AND blocked_id=?", (tid, uid)).fetchone())
-    return _json(True, user=_user_to_dict(row, st, ms), active_ban=active_ban, blocked_by_me=blocked_by_me, chsp=_chsp_info(db, uid))
+    uret = _user_to_dict(row, st, ms)
+    uret["rating_rank"] = _rating_rank(db, uid)
+    return _json(True, user=uret, active_ban=active_ban, blocked_by_me=blocked_by_me, chsp=_chsp_info(db, uid))
 
 
 FRAME_CATALOG = [
@@ -3529,9 +3532,6 @@ def admin_grant():
             return _json(False, error="bad_coins"), 400
         if added_coins == 0:
             return _json(False, error="bad_coins"), 400
-        cols = "balance_f" if "balance_f" in db.execute("SELECT * FROM users LIMIT 1").keys() else None
-        if cols is None:
-            db.execute("ALTER TABLE users ADD COLUMN balance_f INTEGER DEFAULT 0")
         db.execute("UPDATE users SET balance_f=MAX(0, COALESCE(balance_f,0)+?) WHERE telegram_id=?", (added_coins, uid))
     if data.get("premium_days") not in (None, ""):
         try:
