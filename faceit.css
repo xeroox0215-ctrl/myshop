@@ -573,3 +573,10 @@ input[type="file"]::-webkit-file-upload-button {
 @keyframes glowPulse { 0%,100% { text-shadow: 0 0 12px rgba(255,122,26,.45); opacity: 1; } 50% { text-shadow: 0 0 26px rgba(255,122,26,.85); opacity: .92; } }
 .ember { position:absolute; width:4px; height:4px; border-radius:50%; background:#FF7A1A; bottom:0; opacity:0; animation: emberRise 1.8s ease-out infinite; pointer-events:none; }
 @keyframes emberRise { 0% { opacity:.9; transform: translateY(0) scale(1); } 100% { opacity:0; transform: translateY(-34px) scale(.4); } }
+
+/* ---- v25 типографика: маленькие жирные капс-лейблы, крупные значения ---- */
+.sum-label { font-size: 11px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); max-width: 42%; line-height: 1.4; }
+.sum-value { font-weight: 800; font-size: 15px; font-variant-numeric: tabular-nums; text-align: right; flex: 1; overflow-wrap: anywhere; }
+.tile-label { font-size: 10px !important; color: var(--muted); font-weight: 800 !important; text-transform: uppercase; letter-spacing: .12em; }
+.tile-value { font-weight: 900 !important; font-size: 20px !important; font-variant-numeric: tabular-nums; }
+.search-count-label, .search-sub { font-weight: 700; }

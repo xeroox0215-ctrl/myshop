@@ -489,21 +489,12 @@ function mergeUserData(u) {
 }
 // ---------- панели сводки профиля ----------
 function openPanelSheet(title) {
-  const old = $('info-sheet'); if (old) old.remove();
-  const wrap = el('div',''); wrap.id = 'info-sheet';
-  wrap.style.cssText = 'position:fixed;inset:0;z-index:300;display:flex;align-items:flex-end;justify-content:center;padding:12px 12px calc(84px + var(--safe-bottom));background:rgba(0,0,0,.55)';
-  wrap.addEventListener('click', (e) => { if (e.target === wrap) wrap.remove(); });
+  // аккордеон: панель строится в контейнер под строкой сводки (inline, без модалки)
   const sheet = el('div','glass','');
-  sheet.style.cssText = 'width:100%;max-width:446px;max-height:74vh;overflow-y:auto;padding:18px;display:flex;flex-direction:column;gap:12px;border-color:rgba(255,179,71,.4);animation:floaty .5s ease-in-out';
-  const hRow = el('div',''); hRow.style.cssText = 'display:flex;align-items:flex-start;justify-content:space-between;gap:8px';
-  const h = el('div',''); h.style.cssText = 'font-weight:900;font-size:17px;letter-spacing:.06em;text-transform:uppercase'; h.textContent = title;
-  const sheetX = el('button','screen-close-x static-x', icon('close', 18));
-  sheetX.setAttribute('aria-label', 'Закрыть');
-  sheetX.addEventListener('click', () => wrap.remove());
-  hRow.appendChild(h); hRow.appendChild(sheetX);
-  sheet.appendChild(hRow);
-  wrap.appendChild(sheet);
-  document.body.appendChild(wrap);
+  sheet.style.cssText = 'padding:14px;display:flex;flex-direction:column;gap:12px;border-color:rgba(255,179,71,.35);margin-top:6px;animation:screenIn .25s ease';
+  const h = el('div',''); h.style.cssText = 'font-weight:800;font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--amber)';
+  h.textContent = title;
+  sheet.appendChild(h);
   return sheet;
 }
 function flameSvg(fillFrac, lit) {
@@ -520,11 +511,11 @@ function flameSvg(fillFrac, lit) {
     '<path d="M12 12 c-2 2.4-3.4 4-3.4 6.2 a3.4 3.4 0 0 0 6.8 0 C15.4 16 14 14.4 12 12 Z" fill="rgba(255,235,200,' + (lit ? '.95' : (fillFrac > .5 ? '.8' : '.25')) + ')"/>' +
     '</svg>';
 }
-function openTimePanel() {
+function openTimePanel(mount) {
   const su = state.user;
   const hours = su.playHours != null ? su.playHours : (su.playDays || 0) * 24;
   const milestones = [24, 42, 62, 72, 82, 100];
-  const sheet = openPanelSheet('Время на Flare');
+  const sheet = mount || openPanelSheet('Время на Flare');
   const big = el('div','');
   big.style.cssText = 'text-align:center;font-weight:900;font-size:30px;color:var(--amber);font-variant-numeric:tabular-nums;text-shadow:0 0 18px rgba(255,122,26,.55);animation:glowPulse 2.2s ease-in-out infinite';
   big.textContent = Math.floor(hours) + ' ч сыграно';
@@ -576,9 +567,9 @@ function openTimePanel() {
     sheet.appendChild(done);
   }
 }
-function openPeakEloPanel() {
+function openPeakEloPanel(mount) {
   const su = state.user;
-  const sheet = openPanelSheet('Пиковый ELO');
+  const sheet = mount || openPanelSheet('Пиковый ELO');
   const row = el('div',''); row.style.cssText = 'display:flex;align-items:center;justify-content:center;gap:16px';
   const img = el('img',''); img.src = levelIcon(su.level || 1); img.style.cssText = 'width:64px;height:64px;filter:drop-shadow(0 0 12px rgba(255,122,26,.35))';
   const col = el('div',''); col.style.cssText = 'display:flex;flex-direction:column';
@@ -605,9 +596,9 @@ function kdColor(kd) {
   if (kd < 1.35) return '#FF6A1A';
   return '#FF3B1A';
 }
-function openKdPanel() {
+function openKdPanel(mount) {
   const su = state.user;
-  const sheet = openPanelSheet('Ваш K/D');
+  const sheet = mount || openPanelSheet('Ваш K/D');
   const kd = Math.round((su.kd != null ? su.kd : 0) * 100) / 100;
   const colr = kdColor(kd);
   // круговой ползунок (270°)
@@ -1083,8 +1074,8 @@ function statTile(iconHtml, label, value) {
   const d = el('div', 'glass', '');
   d.style.cssText = 'padding:12px;display:flex;align-items:center;gap:10px';
   d.innerHTML = '<div class="tile-icon" style="width:36px;height:36px;border-radius:12px;background:rgba(0,0,0,.35);border:1px solid rgba(255,255,255,.1);display:flex;align-items:center;justify-content:center">' + iconHtml + '</div>' +
-    '<div><div style="font-size:11px;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.1em">' + label + '</div>' +
-    '<div style="font-weight:800;font-size:18px">' + value + '</div></div>';
+    '<div><div class="tile-label">' + label + '</div>' +
+    '<div class="tile-value">' + value + '</div></div>';
   return d;
 }
 function emptyState(iconHtml, text) {
@@ -1669,19 +1660,26 @@ SCREEN_RENDERERS.profile = async function () {
   } else {
     root.appendChild(emptyState(icon('map',32), 'Нет данных'));
   }
-  // Сводка аккаунта: раскрывающиеся стеклянные панели (время, пик эло, K/D)
+  // Сводка аккаунта: раскрывающиеся панели-аккордеон (inline)
   if (!DEMO && !viewUser) {
-    const mkSum = (label, value, onClick) => {
+    const mkSum = (label, value, buildPanel) => {
       const b = el('div','glass',''); b.style.cssText = 'padding:12px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px;cursor:pointer';
-      const a = el('span',''); a.style.cssText = 'font-size:12px;color:var(--muted);font-weight:600;letter-spacing:.04em;text-transform:uppercase'; a.textContent = label;
-      const v = el('span',''); v.style.cssText = 'font-weight:800;font-size:14px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;text-align:right'; v.textContent = value;
-      b.appendChild(a); b.appendChild(v);
-      if (onClick) { b.addEventListener('click', onClick); const ch = el('span',''); ch.style.cssText = 'color:var(--muted);display:inline-flex'; ch.innerHTML = icon('chevron-right',16); b.appendChild(ch); }
+      const a = el('span','sum-label'); a.textContent = label;
+      const v = el('span','sum-value'); v.textContent = value;
+      const ch = el('span',''); ch.style.cssText = 'color:var(--muted);display:inline-flex;transition:transform .2s'; ch.innerHTML = icon('chevron-right',16);
+      b.appendChild(a); b.appendChild(v); b.appendChild(ch);
+      let body = null;
+      b.addEventListener('click', () => {
+        if (body && body.parentNode) { body.remove(); body = null; ch.style.transform = ''; return; }
+        body = el('div',''); buildPanel(body);
+        b.after(body);
+        ch.style.transform = 'rotate(90deg)';
+      });
       return b;
     };
-    root.appendChild(mkSum('Время на Flare', (u.playHours != null ? u.playHours : (u.playDays != null ? u.playDays*24 : 0)) + ' ч · награды за время', openTimePanel));
-    root.appendChild(mkSum('Пиковый ELO', (u.peakElo != null ? u.peakElo + ' · сейчас ' + u.elo : '—'), openPeakEloPanel));
-    root.appendChild(mkSum('Пиковый K/D', u.peakKd != null ? String(u.peakKd) : '—', openKdPanel));
+    root.appendChild(mkSum('Время на Flare', (u.playHours != null ? u.playHours : (u.playDays != null ? u.playDays*24 : 0)) + ' ч · награды за время', (c) => openTimePanel(c)));
+    root.appendChild(mkSum('Пиковый ELO', (u.peakElo != null ? u.peakElo + ' · сейчас ' + u.elo : '—'), (c) => openPeakEloPanel(c)));
+    root.appendChild(mkSum('Пиковый K/D', u.peakKd != null ? String(u.peakKd) : '—', (c) => openKdPanel(c)));
     const cal = state.user.statsCalibrated;
     if (cal === false || (typeof cal === 'number' && cal < 10)) {
       const done = Math.max(0, Math.min(10, typeof cal === 'number' ? cal : 0));
