@@ -1660,26 +1660,17 @@ SCREEN_RENDERERS.profile = async function () {
   } else {
     root.appendChild(emptyState(icon('map',32), 'Нет данных'));
   }
-  // Сводка аккаунта: раскрывающиеся панели-аккордеон (inline)
+  // Сводка аккаунта: панели всегда открыты, каждая в прозрачной стеклянной карточке
   if (!DEMO && !viewUser) {
-    const mkSum = (label, value, buildPanel) => {
-      const b = el('div','glass',''); b.style.cssText = 'padding:12px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px;cursor:pointer';
-      const a = el('span','sum-label'); a.textContent = label;
-      const v = el('span','sum-value'); v.textContent = value;
-      const ch = el('span',''); ch.style.cssText = 'color:var(--muted);display:inline-flex;transition:transform .2s'; ch.innerHTML = icon('chevron-right',16);
-      b.appendChild(a); b.appendChild(v); b.appendChild(ch);
-      let body = null;
-      b.addEventListener('click', () => {
-        if (body && body.parentNode) { body.remove(); body = null; ch.style.transform = ''; return; }
-        body = el('div',''); buildPanel(body);
-        b.after(body);
-        ch.style.transform = 'rotate(90deg)';
-      });
-      return b;
+    const openCard = (label, build) => {
+      const card = openPanelSheet(label);
+      card.style.cssText = 'padding:14px;display:flex;flex-direction:column;gap:10px;margin-top:10px;background:linear-gradient(150deg, rgba(255,255,255,.05), rgba(255,255,255,.015) 65%)';
+      build(card);
+      root.appendChild(card);
     };
-    root.appendChild(mkSum('Время на Flare', (u.playHours != null ? u.playHours : (u.playDays != null ? u.playDays*24 : 0)) + ' ч · награды за время', (c) => openTimePanel(c)));
-    root.appendChild(mkSum('Пиковый ELO', (u.peakElo != null ? u.peakElo + ' · сейчас ' + u.elo : '—'), (c) => openPeakEloPanel(c)));
-    root.appendChild(mkSum('Пиковый K/D', u.peakKd != null ? String(u.peakKd) : '—', (c) => openKdPanel(c)));
+    openCard('Время на Flare', (c) => openTimePanel(c));
+    openCard('Пиковый ELO', (c) => openPeakEloPanel(c));
+    openCard('Пиковый K/D', (c) => openKdPanel(c));
     const cal = state.user.statsCalibrated;
     if (cal === false || (typeof cal === 'number' && cal < 10)) {
       const done = Math.max(0, Math.min(10, typeof cal === 'number' ? cal : 0));
