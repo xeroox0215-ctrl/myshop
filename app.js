@@ -135,6 +135,7 @@ const ERROR_MESSAGES = {
   bad_type: 'Неподдерживаемый тип файла.',
   empty: 'Введите текст сообщения.',
   already_in_match: 'Вы уже в матче или очереди.',
+  cannot_leave: 'Сейчас нельзя выйти из матча.',
   blocked: 'Этот пользователь заблокирован.',
   player_banned: 'Игрок заблокирован — написать ему нельзя.',
   bad_target: 'Некорректный игрок.',
@@ -697,9 +698,14 @@ SCREEN_RENDERERS.home = function () {
     cBody.appendChild(cT); cBody.appendChild(cN); cBody.appendChild(dots);
     cal.appendChild(lockIco); cal.appendChild(cBody);
     root.appendChild(cal);
-    // плитка уровня остаётся с замком
+    // панель калибровки: только замок и текст «Калибровка N/10» — без числа уровня
     lvlTile.querySelector('.tile-icon').innerHTML = icon('lock',20);
     lvlTile.querySelector('.tile-icon').style.cssText += 'color:var(--muted);display:flex;align-items:center;justify-content:center';
+    const _wrap = lvlTile.children[1];
+    if (_wrap) {
+      _wrap.children[0].textContent = 'Калибровка';
+      _wrap.children[1].textContent = done + '/10';
+    }
     tiles.appendChild(lvlTile);
   } else {
     lvlTile.querySelector('.tile-icon').innerHTML = '<img src="' + levelIcon(state.user.level) + '" style="width:22px;height:22px">';
@@ -831,6 +837,12 @@ SCREEN_RENDERERS.home = function () {
         return;
       }
       toastError(r0.body);
+      if (r0.body && r0.body.error === 'already_in_match') {
+        // сервер считает игрока в матче — забираем состояние и идём в поиск/матч
+        try { const ms = await api('GET','/api/match/state'); const mm = ms.body && ms.body.ok && (ms.body.match || ms.body.my_match); if (mm) { state.myMatch = { id: mm.id, status: mm.status, mode: mm.mode }; state.currentMatchId = mm.id; const d2 = { searching:'search', found:'matchfound', confirming:'matchfound', mapvote:'mapvote', side:'side', host:'match', running:'match', helper:'match', finished:'results' }[mm.status]; if (d2) { showScreen(d2); return; } } } catch(e2){}
+        showScreen('search');
+        return;
+      }
       if (r0.body && r0.body.error === 'banned') loadMe();
       return;
     }
@@ -2407,7 +2419,8 @@ SCREEN_RENDERERS.admin = async function () {
     resetBtn.addEventListener('click', doGrant({reset_elo: true}));
     calBtn.addEventListener('click', doGrant({finish_calibration: true}));
     [tgt, coins, days].forEach(x => gc.appendChild(x));
-    const row = el('div',''); row.style.cssText = 'display:flex;gap:8px;align-items:center';
+    const row = el('div',''); row.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px';
+    [gbtn, takeBtn, resetBtn, calBtn].forEach(b => { b.style.flex = '1 1 calc(50% - 4px)'; b.style.whiteSpace = 'nowrap'; b.style.overflow = 'hidden'; b.style.textOverflow = 'ellipsis'; });
     row.appendChild(gbtn); row.appendChild(takeBtn); row.appendChild(resetBtn); row.appendChild(calBtn); row.appendChild(gmsg);
     gc.appendChild(row);
     root.appendChild(gc);
