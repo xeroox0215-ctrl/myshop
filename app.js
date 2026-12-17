@@ -40,6 +40,8 @@ async function api(method, path, body) {
     const r = await fetch(API_BASE + path, opts);
     let j = null;
     try { j = await r.json(); } catch (e) { j = { ok: false, error: 'bad_json' }; }
+    // глобальный кеш: после любого изменяющего запроса тихо обновляем /api/me (без морганий)
+    if (method !== 'GET' && r.status < 500 && typeof scheduleSilentMe === 'function') scheduleSilentMe();
     return { status: r.status, body: j };
   } finally {
     if (timer) clearTimeout(timer);
@@ -442,6 +444,28 @@ function updateTopbar() {
   badge.style.display = state.notifCount > 0 ? 'flex' : 'none';
 }
 
+// Тихое обновление кеша: /api/me без тостов и перерисовки экрана; обновляет только числа (баланс и т.п.)
+let _silentMeTimer = null;
+function scheduleSilentMe() { if (_silentMeTimer) clearTimeout(_silentMeTimer); _silentMeTimer = setTimeout(silentRefreshMe, 900); }
+async function silentRefreshMe() {
+  if (DEMO) return;
+  try {
+    const { status, body } = await api('GET', '/api/me');
+    if (status === 200 && body.ok) {
+      const u = body.user;
+      Object.assign(state.user, {
+        name: u.nick, elo: u.elo, level: u.level, avatar: u.avatar,
+        equipped_deco: u.equipped_deco || '', equipped_frame_color: u.equipped_frame_color || '', equipped_bg: u.equipped_bg || '',
+        premiumUntil: u.premium_until, balanceF: u.balance_f || 0, ratingRank: u.rating_rank || null
+      });
+      state.searchCount = body.search_count || 0; state.notifCount = body.notif_count || 0;
+      state.activeBan = body.active_ban || null; state.activeMute = body.active_mute || null; state.activeCheat = body.active_cheat || null;
+      state.chsp = body.chsp || null;
+      updateTopbar();
+      document.querySelectorAll('[data-balance-f]').forEach(elm => { elm.textContent = state.user.balanceF || 0; });
+    }
+  } catch (e) {}
+}
 async function loadMe() {
   if (DEMO) return;
   try {
@@ -1049,7 +1073,7 @@ SCREEN_RENDERERS.shop = async function () {
     '<button class="btn primary inline compact">КУПИТЬ</button></div>';
   root.appendChild(prem);
   const premBuy = prem.querySelector('button');
-  if (premBuy) premBuy.addEventListener('click', () => openPurchaseSheet('Flare Premium', '499'));
+  if (premBuy) premBuy.addEventListener('click', () => openPurchaseSheet('Flare Premium', '499', {kind:'premium', after: () => SCREEN_RENDERERS.shop()}));
 
   let catalog = state._catalog;
   if (!DEMO && !catalog) {
@@ -1096,10 +1120,10 @@ SCREEN_RENDERERS.shop = async function () {
       });
     } else if (mode === 'featured') {
       btn = el('button','btn glass inline compact','С PREMIUM');
-      btn.addEventListener('click', () => openPurchaseSheet('Flare Premium', '499'));
+      btn.addEventListener('click', () => openPurchaseSheet('Flare Premium', '499', {kind:'premium', after: () => SCREEN_RENDERERS.shop()}));
     } else {
       btn = el('button','btn primary inline compact','КУПИТЬ · 100 F');
-      btn.addEventListener('click', () => openPurchaseSheet('Украшение «' + (dc.name || dcId) + '»', '100'));
+      btn.addEventListener('click', () => openPurchaseSheet('Украшение «' + (dc.name || dcId) + '»', '100', {kind:'deco', item: (dc.id || dcId), after: () => SCREEN_RENDERERS.shop()}));
     }
     btn.style.alignSelf = 'center';
     c.appendChild(btn);
@@ -1116,7 +1140,8 @@ SCREEN_RENDERERS.shop = async function () {
   root.appendChild(note);
 };
 // Меню оплаты: валюта F (1 F = 1 звезда / 1 грн / 1 рубль), покупка вручную через менеджера @FlareFaceitManager.
-function openPurchaseSheet(title, price) {
+function openPurchaseSheet(title, price, opts) {
+  opts = opts || {};
   const old = $('purchase-sheet'); if (old) old.remove();
   const wrap = el('div',''); wrap.id = 'purchase-sheet';
   wrap.style.cssText = 'position:fixed;inset:0;z-index:300;display:flex;align-items:flex-end;justify-content:center;padding:12px 12px calc(84px + var(--safe-bottom));background:rgba(0,0,0,.55)';
@@ -1124,26 +1149,65 @@ function openPurchaseSheet(title, price) {
   const sheet = el('div','glass','');
   sheet.style.cssText = 'width:100%;max-width:446px;padding:16px;display:flex;flex-direction:column;gap:10px;border-color:rgba(255,179,71,.45);animation:floaty .5s ease-in-out';
   const hRow = el('div',''); hRow.style.cssText = 'display:flex;align-items:flex-start;justify-content:space-between;gap:8px';
-  const h = el('div',''); h.style.cssText = 'font-weight:800;font-size:16px'; h.textContent = 'Оплата: ' + title;
+  const h = el('div',''); h.style.cssText = 'font-weight:800;font-size:16px'; h.textContent = 'Покупка: ' + title;
   const sheetX = el('button','screen-close-x static-x', icon('close', 18));
   sheetX.setAttribute('aria-label', 'Закрыть');
   sheetX.addEventListener('click', () => wrap.remove());
   hRow.appendChild(h); hRow.appendChild(sheetX);
-  const p = el('div',''); p.style.cssText = 'font-weight:800;font-size:15px;color:var(--amber);display:flex;align-items:center;gap:5px';
-  p.innerHTML = '<span class="f-coin">F</span><span></span>'; p.querySelectorAll('span')[1].textContent = price + ' F';
-  const rate = el('div',''); rate.style.cssText = 'font-size:12px;color:var(--muted)'; rate.textContent = '1 F = 1 звезда · 1 грн · 1 рубль';
-  const t = el('div',''); t.style.cssText = 'font-size:13px;color:var(--muted);line-height:1.5';
-  t.textContent = 'Напишите этому менеджеру — он решит все ваши вопросы об оплате. Укажите товар «' + title + '», после оплаты вам выдадут его в приложении.';
+  sheet.appendChild(hRow);
+  const bal = (state.user && state.user.balanceF) || 0;
+  const priceNum = parseInt(price, 10) || 0;
+  const canAfford = bal >= priceNum && opts.kind;
+  if (opts.kind) {
+    const q = el('div',''); q.style.cssText = 'font-size:14px;line-height:1.5';
+    q.textContent = 'Вы уверены, что хотите приобрести данный товар за ' + priceNum + ' F? С вашего баланса (' + bal + ' F) спишется ' + priceNum + ' F.';
+    sheet.appendChild(q);
+  } else {
+    const p = el('div',''); p.style.cssText = 'font-weight:800;font-size:15px;color:var(--amber);display:flex;align-items:center;gap:5px';
+    p.innerHTML = '<span class="f-coin">F</span><span></span>'; p.querySelectorAll('span')[1].textContent = price + ' F';
+    sheet.appendChild(p);
+  }
   const row = el('div',''); row.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap';
-  const writeBtn = el('button','btn primary inline','НАПИСАТЬ МЕНЕДЖЕРУ');
-  writeBtn.addEventListener('click', () => {
-    try { if (tg && tg.openTelegramLink) { tg.openTelegramLink('https://t.me/FlareFaceitManager'); return; } } catch(e){}
-    window.open('https://t.me/FlareFaceitManager', '_blank');
-  });
-  const closeBtn = el('button','btn glass inline','ЗАКРЫТЬ');
-  closeBtn.addEventListener('click', () => wrap.remove());
-  row.appendChild(writeBtn); row.appendChild(closeBtn);
-  sheet.appendChild(hRow); sheet.appendChild(p); sheet.appendChild(rate); sheet.appendChild(t); sheet.appendChild(row);
+  if (canAfford) {
+    const msg = el('div',''); msg.style.cssText = 'font-size:12px;color:var(--muted)';
+    const confirmBtn = el('button','btn primary inline','ПОДТВЕРДИТЬ');
+    confirmBtn.addEventListener('click', async () => {
+      confirmBtn.disabled = true; msg.textContent = 'Покупаю...';
+      try {
+        const r = await api('POST','/api/shop/buy',{kind: opts.kind, item: opts.item || ''});
+        if (r.status === 200 && r.body.ok) {
+          wrap.remove();
+          toast(opts.already ? 'Уже приобретено' : ('Куплено: ' + title + ' · остаток ' + (r.body.balance_f != null ? r.body.balance_f : '') + ' F'), 'success');
+          scheduleSilentMe();
+          if (opts.after) setTimeout(opts.after, 350);
+        } else if (r.body && r.body.error === 'not_enough_coins') {
+          confirmBtn.disabled = false; showNoCoins();
+        } else { confirmBtn.disabled = false; msg.textContent = 'Ошибка: ' + ((r.body && r.body.error) || r.status); }
+      } catch(e){ confirmBtn.disabled = false; msg.textContent = 'Ошибка соединения'; }
+    });
+    const cancelBtn = el('button','btn glass inline','ОТМЕНА');
+    cancelBtn.addEventListener('click', () => wrap.remove());
+    row.appendChild(confirmBtn); row.appendChild(cancelBtn);
+  } else {
+    showNoCoins();
+  }
+  function showNoCoins() {
+    const nc = el('div',''); nc.style.cssText = 'font-size:13px;color:var(--red);line-height:1.5;font-weight:600';
+    nc.textContent = canAfford ? '' : 'У вас нет монет. Напишите менеджеру, чтобы купить коины — после начисления товар появится в магазине.';
+    const info = el('div',''); info.style.cssText = 'font-size:12px;color:var(--muted);line-height:1.5';
+    info.textContent = 'Менеджер @FlareFaceitManager — оплата и все вопросы по монетам и товарам.';
+    const writeBtn = el('button','btn primary inline','НАПИСАТЬ МЕНЕДЖЕРУ');
+    writeBtn.addEventListener('click', () => {
+      try { if (tg && tg.openTelegramLink) { tg.openTelegramLink('https://t.me/FlareFaceitManager'); return; } } catch(e){}
+      window.open('https://t.me/FlareFaceitManager', '_blank');
+    });
+    const closeBtn = el('button','btn glass inline','ЗАКРЫТЬ');
+    closeBtn.addEventListener('click', () => wrap.remove());
+    if (nc.textContent) sheet.appendChild(nc);
+    sheet.appendChild(info);
+    row.appendChild(writeBtn); row.appendChild(closeBtn);
+  }
+  sheet.appendChild(row);
   wrap.appendChild(sheet);
   document.body.appendChild(wrap);
 }
@@ -1188,8 +1252,8 @@ SCREEN_RENDERERS.profile = async function () {
       card.style.backgroundPosition = 'center';
     }
   }
+  let txtLayer = el('div',''); txtLayer.style.cssText = 'position:relative;z-index:1';
   {
-    const txtLayer = el('div',''); txtLayer.style.cssText = 'position:relative;z-index:1';
     const rowEl = el('div',''); rowEl.style.cssText = 'display:flex;gap:14px;align-items:center';
     const avEl = avatarEl(u, 84);
     const bodyEl = el('div',''); bodyEl.style.cssText = 'flex:1;min-width:0;text-shadow:0 1px 3px rgba(0,0,0,.95)';
@@ -1591,7 +1655,7 @@ SCREEN_RENDERERS.psettings = async function () {
         const isEquipped = state.user.equipped_deco === dcId || state.user.equipped_deco === dc.name;
         if (dc.premium && !isOwned && !isPremium) {
           const buy = el('button','btn glass inline compact','КУПИТЬ'); buy.style.alignSelf = 'center';
-          buy.addEventListener('click', () => openPurchaseSheet('Украшение «' + (dc.name||dcId) + '»', '199'));
+          buy.addEventListener('click', () => openPurchaseSheet('Украшение «' + (dc.name||dcId) + '»', '100', {kind:'deco', item: (dc.id||dcId), after: () => SCREEN_RENDERERS.shop()}));
           c.appendChild(buy);
         } else {
           const b = el('button','btn ' + (isEquipped ? 'glass' : 'primary') + ' inline compact', isEquipped ? 'СНЯТЬ' : 'НАДЕТЬ'); b.style.alignSelf = 'center';
@@ -1614,7 +1678,7 @@ SCREEN_RENDERERS.psettings = async function () {
       const locked = fr.premium && !isPremium && !owned.includes(fr.key);
       if (locked) {
         const buy = el('button','btn glass inline compact','КУПИТЬ'); buy.style.alignSelf = 'center';
-        buy.addEventListener('click', () => openPurchaseSheet('Обводка «' + (fr.name||fr.key) + '»', '199'));
+        buy.addEventListener('click', () => openPurchaseSheet('Обводка «' + (fr.name||fr.key) + '»', '199', {kind:'frame', item: (fr.key||frKey), after: () => SCREEN_RENDERERS.shop()}));
         c.appendChild(buy);
       } else {
         const isCur = (state.user.equipped_frame_color || 'orange') === fr.key;

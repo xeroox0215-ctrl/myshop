@@ -3002,6 +3002,65 @@ def ticket_delete(tik):
     return _json(True)
 
 
+SHOP_PRICES = {"premium": 499, "deco": 100, "frame": 199}
+
+
+@bp.route("/api/shop/buy", methods=["POST"])
+def shop_buy():
+    """Покупка за монеты F: списываем баланс, выдаём товар (украшение/обводка/премиум)."""
+    auth = _require_auth()
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(False, error="demo_readonly"), 403
+    data = request.get_json(silent=True) or {}
+    kind = str(data.get("kind") or "")
+    item = str(data.get("item") or "").strip()
+    if kind not in SHOP_PRICES:
+        return _json(False, error="bad_kind"), 400
+    db = get_db()
+    price = SHOP_PRICES[kind]
+    owned = _owned_items(db, tid)
+    if kind == "deco":
+        entry = next((d for d in DECO_CATALOG if d.get("id") == item or d.get("name") == item), None)
+        if entry is None:
+            return _json(False, error="bad_item"), 400
+        if not entry.get("premium"):
+            return _json(False, error="free_item"), 400
+        if entry["id"] in owned or entry.get("name") in owned:
+            return _json(True, already_owned=True)
+        item = entry["id"]
+    elif kind == "frame":
+        entry = next((f for f in FRAME_CATALOG if f["key"] == item), None)
+        if entry is None:
+            return _json(False, error="bad_item"), 400
+        if not entry.get("premium"):
+            return _json(False, error="free_item"), 400
+        if item in owned:
+            return _json(True, already_owned=True)
+    else:  # premium
+        if _has_premium(db, tid, role):
+            return _json(True, already_owned=True)
+    bal_row = db.execute("SELECT balance_f FROM users WHERE telegram_id=?", (tid,)).fetchone()
+    balance = (bal_row["balance_f"] if bal_row and bal_row["balance_f"] is not None else 0)
+    if balance < price:
+        return _json(False, error="not_enough_coins", balance_f=balance, price=price), 402
+    db.execute("UPDATE users SET balance_f=balance_f-? WHERE telegram_id=?", (price, tid))
+    if kind == "premium":
+        now = int(time.time())
+        base = max(row["premium_until"] or 0, now)
+        until = base + 30 * 86400
+        db.execute("UPDATE users SET premium_until=? WHERE telegram_id=?", (until, tid))
+        db.execute("INSERT INTO purchases(user_id,type,item,expires_at,ts) VALUES(?,?,?,?,?)", (tid, "premium", "30d", until, now))
+    else:
+        db.execute("INSERT INTO purchases(user_id,type,item,expires_at,ts) VALUES(?,?,?,?,?)", (tid, kind, item, 0, int(time.time())))
+    db.commit()
+    audit(tid, "shop_buy", tid, None, {"kind": kind, "item": item, "price": price})
+    after = db.execute("SELECT balance_f FROM users WHERE telegram_id=?", (tid,)).fetchone()
+    return _json(True, item=item, kind=kind, price=price, balance_f=after["balance_f"])
+
+
 @bp.route("/api/admin/tickets/purge", methods=["POST"])
 def tickets_purge_deleted():
     """Полное удаление мягко-удалённых заявок. ТОЛЬКО вручную (confirm=true), автоматически не запускается."""
