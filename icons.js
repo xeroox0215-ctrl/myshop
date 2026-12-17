@@ -5,6 +5,7 @@
     trophy: '<path d="M6 4h12v4a6 6 0 0 1-12 0V4z"/><path d="M9 14v3a3 3 0 0 0 6 0v-3"/><path d="M6 4H4a2 2 0 0 0 0 4h2"/><path d="M18 4h2a2 2 0 0 0 0 4h-2"/>',
     bag: '<path d="M6 9h12l-1 11H7L6 9z"/><path d="M9 9V6a3 3 0 0 1 6 0v3"/>',
     user: '<circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/>',
+    users: '<circle cx="9" cy="9" r="3.5"/><path d="M2.5 20v-1a5.5 5.5 0 0 1 5.5-5.5h2a5.5 5.5 0 0 1 5.5 5.5v1"/><circle cx="17" cy="10" r="3"/><path d="M15.5 14.6a5 5 0 0 1 6 4.9v.5h-4"/>',
     dots: '<circle cx="5" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.6" fill="currentColor" stroke="none"/>',
     bell: '<path d="M6 16V11a6 6 0 1 1 12 0v5l2 2H4l2-2z"/><path d="M10 20a2 2 0 0 0 4 0"/>',
     bolt: '<path d="M13 2L5 13h6l-1 9 8-11h-6l1-9z"/>',

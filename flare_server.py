@@ -974,6 +974,19 @@ def me():
     active_cheat = {"id": cheat_row["id"], "expires_at": cheat_row["expires_at"], "discord": cheat_row["discord"] or "", "helper_id": cheat_row["helper_id"]} if cheat_row else None
     uret = _user_to_dict(row, st, ms)
     uret["rating_rank"] = _rating_rank(db, tid)
+    peak_elo = db.execute("SELECT COALESCE(MAX(after_elo),0) p FROM elo_log WHERE user_id=?", (tid,)).fetchone()["p"]
+    uret["peak_elo"] = max(peak_elo, row["elo"])
+    pkd = db.execute("SELECT COALESCE(MAX(kills*1.0/MAX(deaths,1)),0) p FROM match_players WHERE user_id=?", (tid,)).fetchone()["p"]
+    uret["peak_kd"] = round(pkd, 2)
+    if row["created_at"]:
+        uret["play_days"] = max(0, int((int(time.time()) - row["created_at"]) / 86400))
+    online = 0
+    for mrow in db.execute("SELECT team1_ids,team2_ids FROM matches WHERE status IN ('running','found','mapvote','side','host')").fetchall():
+        try:
+            online += len(json.loads(mrow["team1_ids"] or "[]")) + len(json.loads(mrow["team2_ids"] or "[]"))
+        except Exception:
+            pass
+    uret["online"] = online
     return _json(True, user=uret, notif_count=notif_count, search_count=search_count, role=role, is_developer=is_developer_id(tid, role), active_ban=active_ban, active_mute=active_mute, active_cheat=active_cheat, chsp=_chsp_info(db, tid), my_match=_my_match(db, tid))
 
 
@@ -998,7 +1011,7 @@ def _user_to_dict(row, st=None, ms=None):
         "balance_f": row["balance_f"] if "balance_f" in row.keys() else 0,
     }
     if st:
-        d["stats"] = {"matches": st["matches"], "wins": st["wins"], "losses": st["losses"], "kills": st["kills"], "deaths": st["deaths"], "calibrated": st["calibrated_matches"]}
+        d["stats"] = {"matches": st["matches"], "wins": st["wins"], "losses": st["losses"], "kills": st["kills"], "deaths": st["deaths"], "calibrated": min(10, max(st["calibrated_matches"] or 0, 10 if (st["matches"] or 0) >= 10 else 0))}
         d["kd"] = round(st["kills"] / max(st["deaths"], 1), 2)
         d["winrate"] = round(st["wins"] / max(st["matches"], 1) * 100, 1) if st["matches"] else 0
     if ms:
@@ -2036,6 +2049,35 @@ def match_helper_cancel(mid):
     return _json(True)
 
 
+@bp.route("/api/me/history")
+def me_history():
+    """История завершённых матчей игрока (включая тестовые — для проверки)."""
+    auth = _require_auth()
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True, items=[])
+    db = get_db()
+    rows = db.execute("SELECT * FROM matches WHERE status='finished' ORDER BY id DESC LIMIT 80").fetchall()
+    items = []
+    for m in rows:
+        try:
+            t1 = json.loads(m["team1_ids"] or "[]")
+            t2 = json.loads(m["team2_ids"] or "[]")
+        except Exception:
+            continue
+        team = 1 if tid in t1 else (2 if tid in t2 else None)
+        if team is None:
+            continue
+        delta = db.execute("SELECT COALESCE(SUM(delta),0) s FROM elo_log WHERE match_id=? AND user_id=?", (m["id"], tid)).fetchone()["s"]
+        won = None
+        if m["winner_team"] in (1, 2, "1", "2"):
+            won = int(m["winner_team"]) == team
+        items.append({"id": m["id"], "mode": m["mode"], "map": m["map"], "is_test": bool(m["is_test"]), "won": won, "elo_delta": delta, "finished_at": m["created_at"]})
+    return _json(True, items=items)
+
+
 @bp.route("/api/matches/history")
 def matches_history():
     """История матчей для хелпера: активные + завершённые (без тестовых в завершённых)."""
@@ -2067,6 +2109,13 @@ def _elo_delta(before_elo, won):
     return _rnd.randint(15, 30) if won else -_rnd.randint(20, 35)
 
 
+def _in_calib(db_or_conn, uid):
+    r = db_or_conn.execute("SELECT calibrated_matches,matches FROM user_stats WHERE user_id=?", (uid,)).fetchone()
+    if r is None:
+        return True
+    return (r["calibrated_matches"] or 0) < 10 and (r["matches"] or 0) < 10
+
+
 def _apply_match_elo(db, m, winner_team, changed_by, reason):
     # Тестовые матчи (is_test) эло/статистику не меняют.
     if "is_test" in m.keys() and m["is_test"]:
@@ -2076,23 +2125,38 @@ def _apply_match_elo(db, m, winner_team, changed_by, reason):
     t1 = json.loads(m["team1_ids"]); t2 = json.loads(m["team2_ids"])
     for uid in t1:
         before = db.execute("SELECT elo FROM users WHERE telegram_id=?", (uid,)).fetchone()["elo"]
-        delta = _elo_delta(before, winner_team == 1)
+        strow = db.execute("SELECT calibrated_matches,matches FROM user_stats WHERE user_id=?", (uid,)).fetchone()
+        in_calib = (strow is None) or ((strow["calibrated_matches"] or 0) < 10 and (strow["matches"] or 0) < 10)
+        delta = 0 if in_calib else _elo_delta(before, winner_team == 1)
         after = before + delta
-        db.execute("UPDATE users SET elo=?, level=? WHERE telegram_id=?", (after, elo_to_level(after), uid))
+        if not in_calib:
+            db.execute("UPDATE users SET elo=?, level=? WHERE telegram_id=?", (after, elo_to_level(after), uid))
         db.execute("INSERT INTO elo_log(match_id,user_id,before_elo,after_elo,delta,reason,changed_by,ts) VALUES(?,?,?,?,?,?,?,?)",
                    (m["id"], uid, before, after, delta, reason, changed_by, int(time.time())))
         # stats
         db.execute("INSERT OR IGNORE INTO user_stats(user_id) VALUES(?)", (uid,))
-        db.execute("UPDATE user_stats SET matches=matches+1, wins=wins+? WHERE user_id=?", (1 if winner_team==1 else 0, uid))
+        strow = db.execute("SELECT calibrated_matches,matches FROM user_stats WHERE user_id=?", (uid,)).fetchone()
+        in_calib = (strow["calibrated_matches"] or 0) < 10 and (strow["matches"] or 0) < 10
+        if in_calib:
+            # калибровка: ELO заморожено на 1000, значок уровня закрыт; счётчик игр растёт до 10
+            db.execute("UPDATE user_stats SET matches=matches+1, wins=wins+?, calibrated_matches=MIN(calibrated_matches+1,10) WHERE user_id=?", (1 if winner_team==1 else 0, uid))
+        else:
+            db.execute("UPDATE user_stats SET matches=matches+1, wins=wins+? WHERE user_id=?", (1 if winner_team==1 else 0, uid))
     for uid in t2:
         before = db.execute("SELECT elo FROM users WHERE telegram_id=?", (uid,)).fetchone()["elo"]
-        delta = _elo_delta(before, winner_team == 2)
+        strow = db.execute("SELECT calibrated_matches,matches FROM user_stats WHERE user_id=?", (uid,)).fetchone()
+        in_calib = _in_calib(db, uid)
+        delta = 0 if in_calib else _elo_delta(before, winner_team == 2)
         after = before + delta
-        db.execute("UPDATE users SET elo=?, level=? WHERE telegram_id=?", (after, elo_to_level(after), uid))
+        if not in_calib:
+            db.execute("UPDATE users SET elo=?, level=? WHERE telegram_id=?", (after, elo_to_level(after), uid))
         db.execute("INSERT INTO elo_log(match_id,user_id,before_elo,after_elo,delta,reason,changed_by,ts) VALUES(?,?,?,?,?,?,?,?)",
                    (m["id"], uid, before, after, delta, reason, changed_by, int(time.time())))
         db.execute("INSERT OR IGNORE INTO user_stats(user_id) VALUES(?)", (uid,))
-        db.execute("UPDATE user_stats SET matches=matches+1, wins=wins+? WHERE user_id=?", (1 if winner_team==2 else 0, uid))
+        if _in_calib(db, uid):
+            db.execute("UPDATE user_stats SET matches=matches+1, wins=wins+?, calibrated_matches=MIN(calibrated_matches+1,10) WHERE user_id=?", (1 if winner_team==2 else 0, uid))
+        else:
+            db.execute("UPDATE user_stats SET matches=matches+1, wins=wins+? WHERE user_id=?", (1 if winner_team==2 else 0, uid))
     db.execute("UPDATE matches SET elo_applied=1 WHERE id=?", (m["id"],))
     db.commit()
 
@@ -2997,6 +3061,9 @@ def ticket_delete(tik):
     if "deleted" in t.keys() and t["deleted"]:
         return _json(True, unchanged=True)
     db.execute("UPDATE tickets SET deleted=1 WHERE id=?", (tik,))
+    # удаление тикета чистит его сообщения и связанные уведомления
+    db.execute("DELETE FROM ticket_messages WHERE ticket_id=?", (tik,))
+    db.execute("DELETE FROM notifications WHERE data_json LIKE ?", ('%"ticket_id":' + str(tik) + '%',))
     db.commit()
     audit(tid, "ticket_delete", tik, {"status": t["status"]}, {"deleted": True})
     return _json(True)

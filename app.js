@@ -433,11 +433,12 @@ function updateTopbar() {
       tb.dataset.bgKey = bgKey;
       tb.querySelectorAll('.card-bg-video').forEach(v => v.remove()); tb.classList.remove('bgpreset-neon','bgpreset-fire','bgpreset-aurora','bgpreset-ice'); tb.style.backgroundImage = ''; applyPlayerBg(tb, bgKey);
     }
-  if (u.balanceF !== undefined) {
-    const bal = document.getElementById('tb-balance');
-    if (!bal) { const b = el('div',''); b.id = 'tb-balance'; b.style.cssText = 'font-weight:900;font-size:15px;color:var(--amber);display:flex;align-items:center;gap:5px;margin-left:10px'; b.innerHTML = '<span class="f-coin">F</span><span></span>'; b.querySelector('span').textContent = u.balanceF || 0; $('topbar .actions').prepend(b); }
-    else { bal.querySelector('span').textContent = u.balanceF || 0; }
-  }
+    // баланс — широкая прозрачная стеклянная пилюля
+    if (u.balanceF !== undefined) {
+      const bal = document.getElementById('tb-balance');
+      if (!bal) { const b = el('div',''); b.id = 'tb-balance'; b.style.cssText = 'font-weight:900;font-size:15px;color:var(--amber);display:flex;align-items:center;gap:5px;margin-left:8px;padding:6px 12px;border-radius:999px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.10);backdrop-filter:blur(8px)'; b.innerHTML = '<span class="f-coin">F</span><span data-balance-f></span>'; b.querySelector('span[data-balance-f]').textContent = u.balanceF || 0; $('topbar .actions').prepend(b); }
+      else { bal.querySelector('span[data-balance-f]').textContent = u.balanceF || 0; }
+    }
   }
   const badge = $('tb-bell-badge');
   badge.textContent = state.notifCount;
@@ -456,7 +457,8 @@ async function silentRefreshMe() {
       Object.assign(state.user, {
         name: u.nick, elo: u.elo, level: u.level, avatar: u.avatar,
         equipped_deco: u.equipped_deco || '', equipped_frame_color: u.equipped_frame_color || '', equipped_bg: u.equipped_bg || '',
-        premiumUntil: u.premium_until, balanceF: u.balance_f || 0, ratingRank: u.rating_rank || null
+        premiumUntil: u.premium_until, balanceF: u.balance_f || 0, ratingRank: u.rating_rank || null,
+        statsCalibrated: u.stats ? u.stats.calibrated : null, peakElo: u.peak_elo || null, peakKd: u.peak_kd || null, playDays: u.play_days || null, online: u.online || null
       });
       state.searchCount = body.search_count || 0; state.notifCount = body.notif_count || 0;
       state.activeBan = body.active_ban || null; state.activeMute = body.active_mute || null; state.activeCheat = body.active_cheat || null;
@@ -482,7 +484,8 @@ async function loadMe() {
         frame: u.equipped_deco, frameColor: u.equipped_frame_color,
         lang: u.lang || 'ru', equipped_deco: u.equipped_deco || '', equipped_frame_color: u.equipped_frame_color || '', equipped_bg: u.equipped_bg || '',
         mapStats: u.map_stats || [],
-        premiumUntil: u.premium_until, balanceF: u.balance_f || 0, ratingRank: u.rating_rank || null
+        premiumUntil: u.premium_until, balanceF: u.balance_f || 0, ratingRank: u.rating_rank || null,
+        statsCalibrated: u.stats ? u.stats.calibrated : null, peakElo: u.peak_elo || null, peakKd: u.peak_kd || null, playDays: u.play_days || null, online: u.online || null
       };
       state.searchCount = body.search_count || 0;
       state.notifCount = body.notif_count || 0;
@@ -617,6 +620,7 @@ SCREEN_RENDERERS.home = function () {
   const chips = el('div', 'chips', '');
   ['Обычная','Квалификация','Премьер-лига'].forEach(m => {
     const c = el('button', 'chip' + (state.mode === m ? ' active' : ''), m);
+    c.style.cssText = 'font-weight:700;font-size:14px;letter-spacing:.02em';
     c.addEventListener('click', () => { state.mode = m; haptic(); SCREEN_RENDERERS.home(); });
     chips.appendChild(c);
   });
@@ -628,8 +632,25 @@ SCREEN_RENDERERS.home = function () {
   tiles.appendChild(statTile(icon('search',20), 'В поиске', state.searchCount));
   tiles.appendChild(statTile(icon('bolt',20), 'Эло', state.user.elo || 0));
   const lvlTile = statTile(icon('star',20), 'Уровень', state.user.level || 1);
-  lvlTile.querySelector('.tile-icon').innerHTML = '<img src="' + levelIcon(state.user.level) + '" style="width:22px;height:22px">';
+  if (state.user.statsCalibrated === false || (typeof state.user.statsCalibrated === 'number' && state.user.statsCalibrated < 10)) {
+    lvlTile.querySelector('.tile-icon').innerHTML = icon('lock',20);
+    lvlTile.querySelector('.tile-icon').style.color = 'var(--muted)';
+    lvlTile.querySelector('.tile-icon').style.display = 'flex';
+    lvlTile.querySelector('.tile-icon').style.alignItems = 'center';
+    const sub = el('div',''); sub.style.cssText = 'font-size:10px;color:var(--muted)';
+    sub.textContent = 'Калибровка ' + (state.user.statsCalibrated || 0) + '/10';
+    lvlTile.appendChild(sub);
+  } else {
+    lvlTile.querySelector('.tile-icon').innerHTML = '<img src="' + levelIcon(state.user.level) + '" style="width:22px;height:22px">';
+  }
   tiles.appendChild(lvlTile);
+  // 4-я плитка: онлайн (в матчах + бот) с анимацией пульсации
+  {
+    const onTile = statTile(icon('users',20), 'Онлайн', (state.user.online != null ? state.user.online : 0) + (DEMO ? 12 : 0));
+    const dot = el('span',''); dot.style.cssText = 'width:8px;height:8px;border-radius:50%;background:var(--green);display:inline-block;margin-left:6px;animation:pulseDot 1.6s ease-in-out infinite';
+    const ti = onTile.querySelector('.tile-icon'); if (ti) { ti.style.display = 'flex'; ti.style.alignItems = 'center'; ti.appendChild(dot); }
+    tiles.appendChild(onTile);
+  }
   root.appendChild(tiles);
 
   // Баннер активной проверки читов на главном: тап ведёт в окно проверки
@@ -870,6 +891,8 @@ function applyPlayerBg(elm, bg) {
   if (['neon','fire','aurora','ice'].includes(bg)) { elm.classList.add('bgpreset-' + bg); return; }
   if (String(bg).indexOf('/uploads/') === 0) {
     if (/\.mp4($|\?)/i.test(bg)) {
+      // не плодим дубли: убираем старые видео перед добавлением
+      elm.querySelectorAll('.card-bg-video').forEach(v => v.remove());
       const v = el('video', 'card-bg-video');
       v.src = bg; v.poster = 'assets/avatar/flare-faceit-avatar.png';
       v.autoplay = true; v.loop = true; v.muted = true; v.playsInline = true;
@@ -1263,7 +1286,9 @@ SCREEN_RENDERERS.profile = async function () {
     const nmEl = el('div',''); nmEl.style.cssText = 'font-weight:800;font-size:18px;overflow-wrap:anywhere;text-shadow:0 1px 3px rgba(0,0,0,.9)'; nmEl.textContent = u.name || '—';
     const idEl = el('div',''); idEl.style.cssText = 'font-size:12px;color:#D8D2CB;margin-top:2px;text-shadow:0 1px 2px rgba(0,0,0,.9)'; idEl.textContent = 'ID ' + (u.id || '—');
     const eloRow = el('div',''); eloRow.style.cssText = 'display:flex;align-items:center;gap:6px;margin-top:6px;text-shadow:0 1px 2px rgba(0,0,0,.9)';
-    eloRow.innerHTML = '<img src="' + levelIcon(u.level) + '" style="width:22px;height:22px">';
+    eloRow.innerHTML = (viewUser === null && (state.user.statsCalibrated === false || (typeof state.user.statsCalibrated === 'number' && state.user.statsCalibrated < 10))
+      ? '<span style="display:inline-flex;color:var(--muted)">' + icon('lock',20) + '</span>'
+      : '<img src="' + levelIcon(u.level) + '" style="width:22px;height:22px">');
     const eloEl = el('span',''); eloEl.style.cssText = 'font-weight:900;font-size:20px;color:var(--accent);font-variant-numeric:tabular-nums'; eloEl.textContent = String(u.elo || 0);
     eloRow.appendChild(eloEl);
     bodyEl.appendChild(nmEl); bodyEl.appendChild(idEl); bodyEl.appendChild(eloRow);
@@ -1341,15 +1366,35 @@ SCREEN_RENDERERS.profile = async function () {
   } else if (u.mapStats && u.mapStats.length) {
     u.mapStats.forEach(ms => {
       const pct = ms.winrate || 0;
+      const wins = ms.wins != null ? ms.wins : Math.round((ms.matches || 0) * pct / 100);
+      const losses = Math.max(0, (ms.matches || 0) - wins);
       const row = el('div', 'glass', '');
       row.style.cssText = 'padding:12px;display:flex;flex-direction:column;gap:6px';
       row.innerHTML = '<div style="display:flex;justify-content:space-between;font-weight:700;font-size:14px"><span>' + ms.map + '</span><span style="color:var(--muted)">' + ms.matches + ' игр</span></div>' +
         '<div style="height:6px;border-radius:3px;background:rgba(255,255,255,.08);overflow:hidden"><span style="display:block;height:100%;width:' + pct + '%;background:var(--accent)"></span></div>' +
-        '<div style="font-size:12px;color:var(--muted)">Побед: ' + pct + '%</div>';
+        '<div style="font-size:12px;color:var(--muted)">Побед: ' + wins + ' · Поражений: ' + losses + ' (' + pct + '%)</div>';
       root.appendChild(row);
     });
   } else {
     root.appendChild(emptyState(icon('map',32), 'Нет данных'));
+  }
+  // Сводка аккаунта: время на Flare, пики ELO и K/D, калибровка
+  if (!DEMO && !viewUser) {
+    const sum = el('div','glass',''); sum.style.cssText = 'padding:12px;display:flex;flex-direction:column;gap:6px;margin-top:8px';
+    const rows = [];
+    if (u.playDays != null) rows.push(['Время на Flare', u.playDays + ' дн.']);
+    if (u.peakElo != null) rows.push(['Пиковый ELO', u.peakElo + (u.peakElo > (u.elo||0) ? ' · сейчас ' + u.elo : ' · рекорд!')]);
+    if (u.peakKd != null) rows.push(['Пиковый K/D', u.peakKd]);
+    const cal = state.user.statsCalibrated;
+    if (cal === false || (typeof cal === 'number' && cal < 10)) rows.push(['Калибровка', 'Игр до конца: ' + (10 - (typeof cal === 'number' ? cal : 0))]);
+    rows.forEach(([k,v]) => {
+      const r = el('div',''); r.style.cssText = 'display:flex;justify-content:space-between;font-size:13px';
+      const a = el('span',''); a.style.color = 'var(--muted)'; a.textContent = k;
+      const b = el('span',''); b.style.fontWeight = '800'; b.textContent = v;
+      r.appendChild(a); r.appendChild(b);
+      sum.appendChild(r);
+    });
+    root.appendChild(sum);
   }
 
   if (_bannedOverlay) root.appendChild(_bannedOverlay);
@@ -1362,7 +1407,6 @@ SCREEN_RENDERERS.profile = async function () {
   const settings = [
     { icon: icon('globe',22), title: 'Язык', sub: state.user.lang === 'en' ? 'English' : 'Русский', action: () => openPS('lang') },
     { icon: icon('camera',22), title: 'Аватар', sub: 'Поставить фото или анимацию', action: () => openPS('avatar') },
-    { icon: icon('palette',22), title: 'Украшение аватара', sub: state.user.equipped_deco || 'Нет', action: () => openPS('deco') },
     { icon: icon('palette',22), title: 'Цвет обводки', sub: FRAME_NAMES[state.user.equipped_frame_color || 'orange'] || 'Оранжевый', action: () => openPS('frame') },
     { icon: icon('palette',22), title: 'Фон профиля', sub: state.user.equipped_bg || 'По умолчанию', action: () => openPS('bg') },
     { icon: icon('flag',22), title: 'Мои заявки', sub: 'Жалобы и тикеты', action: () => showScreen('support') }
@@ -1799,6 +1843,87 @@ SCREEN_RENDERERS.promo = async function () {
 };
 
 // ---------- экран: Ещё ----------
+// ---------- инфо-шторка (стеклянная панель) ----------
+function openInfoSheet(title, blocks) {
+  const old = $('info-sheet'); if (old) old.remove();
+  const wrap = el('div',''); wrap.id = 'info-sheet';
+  wrap.style.cssText = 'position:fixed;inset:0;z-index:300;display:flex;align-items:flex-end;justify-content:center;padding:12px 12px calc(84px + var(--safe-bottom));background:rgba(0,0,0,.55)';
+  wrap.addEventListener('click', (e) => { if (e.target === wrap) wrap.remove(); });
+  const sheet = el('div','glass','');
+  sheet.style.cssText = 'width:100%;max-width:446px;max-height:70vh;overflow-y:auto;padding:18px;display:flex;flex-direction:column;gap:10px;border-color:rgba(255,179,71,.35);animation:floaty .5s ease-in-out';
+  const hRow = el('div',''); hRow.style.cssText = 'display:flex;align-items:flex-start;justify-content:space-between;gap:8px';
+  const h = el('div',''); h.style.cssText = 'font-weight:800;font-size:17px'; h.textContent = title;
+  const sheetX = el('button','screen-close-x static-x', icon('close', 18));
+  sheetX.setAttribute('aria-label', 'Закрыть');
+  sheetX.addEventListener('click', () => wrap.remove());
+  hRow.appendChild(h); hRow.appendChild(sheetX);
+  sheet.appendChild(hRow);
+  blocks.forEach(b => {
+    const blk = el('div',''); blk.style.cssText = 'padding:12px;border-radius:14px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08)';
+    const bt = el('div',''); bt.style.cssText = 'font-weight:800;font-size:14px;margin-bottom:4px'; bt.textContent = b.title;
+    const bb = el('div',''); bb.style.cssText = 'font-size:13px;color:var(--muted);line-height:1.55;overflow-wrap:anywhere'; bb.textContent = b.text;
+    blk.appendChild(bt); blk.appendChild(bb);
+    sheet.appendChild(blk);
+  });
+  wrap.appendChild(sheet);
+  document.body.appendChild(wrap);
+}
+
+const RULES_BLOCKS = [
+  { title: 'Регламент 1.1 — Читы и ПО', text: 'Запрещено использовать читы, скрипты, макросы и любое стороннее ПО, дающее преимущество. Наказание: бан навсегда без права обжалования.' },
+  { title: 'Регламент 1.2 — Токсичность', text: 'Запрещены оскорбления, угрозы, разжигание ненависти в чатах и тикетах. Наказание: мут от 1 часа до 7 дней, при рецидиве — бан.' },
+  { title: 'Регламент 1.3 — Честная игра', text: 'Запрещены договорные матчи, сдача результатов, буст чужих аккаунтов и игра с чужого аккаунта. Наказание: обнуление ELO и бан до 30 дней.' },
+  { title: 'Регламент 1.4 — Проверка читов', text: 'Игрок обязан пройти проверку (ЧСП/Discord) по требованию хелпера. Отказ или игнор = поражение и возможный бан.' },
+  { title: 'Регламент 1.5 — Тикеты и поддержка', text: 'Не создавайте пустые тикеты и не спамьте в поддержке. Ложные жалобы приравниваются к токсичности.' }
+];
+const ABOUT_BLOCKS = [
+  { title: 'Кто мы такие', text: 'FlareFaceit — мы создаём свой FACEIT внутри Telegram: мини-сайт с матчмейкингом, рейтингом, магазином и сообществом для игры Counter Flame.' },
+  { title: 'Зачем мы', text: 'Чтобы играть по-честному и удобно: подбор 5v5, ELO-рейтинг, топы, проверки читов — всё в одном боте, без лишних программ.' },
+  { title: 'Дисклеймер', text: 'Мы не официальный FACEIT этой игры и никак не связаны с CF FACEIT. FlareFaceit — независимый фанатский проект сообщества.' }
+];
+
+// ---------- история матчей игрока ----------
+async function openMatchHistorySheet() {
+  const old = $('info-sheet'); if (old) old.remove();
+  const wrap = el('div',''); wrap.id = 'info-sheet';
+  wrap.style.cssText = 'position:fixed;inset:0;z-index:300;display:flex;align-items:flex-end;justify-content:center;padding:12px 12px calc(84px + var(--safe-bottom));background:rgba(0,0,0,.55)';
+  wrap.addEventListener('click', (e) => { if (e.target === wrap) wrap.remove(); });
+  const sheet = el('div','glass','');
+  sheet.style.cssText = 'width:100%;max-width:446px;max-height:70vh;overflow-y:auto;padding:18px;display:flex;flex-direction:column;gap:10px;border-color:rgba(255,179,71,.35);animation:floaty .5s ease-in-out';
+  const hRow = el('div',''); hRow.style.cssText = 'display:flex;align-items:flex-start;justify-content:space-between;gap:8px';
+  const h = el('div',''); h.style.cssText = 'font-weight:800;font-size:17px'; h.textContent = 'История матчей';
+  const sheetX = el('button','screen-close-x static-x', icon('close', 18));
+  sheetX.setAttribute('aria-label', 'Закрыть');
+  sheetX.addEventListener('click', () => wrap.remove());
+  hRow.appendChild(h); hRow.appendChild(sheetX);
+  sheet.appendChild(hRow);
+  const box = el('div',''); box.style.cssText = 'display:flex;flex-direction:column;gap:8px';
+  box.appendChild(emptyState(icon('clock',28), 'Загрузка...'));
+  sheet.appendChild(box);
+  wrap.appendChild(sheet);
+  document.body.appendChild(wrap);
+  if (DEMO) { box.innerHTML = ''; box.appendChild(emptyState(icon('trophy',28), 'Демо-режим')); return; }
+  try {
+    const {status, body} = await api('GET','/api/me/history');
+    box.innerHTML = '';
+    const items = (status === 200 && body.ok) ? (body.items || []) : [];
+    if (!items.length) { box.appendChild(emptyState(icon('trophy',28), 'Матчей пока нет')); return; }
+    items.forEach(m => {
+      const row = el('div','glass','');
+      row.style.cssText = 'padding:12px;display:flex;align-items:center;gap:10px';
+      const wonCls = m.won === true ? 'var(--green)' : (m.won === false ? 'var(--red)' : 'var(--muted)');
+      const res = m.won === true ? 'ПОБЕДА' : (m.won === false ? 'ПОРАЖЕНИЕ' : '—');
+      const dElo = m.elo_delta ? (m.elo_delta > 0 ? '+' + m.elo_delta : String(m.elo_delta)) : '±0';
+      const dCls = m.elo_delta > 0 ? 'var(--green)' : (m.elo_delta < 0 ? 'var(--red)' : 'var(--muted)');
+      row.innerHTML = '<div style="flex:1;min-width:0"><div style="font-weight:800;font-size:14px;overflow-wrap:anywhere">' + (m.map || 'Карта не выбрана') + (m.is_test ? ' <span style="font-size:11px;color:var(--muted)">· Тест</span>' : '') + '</div>' +
+        '<div style="font-size:12px;color:var(--muted)">' + (m.mode || '') + ' · ' + (m.finished_at ? new Date(m.finished_at*1000).toLocaleDateString('ru-RU') : '') + '</div></div>' +
+        '<div style="text-align:right"><div style="font-weight:900;font-size:12px;color:' + wonCls + '">' + res + '</div><div style="font-weight:800;font-size:13px;color:' + dCls + '">' + dElo + ' ELO</div></div>';
+      box.appendChild(row);
+    });
+  } catch(e){ box.innerHTML = ''; box.appendChild(emptyState(icon('trophy',28), 'Ошибка соединения')); }
+}
+
+// ---------- экран: Ещё ----------
 SCREEN_RENDERERS.more = function () {
   const root = $('screen-more');
   root.innerHTML = '';
@@ -1806,9 +1931,9 @@ SCREEN_RENDERERS.more = function () {
   const items = [
     { icon: icon('chat',22), title: 'Поддержка 24/7', sub: 'Чат с оператором', action: () => showScreen('support') },
     { icon: icon('gift',22), title: 'Промокод', sub: 'Активировать код', action: () => showScreen('promo') },
-    { icon: icon('clock',22), title: 'История матчей', sub: 'Все ваши матчи', action: () => toast('Скоро') },
-    { icon: icon('info',22), title: 'О нас', sub: 'Flare Faceit', action: () => toast('Flare Faceit — FACEIT-подобный матчмейкинг в Telegram') },
-    { icon: icon('shield',22), title: 'Правила', sub: 'Правила сервера', action: () => toast('Правила сервера: читы запрещены, уважайте игроков') }
+    { icon: icon('clock',22), title: 'История матчей', sub: 'Все ваши матчи', action: () => openMatchHistorySheet() },
+    { icon: icon('info',22), title: 'О нас', sub: 'Flare Faceit', action: () => openInfoSheet('О нас', ABOUT_BLOCKS) },
+    { icon: icon('shield',22), title: 'Правила', sub: 'Регламент сервера', action: () => openInfoSheet('Правила', RULES_BLOCKS) }
   ];
   items.forEach(it => {
     const b = banner({ icon: it.icon, title: it.title, sub: it.sub });
@@ -3553,6 +3678,8 @@ function tickCountdowns() {
   });
 }
 setInterval(() => { if (!document.hidden) tickCountdowns(); }, 1000);
+// видео-фоны иногда встают на паузу в WebView — тихо поднимаем их, без морганий
+setInterval(() => { if (!document.hidden) document.querySelectorAll('video.card-bg-video').forEach(v => { if (v.paused) { try { const p = v.play(); if (p && p.catch) p.catch(() => {}); } catch (e) {} } }); }, 3000);
 
 function stageSig(m) {
   if (!m) return '';
