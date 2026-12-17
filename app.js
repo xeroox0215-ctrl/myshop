@@ -1236,6 +1236,9 @@ function avatarEl(u, size) {
   } else {
     media = el('img', 'framed-media');
     media.src = src; media.alt = '';
+    media.width = size; media.height = size;
+    media.decoding = 'async';
+    media.loading = 'lazy';
     media.addEventListener('load', () => { media.classList.add('loaded'); wrap.dataset.loading = '0'; });
     media.addEventListener('error', () => fallback(media));
     if (media.complete && media.naturalWidth) { media.classList.add('loaded'); wrap.dataset.loading = '0'; }
@@ -4263,7 +4266,7 @@ function playerCard(p) {
 }
 function mapImgEl(mapName) {
   const w = el('div',''); w.style.cssText = 'width:100%;aspect-ratio:16/9;border-radius:12px;overflow:hidden;background:rgba(255,255,255,.05);display:flex;align-items:center;justify-content:center;font-weight:700;color:var(--muted);font-size:13px';
-  const im = el('img',''); im.src = 'assets/maps/' + String(mapName || '').toLowerCase() + '.jpg'; im.alt = mapName || ''; im.loading = 'lazy';
+  const im = el('img',''); im.src = 'assets/maps/' + String(mapName || '').toLowerCase() + '.jpg'; im.alt = mapName || ''; im.loading = 'lazy'; im.decoding = 'async'; im.width = 600; im.height = 337;
   im.style.cssText = 'width:100%;height:100%;object-fit:cover';
   im.onerror = () => { im.remove(); w.textContent = mapName || ''; };
   w.appendChild(im);
@@ -4271,7 +4274,7 @@ function mapImgEl(mapName) {
 }
 function sideImgEl(side) {
   const w = el('div',''); w.style.cssText = 'width:100%;aspect-ratio:16/9;border-radius:12px;overflow:hidden;background:rgba(255,255,255,.05)';
-  const im = el('img',''); im.src = 'assets/sides/' + (side === 'КТ' ? 'ct' : 't') + '.jpg'; im.alt = side || ''; im.loading = 'lazy';
+  const im = el('img',''); im.src = 'assets/sides/' + (side === 'КТ' ? 'ct' : 't') + '.jpg'; im.alt = side || ''; im.loading = 'lazy'; im.decoding = 'async'; im.width = 600; im.height = 337;
   im.style.cssText = 'width:100%;height:100%;object-fit:cover';
   im.onerror = () => { im.remove(); };
   w.appendChild(im);
