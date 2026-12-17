@@ -845,70 +845,70 @@ SCREEN_RENDERERS.home = function () {
   const chips = el('div', 'chips', '');
   ['Обычная','Квалификация','Премьер-лига'].forEach(m => {
     const c = el('button', 'chip' + (state.mode === m ? ' active' : ''), m);
-    c.style.cssText = 'font-weight:700;font-size:14px;letter-spacing:.02em';
     c.addEventListener('click', () => { state.mode = m; haptic(); SCREEN_RENDERERS.home(); });
     chips.appendChild(c);
   });
   root.appendChild(chips);
 
-  // три плитки
+  // СВОДКА: одна широкая карточка — слева кольцо уровня/калибровки, справа мини-показатели
   root.appendChild(makeSection('Сводка'));
-  const tiles = el('div', 'grid2', '');
-  tiles.appendChild(statTile(icon('search',20), 'В поиске', state.searchCount));
-  tiles.appendChild(statTile(icon('bolt',20), 'Эло', state.user.elo || 0));
-  const lvlTile = statTile(icon('star',20), 'Уровень', state.user.level || 1);
-  const calV = state.user.statsCalibrated;
-  if (calV === false || (typeof calV === 'number' && calV < 10)) {
-    // панель калибровки: заголовок + шкала из 10 сегментов
-    const done = Math.max(0, Math.min(10, typeof calV === 'number' ? calV : 0));
-    const cal = el('div','glass','');
-    cal.style.cssText = 'margin-top:10px;padding:14px;display:flex;align-items:center;gap:12px;border-color:rgba(255,179,71,.4)';
-    const lockIco = el('div',''); lockIco.style.cssText = 'flex:0 0 44px;width:44px;height:44px;border-radius:14px;background:rgba(255,255,255,.06);display:flex;align-items:center;justify-content:center;color:var(--muted)'; lockIco.innerHTML = icon('lock',24);
-    const cBody = el('div',''); cBody.style.cssText = 'flex:1;min-width:0';
-    const cT = el('div',''); cT.style.cssText = 'font-weight:800;font-size:14px;line-height:1.35'; cT.textContent = 'Пройдите калибровку, чтобы получить уровень';
-    const cN = el('div',''); cN.style.cssText = 'font-weight:900;font-size:15px;color:var(--amber);margin-top:2px'; cN.textContent = done + '/10 матчей';
-    const dots = el('div',''); dots.style.cssText = 'display:flex;gap:4px;margin-top:8px';
-    for (let i = 0; i < 10; i++) {
-      const d = el('span',''); d.style.cssText = 'flex:1;height:10px;border-radius:5px;background:' + (i < done ? 'linear-gradient(90deg,var(--accent),var(--amber))' : 'rgba(255,255,255,.10)') + ';transition:background .3s';
-      dots.appendChild(d);
-    }
-    cBody.appendChild(cT); cBody.appendChild(cN); cBody.appendChild(dots);
-    cal.appendChild(lockIco); cal.appendChild(cBody);
-    root.appendChild(cal);
-    // панель калибровки: только замок и текст «Калибровка N/10» — без числа уровня
-    lvlTile.querySelector('.tile-icon').innerHTML = icon('lock',20);
-    lvlTile.querySelector('.tile-icon').style.cssText += 'color:var(--muted);display:flex;align-items:center;justify-content:center';
-    const _wrap = lvlTile.children[1];
-    if (_wrap) {
-      _wrap.children[0].textContent = 'Калибровка';
-      _wrap.children[1].textContent = done + '/10';
-    }
-    tiles.appendChild(lvlTile);
-  } else {
-    lvlTile.querySelector('.tile-icon').innerHTML = '<img src="' + levelIcon(state.user.level) + '" style="width:22px;height:22px">';
-    // шкала прогресса уровня: ELO до следующего уровня
-    const thr = [0, 500, 700, 900, 1100, 1300, 1500, 1700, 1900, 2100];
-    const elo = state.user.elo || 0;
-    const lv = Math.min(10, Math.max(1, state.user.level || 1));
-    if (lv < 10) {
-      const lo = thr[lv - 1] != null ? thr[lv - 1] : 0, hi = thr[lv] != null ? thr[lv] : lo + 200;
-      const pct = Math.max(0, Math.min(100, Math.round((elo - lo) / Math.max(hi - lo, 1) * 100)));
-      const bar = el('div',''); bar.style.cssText = 'height:5px;border-radius:3px;background:rgba(255,255,255,.10);overflow:hidden;margin-top:6px';
-      const fill = el('span',''); fill.style.cssText = 'display:block;height:100%;width:' + pct + '%;background:linear-gradient(90deg,var(--accent),var(--amber))';
-      bar.appendChild(fill);
-      const pctT = el('div',''); pctT.style.cssText = 'font-size:10px;color:var(--muted);margin-top:3px'; pctT.textContent = pct + '% до ' + lv + '+' + ' уровня';
-      lvlTile.appendChild(bar); lvlTile.appendChild(pctT);
-    }
-    tiles.appendChild(lvlTile);
-  }
-  // 4-я плитка: онлайн (в матчах + бот) с анимацией пульсации
   {
-    const onTile = statTile(icon('users',20), 'Онлайн', (state.user.online != null ? state.user.online : 0) + (DEMO ? 12 : 0));
+    const calV = state.user.statsCalibrated;
+    const calibrating = calV === false || (typeof calV === 'number' && calV < 10);
+    const done = Math.max(0, Math.min(10, typeof calV === 'number' ? calV : 0));
+    const lv = calibrating ? 0 : Math.min(10, Math.max(1, state.user.level || 1));
+    const ringPct = calibrating ? done / 10 : lv / 10;
+    const sum = el('div','glass',''); sum.style.cssText = 'padding:16px;display:flex;align-items:center;gap:16px';
+    // кольцо
+    const R = 30, CC = 2 * Math.PI * R, arcL = CC * 0.75;
+    const ring = el('div','');
+    ring.style.cssText = 'flex:0 0 84px;width:84px;height:84px;position:relative';
+    ring.innerHTML =
+      '<svg viewBox="0 0 84 84" style="transform:rotate(135deg)">' +
+      '<circle cx="42" cy="42" r="' + R + '" fill="none" stroke="rgba(255,255,255,.10)" stroke-width="8" stroke-linecap="round" stroke-dasharray="' + arcL + ' ' + CC + '"/>' +
+      '<circle cx="42" cy="42" r="' + R + '" fill="none" stroke="url(#sumRingGrad)" stroke-width="8" stroke-linecap="round" stroke-dasharray="' + (arcL * ringPct) + ' ' + CC + '"/>' +
+      '<defs><linearGradient id="sumRingGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#FF9A1F"/><stop offset="100%" stop-color="#FF3B1F"/></linearGradient></defs>' +
+      '</svg>' +
+      '<div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center">' +
+      (calibrating
+        ? '<span style="color:var(--muted);display:inline-flex">' + icon('lock',20) + '</span><span class="tile-label" style="font-size:9px">Калибр.</span><span class="tile-value" style="font-size:15px">' + done + '/10</span>'
+        : '<img src="' + levelIcon(state.user.level) + '" style="width:30px;height:30px"><span class="tile-value" style="font-size:16px">' + lv + '</span>') +
+      '</div>';
+    sum.appendChild(ring);
+    // мини-показатели
+    const col = el('div',''); col.style.cssText = 'flex:1;min-width:0;display:flex;flex-direction:column;gap:8px';
+    const mini = (label, val, extra) => {
+      const r = el('div',''); r.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px';
+      const a = el('span','sum-label'); a.style.maxWidth = 'none'; a.style.flex = '1'; a.textContent = label;
+      const b = el('span',''); b.style.cssText = 'font-family:var(--font-num);font-weight:700;font-size:18px';
+      b.textContent = val;
+      if (extra) b.appendChild(extra);
+      r.appendChild(a); r.appendChild(b);
+      return r;
+    };
     const dot = el('span',''); dot.style.cssText = 'width:8px;height:8px;border-radius:50%;background:var(--green);display:inline-block;margin-left:6px;animation:pulseDot 1.6s ease-in-out infinite';
-    const ti = onTile.querySelector('.tile-icon'); if (ti) { ti.style.display = 'flex'; ti.style.alignItems = 'center'; ti.appendChild(dot); }
-    tiles.appendChild(onTile);
+    col.appendChild(mini('Эло', state.user.elo || 0));
+    col.appendChild(mini('В поиске', state.searchCount || 0));
+    col.appendChild(mini('Онлайн', (state.user.online != null ? state.user.online : 0) + (DEMO ? 12 : 0), dot));
+    // динамика калибровки/уровня
+    if (calibrating) {
+      const sub = el('div',''); sub.style.cssText = 'font-size:11px;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.1em';
+      sub.textContent = 'Игр до калибровки: ' + (10 - done);
+      col.appendChild(sub);
+    } else {
+      const thr = [0, 500, 700, 900, 1100, 1300, 1500, 1700, 1900, 2100];
+      const elo = state.user.elo || 0;
+      if (lv < 10) {
+        const lo = thr[lv - 1] != null ? thr[lv - 1] : 0, hi = thr[lv] != null ? thr[lv] : lo + 200;
+        const pct = Math.max(0, Math.min(100, Math.round((elo - lo) / Math.max(hi - lo, 1) * 100)));
+        const sub = el('div',''); sub.style.cssText = 'font-size:11px;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.1em';
+        sub.textContent = pct + '% до уровня ' + (lv + 1);
+        col.appendChild(sub);
+      }
+    }
+    sum.appendChild(col);
+    root.appendChild(sum);
   }
-  root.appendChild(tiles);
 
   // Баннер активной проверки читов на главном: тап ведёт в окно проверки
   if (!DEMO && state.activeCheat) {
@@ -1072,11 +1072,27 @@ function makeSection(text) {
 }
 function statTile(iconHtml, label, value) {
   const d = el('div', 'glass', '');
-  d.style.cssText = 'padding:12px;display:flex;align-items:center;gap:10px';
-  d.innerHTML = '<div class="tile-icon" style="width:36px;height:36px;border-radius:12px;background:rgba(0,0,0,.35);border:1px solid rgba(255,255,255,.1);display:flex;align-items:center;justify-content:center">' + iconHtml + '</div>' +
+  d.style.cssText = 'padding:14px 16px;display:flex;align-items:center;gap:10px';
+  d.innerHTML = '<div class="tile-icon" style="display:flex;align-items:center;justify-content:center">' + iconHtml + '</div>' +
     '<div><div class="tile-label">' + label + '</div>' +
-    '<div class="tile-value">' + value + '</div></div>';
+    '<div class="tile-value" data-count="' + (typeof value === 'number' ? value : '') + '">' + value + '</div></div>';
+  const tv = d.querySelector('.tile-value');
+  const target = parseFloat(tv.dataset.count);
+  if (!isNaN(target) && tv.dataset.count !== '' && !prefersReducedMotion()) {
+    // накрутка цифры при появлении
+    const t0 = performance.now(), dur = 600;
+    const step = (t) => {
+      const k = Math.min(1, (t - t0) / dur);
+      const eased = 1 - Math.pow(1 - k, 3);
+      tv.textContent = Math.round(target * eased);
+      if (k < 1) requestAnimationFrame(step); else tv.textContent = target;
+    };
+    requestAnimationFrame(step);
+  }
   return d;
+}
+function prefersReducedMotion() {
+  try { return window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch(e){ return false; }
 }
 function emptyState(iconHtml, text) {
   const d = el('div', 'empty', '');
