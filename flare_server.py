@@ -151,6 +151,11 @@ def init_db():
         conn.commit()
     except Exception:
         pass
+    try:
+        conn.execute("ALTER TABLE users ADD COLUMN time_milestones INTEGER DEFAULT 0")
+        conn.commit()
+    except Exception:
+        pass
     # помечаем тестовые аккаунты (идемпотентно) — без удаления данных
     try:
         _mark_test_users(conn)
@@ -996,6 +1001,33 @@ def me():
         uret["online"] = online
     except Exception as e:
         log.warning("me extras error: %s", e)
+    try:
+        # время на проекте (часы с регистрации) + авто-награда 10 F за вехи 24/42/62/72/82/100 часов
+        if row["created_at"]:
+            hours = max(0.0, (int(time.time()) - row["created_at"]) / 3600.0)
+            uret["play_hours"] = round(hours, 1)
+            milestones = [24, 42, 62, 72, 82, 100]
+            tm = row["time_milestones"] if "time_milestones" in row.keys() else 0
+            tm = tm or 0
+            granted_now = 0
+            for i, m in enumerate(milestones):
+                bit = 1 << i
+                if hours >= m and not (tm & bit):
+                    tm |= bit
+                    granted_now += 10
+            if granted_now:
+                db.execute("UPDATE users SET balance_f=COALESCE(balance_f,0)+?, time_milestones=? WHERE telegram_id=?", (granted_now, tm, tid))
+                db.commit()
+                notify(tid, "time_reward", "Награда за время на проекте", "Вы достигли вехи времени — +" + str(granted_now) + " F на баланс!", {}, 1)
+                row = db.execute("SELECT * FROM users WHERE telegram_id=?", (tid,)).fetchone()
+                uret["balanceF"] = uret["balance_f"] = row["balance_f"]
+            uret["time_milestones"] = tm
+        lp = db.execute("SELECT kills,deaths FROM match_players WHERE user_id=? ORDER BY rowid DESC LIMIT 1", (tid,)).fetchone()
+        if lp:
+            uret["last_match_kills"] = lp["kills"] or 0
+            uret["last_match_deaths"] = lp["deaths"] or 0
+    except Exception as e:
+        log.warning("me time extras error: %s", e)
     return _json(True, user=uret, notif_count=notif_count, search_count=search_count, role=role, is_developer=is_developer_id(tid, role), active_ban=active_ban, active_mute=active_mute, active_cheat=active_cheat, chsp=_chsp_info(db, tid), my_match=_my_match(db, tid))
 
 
