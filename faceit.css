@@ -782,3 +782,8 @@ span[style*="linear-gradient(90deg,var(--accent)"], .prog-fill { position: relat
   body::after, .btn.primary::before, .play-main { animation: none !important; }
   .screen > * { animation: none !important; }
 }
+@keyframes fBlink { 0%,100% { box-shadow: 0 0 4px rgba(255,154,31,.25); opacity: .75; } 50% { box-shadow: 0 0 14px rgba(255,154,31,.8); opacity: 1; } }
+/* сегменты с промежутками */
+.chips { gap: 6px; background: transparent; border: none; padding: 0; }
+.chips .chip { background: rgba(255,255,255,.04); border-radius: 14px; }
+.chips .chip.active { background: linear-gradient(135deg, #FF9A1F, #FF3B1F); }

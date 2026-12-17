@@ -861,35 +861,43 @@ SCREEN_RENDERERS.home = function () {
     const sum = el('div','glass',''); sum.style.cssText = 'padding:16px;display:flex;align-items:center;gap:16px';
     // кольцо
     const R = 30, CC = 2 * Math.PI * R, arcL = CC * 0.75;
+    // цвет кольца по уровню: 1–2 почти белый → зелёный → жёлтый → оранжевый → 10 красный
+    const ringColorByLevel = (l) => ({1:'#E8E4DC',2:'#D8D4CB',3:'#7BD88F',4:'#C9D659',5:'#E0C94B',6:'#EAB840',7:'#F0A62F',8:'#F98F22',9:'#FF9A1F',10:'#FF3B1F'}[l] || '#FF9A1F');
+    const rc = ringColorByLevel(calibrating ? 1 : lv);
     const ring = el('div','');
     ring.style.cssText = 'flex:0 0 84px;width:84px;height:84px;position:relative';
     ring.innerHTML =
       '<svg viewBox="0 0 84 84" style="transform:rotate(135deg)">' +
       '<circle cx="42" cy="42" r="' + R + '" fill="none" stroke="rgba(255,255,255,.10)" stroke-width="8" stroke-linecap="round" stroke-dasharray="' + arcL + ' ' + CC + '"/>' +
-      '<circle cx="42" cy="42" r="' + R + '" fill="none" stroke="url(#sumRingGrad)" stroke-width="8" stroke-linecap="round" stroke-dasharray="' + (arcL * ringPct) + ' ' + CC + '"/>' +
-      '<defs><linearGradient id="sumRingGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#FF9A1F"/><stop offset="100%" stop-color="#FF3B1F"/></linearGradient></defs>' +
+      '<circle cx="42" cy="42" r="' + R + '" fill="none" stroke="' + rc + '" stroke-width="8" stroke-linecap="round" stroke-dasharray="' + (arcL * ringPct) + ' ' + CC + '" style="filter:drop-shadow(0 0 6px ' + rc + '66)"/>' +
       '</svg>' +
       '<div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center">' +
       (calibrating
         ? '<span style="color:var(--muted);display:inline-flex">' + icon('lock',20) + '</span><span class="tile-label" style="font-size:9px">Калибр.</span><span class="tile-value" style="font-size:15px">' + done + '/10</span>'
-        : '<img src="' + levelIcon(state.user.level) + '" style="width:30px;height:30px"><span class="tile-value" style="font-size:16px">' + lv + '</span>') +
+        : '<img src="' + levelIcon(state.user.level) + '" style="width:34px;height:34px;filter:drop-shadow(0 0 8px rgba(255,154,31,.4))">') +
       '</div>';
     sum.appendChild(ring);
     // мини-показатели
-    const col = el('div',''); col.style.cssText = 'flex:1;min-width:0;display:flex;flex-direction:column;gap:8px';
-    const mini = (label, val, extra) => {
+    const col = el('div',''); col.style.cssText = 'flex:1;min-width:0;display:flex;flex-direction:column;gap:6px';
+    // мигающий значок F в углу карточки
+    const fBadge = el('span','f-coin','F'); fBadge.style.cssText = 'position:absolute;top:10px;right:12px;animation:fBlink 1.8s ease-in-out infinite';
+    sum.style.position = 'relative';
+    sum.appendChild(fBadge);
+    const mini = (label, val, extra, big) => {
       const r = el('div',''); r.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px';
       const a = el('span','sum-label'); a.style.maxWidth = 'none'; a.style.flex = '1'; a.textContent = label;
-      const b = el('span',''); b.style.cssText = 'font-family:var(--font-num);font-weight:700;font-size:18px';
+      const b = el('span',''); b.style.cssText = 'font-family:var(--font-num);font-weight:700;font-size:' + (big ? 26 : 22) + 'px;line-height:1';
       b.textContent = val;
       if (extra) b.appendChild(extra);
       r.appendChild(a); r.appendChild(b);
       return r;
     };
     const dot = el('span',''); dot.style.cssText = 'width:8px;height:8px;border-radius:50%;background:var(--green);display:inline-block;margin-left:6px;animation:pulseDot 1.6s ease-in-out infinite';
-    col.appendChild(mini('Эло', state.user.elo || 0));
-    col.appendChild(mini('В поиске', state.searchCount || 0));
-    col.appendChild(mini('Онлайн', (state.user.online != null ? state.user.online : 0) + (DEMO ? 12 : 0), dot));
+    // спиннер поиска: маленький кружок рядом с цифрой
+    const spinner = el('span',''); spinner.style.cssText = 'width:12px;height:12px;border-radius:50%;border:2px solid rgba(255,154,31,.25);border-top-color:var(--accent);display:inline-block;margin-left:6px;animation:calibSpin .9s linear infinite';
+    col.appendChild(mini('Эло', state.user.elo || 0, null, true));
+    col.appendChild(mini('В поиске', state.searchCount || 0, spinner));
+    col.appendChild(mini('Онлайн', (state.user.online != null ? state.user.online : 0) + (DEMO ? 12 : 0), dot, true));
     // динамика калибровки/уровня
     if (calibrating) {
       const sub = el('div',''); sub.style.cssText = 'font-size:11px;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.1em';
