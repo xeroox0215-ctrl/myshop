@@ -424,7 +424,13 @@ function updateTopbar() {
     if (avSlot.dataset.avKey !== avKey) { avSlot.dataset.avKey = avKey; avSlot.innerHTML = ''; avSlot.appendChild(PlayerAvatar(u, 60)); }
   }
   const tb = $('topbar');
-  if (tb) { tb.querySelectorAll('.card-bg-video').forEach(v => v.remove()); tb.classList.remove('bgpreset-neon','bgpreset-fire','bgpreset-aurora','bgpreset-ice'); tb.style.backgroundImage = ''; applyPlayerBg(tb, u.equipped_bg || '');
+  if (tb) {
+    // пересобираем фон только когда он реально изменился — иначе видео-баннер сбрасывается каждый опрос (фликер)
+    const bgKey = u.equipped_bg || '';
+    if (tb.dataset.bgKey !== bgKey) {
+      tb.dataset.bgKey = bgKey;
+      tb.querySelectorAll('.card-bg-video').forEach(v => v.remove()); tb.classList.remove('bgpreset-neon','bgpreset-fire','bgpreset-aurora','bgpreset-ice'); tb.style.backgroundImage = ''; applyPlayerBg(tb, bgKey);
+    }
   if (u.balanceF !== undefined) {
     const bal = document.getElementById('tb-balance');
     if (!bal) { const b = el('div',''); b.id = 'tb-balance'; b.style.cssText = 'font-weight:900;font-size:15px;color:var(--amber);display:flex;align-items:center;gap:5px;margin-left:10px'; b.innerHTML = '<span class="f-coin">F</span><span></span>'; b.querySelector('span').textContent = u.balanceF || 0; $('topbar .actions').prepend(b); }
