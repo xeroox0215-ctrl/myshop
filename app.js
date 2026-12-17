@@ -488,6 +488,7 @@ async function silentRefreshMe() {
   } catch (e) {}
 }
 function mergeFromMe(u) {
+  const prevElo = state.user.elo, prevCal = state.user.statsCalibrated;
   Object.assign(state.user, Object.assign({
     name: u.nick, avatar: u.avatar,
     equipped_deco: u.equipped_deco || '', equipped_frame_color: u.equipped_frame_color || '', equipped_bg: u.equipped_bg || '',
@@ -496,6 +497,15 @@ function mergeFromMe(u) {
   }, mergeUserData(u)));
   updateTopbar();
   document.querySelectorAll('[data-balance-f]').forEach(elm => { elm.textContent = state.user.balanceF || 0; });
+  // если ключевые цифры изменились — тихо перерисовываем открытый экран (иначе сводка остаётся с дефолтами)
+  const changed = prevElo !== state.user.elo || prevCal !== state.user.statsCalibrated;
+  if (changed && !document.hidden) {
+    const safe = { home: 1, rating: 1, shop: 1, profile: 1, more: 1, notif: 1 };
+    if (safe[state.currentScreen] && SCREEN_RENDERERS[state.currentScreen]) {
+      clearTimeout(state._dataRerender);
+      state._dataRerender = setTimeout(() => { try { renderScreen(state.currentScreen); } catch (e) {} }, 300);
+    }
+  }
 }
 function mergeUserData(u) {
   // защита от глитчей: не даём обнулить эло/уровень, если приходящий байт битый
@@ -733,7 +743,7 @@ async function loadMe() {
       updateTopbar();
       state._meFails = 0;
       // re-render current screen
-      renderScreen(state.currentScreen);
+      try { renderScreen(state.currentScreen); } catch (renderErr) { console.warn('render after loadMe failed', renderErr); try { renderScreen(state.currentScreen); } catch (e2) {} }
     }
   } catch (e) {
     console.warn('loadMe failed', e);
