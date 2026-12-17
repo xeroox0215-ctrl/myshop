@@ -220,6 +220,16 @@ function initTelegram() {
     tg.setBackgroundColor('#060507');
     tg.expand();
     if (typeof tg.disableVerticalSwipes === 'function') tg.disableVerticalSwipes();
+    if (typeof tg.onEvent === 'function') {
+      tg.onEvent('viewportChanged', () => {
+        // Пересчитать высоту без перерисовки списков — только отступ под меню
+        const nav = $('bottom-nav');
+        const app = $('app');
+        if (nav && app) {
+          app.style.paddingBottom = (nav.offsetHeight + 24 + parseInt(getComputedStyle(document.documentElement).getPropertyValue('--safe-bottom') || '0')) + 'px';
+        }
+      });
+    }
   } catch (e) {}
   // initData может появиться после ready()
   try { if (!INIT_DATA && tg.initData) { window.__INIT_DATA__ = tg.initData; } } catch (e) {}
@@ -3814,6 +3824,17 @@ SCREEN_RENDERERS.notif = async function () {
 let _matchPoll = null;
 let _searchTick = null;
 SCREEN_RENDERERS.search = function () {
+  // Предзагрузка изображений карт и сторон для экранов матча
+  const pool = state.mapPool || ['Dust2', 'Mirage', 'Vertigo', 'Inferno'];
+  ['Dust2', 'Mirage', 'Vertigo', 'Inferno', 'ct', 't'].forEach(name => {
+    const img = new Image();
+    img.src = 'assets/maps/' + name.toLowerCase() + '.jpg';
+  });
+  ['ct', 't'].forEach(side => {
+    const img = new Image();
+    img.src = 'assets/sides/' + side + '.jpg';
+  });
+
   const root = $('screen-search');
   root.innerHTML = '';
   root.appendChild(el('div', 'screen-title', 'Поиск матча'));
