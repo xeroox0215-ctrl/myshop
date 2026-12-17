@@ -470,6 +470,16 @@ async function silentRefreshMe() {
     }
   } catch (e) {}
 }
+function mergeFromMe(u) {
+  Object.assign(state.user, Object.assign({
+    name: u.nick, avatar: u.avatar,
+    equipped_deco: u.equipped_deco || '', equipped_frame_color: u.equipped_frame_color || '', equipped_bg: u.equipped_bg || '',
+    premiumUntil: u.premium_until, balanceF: u.balance_f || 0, ratingRank: u.rating_rank || null,
+    statsCalibrated: u.stats ? u.stats.calibrated : null, peakElo: u.peak_elo || null, peakKd: u.peak_kd || null, playDays: u.play_days || null, online: u.online || null
+  }, mergeUserData(u)));
+  updateTopbar();
+  document.querySelectorAll('[data-balance-f]').forEach(elm => { elm.textContent = state.user.balanceF || 0; });
+}
 function mergeUserData(u) {
   // защита от глитчей: не даём обнулить эло/уровень, если приходящий байт битый
   const prev = state.user || {};
@@ -4799,6 +4809,14 @@ async function init() {
   const bellBtn = $('tb-bell'); if (bellBtn) { bellBtn.style.cursor='pointer'; bellBtn.onclick = () => showScreen('notif'); }
   showScreen('home');
   if (!DEMO) loadMe();
+  // если initData ещё не пришла от Telegram — первый /api/me вернёт 401; ждём её и пробуем снова
+  if (!DEMO && !IS_TEST && !getInitData()) {
+    let tries = 0;
+    const waitInit = setInterval(() => {
+      tries++;
+      if (getInitData() || tries > 20) { clearInterval(waitInit); loadMe(); }
+    }, 500);
+  }
   // восстановление матча при возврате в приложение + проверка раз в 30с поллингом /api/me
   document.addEventListener('visibilitychange', () => { if (!document.hidden) restoreMatchState(); });
   if (!DEMO) setTimeout(restoreMatchState, 2500);
@@ -4818,7 +4836,7 @@ async function init() {
       state.myMatch = body.my_match || null;
       state.notifCount = body.notif_count || 0;
       state.searchCount = body.search_count || 0;
-      updateTopbar();
+      mergeFromMe(body.user || {});
       if (state._meSig === undefined) { state._meSig = sig; return; }
       if (sig === state._meSig) return;
       state._meSig = sig;
