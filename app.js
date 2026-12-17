@@ -487,6 +487,38 @@ async function silentRefreshMe() {
     }
   } catch (e) {}
 }
+function updateSummaryDom() {
+  try {
+    const su = state.user || {};
+    const set = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
+    set('sum-elo-val', String(su.elo || 0));
+    set('sum-search-val', String(state.searchCount || 0));
+    set('sum-online-val', String((su.online != null ? su.online : 0) + (DEMO ? 12 : 0)));
+    const calibrating = !isCalibrated();
+    const done = calibDone();
+    const center = document.getElementById('sum-ring-center');
+    const lv = Math.min(10, Math.max(1, su.level || 1));
+    const rc = ({1:'#E8E4DC',2:'#D8D4CB',3:'#7BD88F',4:'#C9D659',5:'#E0C94B',6:'#EAB840',7:'#F0A62F',8:'#F98F22',9:'#FF9A1F',10:'#FF3B1F'}[lv] || '#FF9A1F');
+    if (center) {
+      if (calibrating) {
+        if (center.dataset.lock !== '1') { center.dataset.lock = '1'; center.innerHTML = '<span style="color:var(--muted);display:inline-flex">' + icon('lock',22) + '</span><span class="tile-label" style="font-size:9px;margin-top:2px">' + done + '/10</span>'; }
+        const lbl = center.querySelector('.tile-label'); if (lbl) lbl.textContent = done + '/10';
+      } else if (center.dataset.lock === '1' || !center.querySelector('img')) {
+        delete center.dataset.lock;
+        center.innerHTML = '<img id="sum-ring-img" src="' + levelIcon(lv) + '" style="width:34px;height:34px;filter:drop-shadow(0 0 8px rgba(255,154,31,.4))">';
+      }
+      const img = document.getElementById('sum-ring-img');
+      if (img) { const want = levelIcon(lv); if (!img.getAttribute('src') || !img.src.endsWith(want)) img.src = want; img.style.filter = 'drop-shadow(0 0 8px ' + rc + '66)'; }
+    }
+    if (calibrating) set('sum-sub', 'Игр до калибровки: ' + (10 - done));
+    else {
+      const thr = [0, 500, 700, 900, 1100, 1300, 1500, 1700, 1900, 2100];
+      const elo = su.elo || 0;
+      if (lv < 10) { const lo = thr[lv-1] != null ? thr[lv-1] : 0, hi = thr[lv] != null ? thr[lv] : lo + 200; const pct = Math.max(0, Math.min(100, Math.round((elo - lo) / Math.max(hi - lo, 1) * 100))); set('sum-sub', pct + '% до уровня ' + (lv + 1)); }
+      else set('sum-sub', 'Максимальный уровень');
+    }
+  } catch (e) {}
+}
 function saveUserSnapshot() {
   try { localStorage.setItem('flare_user_cache', JSON.stringify({ u: state.user, ts: Date.now() })); } catch (e) {}
 }
@@ -512,6 +544,7 @@ function mergeFromMe(u) {
   }, mergeUserData(u)));
   updateTopbar();
   document.querySelectorAll('[data-balance-f]').forEach(elm => { elm.textContent = state.user.balanceF || 0; });
+  updateSummaryDom();
   saveUserSnapshot();
   const changed = prevElo !== state.user.elo || prevCal !== state.user.statsCalibrated;
   if (changed && !document.hidden) {
@@ -907,7 +940,7 @@ SCREEN_RENDERERS.home = function () {
       '<circle cx="42" cy="42" r="' + R + '" fill="none" stroke="rgba(255,255,255,.10)" stroke-width="8" stroke-linecap="round" stroke-dasharray="' + arcL + ' ' + CC + '"/>' +
       '<circle cx="42" cy="42" r="' + R + '" fill="none" stroke="' + rc + '" stroke-width="8" stroke-linecap="round" stroke-dasharray="' + (arcL * ringPct) + ' ' + CC + '" style="filter:drop-shadow(0 0 6px ' + rc + '66)"/>' +
       '</svg>' +
-      '<div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center">' +
+      '<div id="sum-ring-center" style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center">' +
       (calibrating
         ? '<span style="color:var(--muted);display:inline-flex">' + icon('lock',22) + '</span><span class="tile-label" style="font-size:9px;margin-top:2px">' + done + '/10</span>'
         : '<img src="' + levelIcon(state.user.level) + '" style="width:34px;height:34px;filter:drop-shadow(0 0 8px rgba(255,154,31,.4))">') +
@@ -939,12 +972,16 @@ SCREEN_RENDERERS.home = function () {
     const dot = el('span',''); dot.style.cssText = 'width:8px;height:8px;border-radius:50%;background:var(--green);display:inline-block;margin-left:6px;animation:pulseDot 1.6s ease-in-out infinite';
     // спиннер поиска: маленький кружок рядом с цифрой
     const spinner = el('span',''); spinner.style.cssText = 'width:12px;height:12px;border-radius:50%;border:2px solid rgba(255,154,31,.25);border-top-color:var(--accent);display:inline-block;margin-left:6px;animation:calibSpin .9s linear infinite';
-    col.appendChild(mini('Эло', state.user.elo || 0, null, true));
+    col.appendChild(mini('Эло', state.user.elo || 0, fBadge, true));
     col.appendChild(mini('В поиске', state.searchCount || 0, spinner));
     col.appendChild(mini('Онлайн', (state.user.online != null ? state.user.online : 0) + (DEMO ? 12 : 0), dot, true));
+    // прямые ссылки на DOM: обновляются без перерисовки экрана
+    const mrows = col.querySelectorAll('.tile-value');
+    if (mrows.length >= 3) { mrows[0].id = 'sum-elo-val'; mrows[1].id = 'sum-search-val'; mrows[2].id = 'sum-online-val'; }
     // динамика калибровки/уровня
     if (calibrating) {
       const sub = el('div',''); sub.style.cssText = 'font-size:11px;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.1em';
+      sub.id = 'sum-sub';
       sub.textContent = 'Игр до калибровки: ' + (10 - done);
       col.appendChild(sub);
     } else {
@@ -954,7 +991,8 @@ SCREEN_RENDERERS.home = function () {
         const lo = thr[lv - 1] != null ? thr[lv - 1] : 0, hi = thr[lv] != null ? thr[lv] : lo + 200;
         const pct = Math.max(0, Math.min(100, Math.round((elo - lo) / Math.max(hi - lo, 1) * 100)));
         const sub = el('div',''); sub.style.cssText = 'font-size:11px;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.1em';
-        sub.textContent = pct + '% до уровня ' + (lv + 1);
+        sub.id = 'sum-sub';
+      sub.textContent = pct + '% до уровня ' + (lv + 1);
         col.appendChild(sub);
       }
     }
