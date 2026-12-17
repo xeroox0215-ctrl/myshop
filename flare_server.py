@@ -140,6 +140,11 @@ def init_db():
         conn.commit()
     except Exception:
         pass
+    try:
+        conn.execute("ALTER TABLE users ADD COLUMN balance_f INTEGER DEFAULT 0")
+        conn.commit()
+    except Exception:
+        pass
     # помечаем тестовые аккаунты (идемпотентно) — без удаления данных
     try:
         _mark_test_users(conn)
@@ -988,6 +993,7 @@ def _user_to_dict(row, st=None, ms=None):
         "equipped_bg": row["equipped_bg"],
         "is_banned": row["is_banned"],
         "is_muted": row["is_muted"],
+        "balance_f": row["balance_f"] if "balance_f" in row.keys() else 0,
     }
     if st:
         d["stats"] = {"matches": st["matches"], "wins": st["wins"], "losses": st["losses"], "kills": st["kills"], "deaths": st["deaths"], "calibrated": st["calibrated_matches"]}
@@ -3469,6 +3475,63 @@ def admin_elo():
     db.commit()
     audit(tid, "elo_change", target, before, new_elo)
     return _json(True)
+
+
+@bp.route("/api/admin/grant", methods=["POST"])
+def admin_grant():
+    """Выдача монет F и/или премиума по нику или Telegram ID.
+    Покупка происходит через менеджера: админ начисляет монеты, они моментально падают на профиль."""
+    auth = _require_role("admin")
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, arow = auth[0]
+    if tid == "demo":
+        return _json(True)
+    data = request.get_json(silent=True) or {}
+    target = str(data.get("target") or "").strip()
+    if not target:
+        return _json(False, error="target_required"), 400
+    reason = str(data.get("reason") or "").strip()
+    if not reason:
+        return _json(False, error="reason_required"), 400
+    db = get_db()
+    trow = None
+    if target.isdigit():
+        trow = db.execute("SELECT * FROM users WHERE telegram_id=?", (int(target),)).fetchone()
+    if trow is None:
+        trow = db.execute("SELECT * FROM users WHERE LOWER(nick)=LOWER(?) ORDER BY telegram_id LIMIT 1", (target,)).fetchone()
+    if trow is None:
+        return _json(False, error="user_not_found"), 404
+    uid = trow["telegram_id"]
+    added_coins = 0
+    premium_until = None
+    if data.get("coins") not in (None, ""):
+        try:
+            added_coins = int(data["coins"])
+        except (ValueError, TypeError):
+            return _json(False, error="bad_coins"), 400
+        if added_coins == 0:
+            return _json(False, error="bad_coins"), 400
+        cols = "balance_f" if "balance_f" in db.execute("SELECT * FROM users LIMIT 1").keys() else None
+        if cols is None:
+            db.execute("ALTER TABLE users ADD COLUMN balance_f INTEGER DEFAULT 0")
+        db.execute("UPDATE users SET balance_f=MAX(0, COALESCE(balance_f,0)+?) WHERE telegram_id=?", (added_coins, uid))
+    if data.get("premium_days") not in (None, ""):
+        try:
+            days = int(data["premium_days"])
+        except (ValueError, TypeError):
+            return _json(False, error="bad_premium"), 400
+        now = int(time.time())
+        cur = trow["premium_until"] or 0
+        base = max(cur, now)
+        premium_until = base + days * 86400 if days > 0 else max(0, base + days * 86400)
+        db.execute("UPDATE users SET premium_until=? WHERE telegram_id=?", (premium_until, uid))
+    if added_coins == 0 and premium_until is None:
+        return _json(False, error="nothing_to_grant"), 400
+    db.commit()
+    after = db.execute("SELECT nick, balance_f, premium_until FROM users WHERE telegram_id=?", (uid,)).fetchone()
+    audit(tid, "grant", uid, None, {"coins": added_coins, "premium_until": premium_until, "reason": reason})
+    return _json(True, granted={"coins": added_coins, "premium_until": premium_until}, user={"id": uid, "nick": after["nick"], "balance_f": after["balance_f"], "premium_until": after["premium_until"]})
 
 
 @bp.route("/api/admin/match/start", methods=["POST"])
