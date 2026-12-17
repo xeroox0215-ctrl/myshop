@@ -1497,7 +1497,7 @@ def match_join():
     # find existing searching (not test) match with same mode and space
     m = db.execute("SELECT * FROM matches WHERE status='searching' AND mode=? AND is_test=0 ORDER BY id DESC LIMIT 1", (mode,)).fetchone()
     if not m:
-        db.execute("INSERT INTO matches(mode,status,created_at,team1_ids,team2_ids) VALUES(?,?,?,?,?,0)", (mode, "searching", int(time.time()), "[]", "[]"))
+        db.execute("INSERT INTO matches(mode,status,created_at,team1_ids,team2_ids,is_test) VALUES(?,?,?,?,?,0)", (mode, "searching", int(time.time()), "[]", "[]"))
         db.commit()
         m = db.execute("SELECT * FROM matches WHERE status='searching' AND mode=? AND is_test=0 ORDER BY id DESC LIMIT 1", (mode,)).fetchone()
     t1 = json.loads(m["team1_ids"] or "[]")

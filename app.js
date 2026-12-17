@@ -1177,7 +1177,10 @@ function openPurchaseSheet(title, price, opts) {
         const r = await api('POST','/api/shop/buy',{kind: opts.kind, item: opts.item || ''});
         if (r.status === 200 && r.body.ok) {
           wrap.remove();
-          toast(opts.already ? 'Уже приобретено' : ('Куплено: ' + title + ' · остаток ' + (r.body.balance_f != null ? r.body.balance_f : '') + ' F'), 'success');
+          if (r.body && r.body.balance_f != null) state.user.balanceF = r.body.balance_f;
+          // сбрасываем кеш каталога: купленный товар сразу становится «НАДЕТЬ» без перезагрузки
+          if (opts.kind === 'deco' || opts.kind === 'frame') state._catalog = null;
+          toast(opts.already || r.body.already_owned ? 'Уже приобретено' : ('Куплено: ' + title + (state.user.balanceF != null ? ' · остаток ' + state.user.balanceF + ' F' : '')), 'success');
           scheduleSilentMe();
           if (opts.after) setTimeout(opts.after, 350);
         } else if (r.body && r.body.error === 'not_enough_coins') {
@@ -1277,7 +1280,7 @@ SCREEN_RENDERERS.profile = async function () {
   shade.style.cssText = 'position:absolute;inset:0;border-radius:inherit;background:linear-gradient(90deg, rgba(6,5,7,.95) 0%, rgba(6,5,7,.88) 40%, rgba(6,5,7,.55) 72%, rgba(6,5,7,.8) 100%);pointer-events:none;z-index:0';
   card.appendChild(shade);
   const txtCard = el('div', 'glass', '');
-  txtCard.style.cssText = 'position:absolute;left:14px;right:14px;top:14px;padding:14px;border-radius:18px;background:rgba(6,5,7,.72);backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.10);z-index:2';
+  txtCard.style.cssText = 'position:relative;margin:14px;padding:14px;border-radius:18px;background:rgba(6,5,7,.72);backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.10);z-index:2';
   card.appendChild(txtCard);
   txtCard.appendChild(txtLayer);
   // баннер-оверлей для забаненного: поверх текста, но ниже нативных кнопок
