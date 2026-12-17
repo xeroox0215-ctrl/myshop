@@ -3730,12 +3730,26 @@ def admin_grant():
         db.execute("UPDATE user_stats SET matches=0, wins=0, losses=0, kills=0, deaths=0, calibrated_matches=0 WHERE user_id=?", (uid,))
         db.execute("DELETE FROM map_stats WHERE user_id=?", (uid,))
         db.execute("DELETE FROM elo_log WHERE user_id=?", (uid,))
-    if added_coins == 0 and premium_until is None and elo_delta in (None, "") and not data.get("reset_elo"):
+    final_elo = None
+    if data.get("finish_calibration"):
+        # завершить калибровку: итоговое эло считаем по результатам всех матчей калибровки (победы/поражения),
+        # как это делал бы обычный подсчёт: +50 за победу, −25 за поражение от базы 1000
+        db.execute("INSERT OR IGNORE INTO user_stats(user_id) VALUES(?)", (uid,))
+        stc = db.execute("SELECT matches,wins FROM user_stats WHERE user_id=?", (uid,)).fetchone()
+        w = stc["wins"] or 0
+        l = max(0, (stc["matches"] or 0) - w)
+        final_elo = max(100, 1000 + w * 50 - l * 25)
+        db.execute("UPDATE users SET elo=?, level=? WHERE telegram_id=?", (final_elo, elo_to_level(final_elo), uid))
+        db.execute("UPDATE user_stats SET calibrated_matches=10 WHERE user_id=?", (uid,))
+        db.execute("INSERT INTO elo_log(match_id,user_id,before_elo,after_elo,delta,reason,changed_by,ts) VALUES(?,?,?,?,?,?,?,?)",
+                   (None, uid, 1000, final_elo, final_elo - 1000, reason or "calibration_finished", tid, int(time.time())))
+        notify(uid, "calibration_done", "Вы прошли калибровку!", "Ваша калибровка закончена. Ваш итоговый уровень: " + str(elo_to_level(final_elo)) + " · " + str(final_elo) + " ELO. Спасибо, что играете на нашем проекте!", {}, 1)
+    if added_coins == 0 and premium_until is None and elo_delta in (None, "") and not data.get("reset_elo") and not data.get("finish_calibration"):
         return _json(False, error="nothing_to_grant"), 400
     db.commit()
-    after = db.execute("SELECT nick, balance_f, premium_until FROM users WHERE telegram_id=?", (uid,)).fetchone()
-    audit(tid, "grant", uid, None, {"coins": added_coins, "premium_until": premium_until, "reason": reason})
-    return _json(True, granted={"coins": added_coins, "premium_until": premium_until}, user={"id": uid, "nick": after["nick"], "balance_f": after["balance_f"], "premium_until": after["premium_until"]})
+    after = db.execute("SELECT nick, balance_f, premium_until, elo, level FROM users WHERE telegram_id=?", (uid,)).fetchone()
+    audit(tid, "grant", uid, None, {"coins": added_coins, "premium_until": premium_until, "finish_calibration": bool(data.get("finish_calibration")), "reason": reason})
+    return _json(True, granted={"coins": added_coins, "premium_until": premium_until, "final_elo": final_elo, "level": after["level"]}, user={"id": uid, "nick": after["nick"], "balance_f": after["balance_f"], "premium_until": after["premium_until"]})
 
 
 @bp.route("/api/admin/match/start", methods=["POST"])

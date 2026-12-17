@@ -463,10 +463,49 @@ async function silentRefreshMe() {
       state.searchCount = body.search_count || 0; state.notifCount = body.notif_count || 0;
       state.activeBan = body.active_ban || null; state.activeMute = body.active_mute || null; state.activeCheat = body.active_cheat || null;
       state.chsp = body.chsp || null;
+      maybeShowCalibrationDone();
       updateTopbar();
       document.querySelectorAll('[data-balance-f]').forEach(elm => { elm.textContent = state.user.balanceF || 0; });
     }
   } catch (e) {}
+}
+// Модалка результата калибровки: спиннер 3с → уровень + эло
+function showCalibrationResultModal(finalElo, level) {
+  const old = $('calib-modal'); if (old) old.remove();
+  const wrap = el('div',''); wrap.id = 'calib-modal';
+  wrap.style.cssText = 'position:fixed;inset:0;z-index:320;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(0,0,0,.6)';
+  const sheet = el('div','glass','');
+  sheet.style.cssText = 'width:100%;max-width:380px;padding:24px;display:flex;flex-direction:column;align-items:center;gap:14px;text-align:center;border-color:rgba(255,179,71,.5);animation:floaty .5s ease-in-out';
+  const t = el('div',''); t.style.cssText = 'font-weight:900;font-size:19px'; t.textContent = 'Вы прошли калибровку!';
+  sheet.appendChild(t);
+  const spinWrap = el('div',''); spinWrap.style.cssText = 'display:flex;flex-direction:column;align-items:center;gap:10px';
+  const spin = el('div',''); spin.style.cssText = 'width:44px;height:44px;border-radius:50%;border:4px solid rgba(255,179,71,.2);border-top-color:var(--amber);animation:calibSpin 1s linear infinite';
+  const spinT = el('div',''); spinT.style.cssText = 'font-size:13px;color:var(--muted)'; spinT.textContent = 'Подсчитываем результаты...';
+  spinWrap.appendChild(spin); spinWrap.appendChild(spinT);
+  sheet.appendChild(spinWrap);
+  const resWrap = el('div',''); resWrap.style.cssText = 'display:none;align-items:center;justify-content:center;gap:14px';
+  const lvlImg = el('img',''); lvlImg.src = levelIcon(level || 1); lvlImg.style.cssText = 'width:56px;height:56px';
+  const eloNum = el('div',''); eloNum.style.cssText = 'font-weight:900;font-size:30px;color:var(--accent);font-variant-numeric:tabular-nums'; eloNum.textContent = String(finalElo || 0);
+  const eloLbl = el('div',''); eloLbl.style.cssText = 'font-size:13px;color:var(--muted);font-weight:700'; eloLbl.textContent = 'ELO';
+  const eloCol = el('div',''); eloCol.style.cssText = 'display:flex;flex-direction:column;align-items:flex-start'; eloCol.appendChild(eloNum); eloCol.appendChild(eloLbl);
+  resWrap.appendChild(lvlImg); resWrap.appendChild(eloCol);
+  const thanks = el('div',''); thanks.style.cssText = 'font-size:13px;color:var(--muted);line-height:1.5;display:none'; thanks.textContent = 'Спасибо, что играете на нашем проекте — ваша калибровка закончена!';
+  const ok = el('button','btn primary inline','ОТЛИЧНО'); ok.style.cssText = 'display:none'; ok.addEventListener('click', () => wrap.remove());
+  sheet.appendChild(resWrap); sheet.appendChild(thanks); sheet.appendChild(ok);
+  wrap.appendChild(sheet);
+  document.body.appendChild(wrap);
+  setTimeout(() => {
+    spinWrap.style.display = 'none';
+    resWrap.style.display = 'flex'; thanks.style.display = ''; ok.style.display = '';
+  }, 3000);
+}
+function maybeShowCalibrationDone() {
+  const prev = state._prevCal;
+  const cur = state.user.statsCalibrated;
+  state._prevCal = cur;
+  if ((prev === false || (typeof prev === 'number' && prev < 10)) && (typeof cur === 'number' && cur >= 10)) {
+    showCalibrationResultModal(state.user.elo || 0, state.user.level || 1);
+  }
 }
 async function loadMe() {
   if (DEMO) return;
@@ -500,6 +539,7 @@ async function loadMe() {
       try { const cfg2 = await api('GET', '/api/config'); if (cfg2.body && cfg2.body.ok && cfg2.body.config) state._config = cfg2.body.config; } catch(e){}
       try { const cat2 = await api('GET', '/api/profile/catalog'); if (cat2.body && cat2.body.ok && cat2.body.decos) { window.__DECOR_MAP__ = {}; cat2.body.decos.forEach(d => { if (d.file) { window.__DECOR_MAP__[d.id] = d.file; window.__DECOR_MAP__[d.name] = d.file; } }); state._catalog = cat2.body; } } catch(e){}
       if (state.chsp && state.chsp.active && state.currentScreen !== 'chsp' && state.currentScreen !== 'ticket') showScreen('chsp');
+      maybeShowCalibrationDone();
       state.user.is_banned = u.is_banned; state.user.is_muted = u.is_muted;
       { const eb = $('exit-bot-btn'); if (eb && localStorage.getItem('flare_test_session')) eb.textContent = 'Вы вошли как ' + (u.nick || 'бот') + ' — выйти'; }
       updateTopbar();
@@ -1406,10 +1446,26 @@ SCREEN_RENDERERS.profile = async function () {
       const wins = ms.wins != null ? ms.wins : Math.round((ms.matches || 0) * pct / 100);
       const losses = Math.max(0, (ms.matches || 0) - wins);
       const row = el('div', 'glass', '');
-      row.style.cssText = 'padding:12px;display:flex;flex-direction:column;gap:6px';
-      row.innerHTML = '<div style="display:flex;justify-content:space-between;font-weight:700;font-size:14px"><span>' + ms.map + '</span><span style="color:var(--muted)">' + ms.matches + ' игр</span></div>' +
-        '<div style="height:6px;border-radius:3px;background:rgba(255,255,255,.08);overflow:hidden"><span style="display:block;height:100%;width:' + pct + '%;background:var(--accent)"></span></div>' +
-        '<div style="font-size:12px;color:var(--muted)">Побед: ' + wins + ' · Поражений: ' + losses + ' (' + pct + '%)</div>';
+      row.style.cssText = 'position:relative;padding:0;display:flex;flex-direction:column;overflow:hidden';
+      // картинка карты сверху, статистика поверх снизу
+      const img = el('img',''); img.src = 'assets/maps/' + String(ms.map || '').toLowerCase() + '.jpg'; img.alt = ms.map; img.loading = 'lazy';
+      img.style.cssText = 'width:100%;height:86px;object-fit:cover;display:block;filter:saturate(.9)';
+      img.onerror = () => { img.style.display = 'none'; };
+      row.appendChild(img);
+      const grad = el('div',''); grad.style.cssText = 'position:absolute;inset:0;background:linear-gradient(180deg, rgba(6,5,7,.15) 0%, rgba(6,5,7,.85) 78%, rgba(6,5,7,.95) 100%);pointer-events:none';
+      row.appendChild(grad);
+      const info = el('div',''); info.style.cssText = 'position:relative;padding:10px 14px 12px;margin-top:-34px';
+      const top = el('div',''); top.style.cssText = 'display:flex;justify-content:space-between;align-items:baseline;font-weight:800;font-size:15px;text-shadow:0 1px 3px rgba(0,0,0,.9)';
+      const nm = el('span',''); nm.textContent = ms.map;
+      const games = el('span',''); games.style.cssText = 'font-size:12px;color:var(--muted);font-weight:700'; games.textContent = ms.matches + ' игр';
+      top.appendChild(nm); top.appendChild(games);
+      const barW = el('div',''); barW.style.cssText = 'height:7px;border-radius:4px;background:rgba(255,255,255,.14);overflow:hidden;margin:8px 0 5px';
+      const bar = el('span',''); bar.style.cssText = 'display:block;height:100%;width:' + pct + '%;background:linear-gradient(90deg,var(--accent),var(--amber))';
+      barW.appendChild(bar);
+      const wr = el('div',''); wr.style.cssText = 'font-size:12px;font-weight:700';
+      wr.innerHTML = '<span style="color:var(--green)">Побед: ' + wins + '</span> <span style="color:var(--muted)">·</span> <span style="color:var(--red)">Поражений: ' + losses + '</span> <span style="color:var(--muted)">· ' + pct + '%</span>';
+      info.appendChild(top); info.appendChild(barW); info.appendChild(wr);
+      row.appendChild(info);
       root.appendChild(row);
     });
   } else {
@@ -2326,10 +2382,11 @@ SCREEN_RENDERERS.admin = async function () {
     const gbtn = el('button','btn primary inline compact','ВЫДАТЬ');
     const takeBtn = el('button','btn glass inline compact','ЗАБРАТЬ ELO');
     const resetBtn = el('button','btn glass inline compact','ОБНУЛИТЬ ELO');
+    const calBtn = el('button','btn primary inline compact','ПРОЙТИ КАЛИБРОВКУ');
     gbtn.style.cssText += ';align-self:flex-start';
     const doGrant = (extra) => async () => {
       if (!tgt.value.trim()) { gmsg.textContent = 'Укажи ник или TG ID'; return; }
-      gbtn.disabled = takeBtn.disabled = resetBtn.disabled = true; gmsg.textContent = '';
+      gbtn.disabled = takeBtn.disabled = resetBtn.disabled = calBtn.disabled = true; gmsg.textContent = '';
       try {
         const payload = Object.assign({target: tgt.value.trim(), coins: coins.value === '' ? null : parseInt(coins.value,10), premium_days: days.value === '' ? 0 : parseInt(days.value,10), reason: 'Выдача через админ-панель'}, extra);
         const r = await api('POST','/api/admin/grant', payload);
@@ -2338,18 +2395,20 @@ SCREEN_RENDERERS.admin = async function () {
           const parts = [];
           if (r.body.granted.coins) parts.push('+' + r.body.granted.coins + ' F');
           if (r.body.granted.premium_until) parts.push('премиум до ' + new Date(r.body.granted.premium_until*1000).toLocaleDateString('ru-RU'));
+          if (r.body.granted.final_elo != null) parts.push('итог калибровки: ' + r.body.granted.final_elo + ' ELO (ур. ' + r.body.granted.level + ')');
           toast((gu.nick || 'Игрок') + ': ' + (parts.join(', ') || 'готово'), 'success');
           gmsg.textContent = 'Готово: ' + (gu.nick || '') + ' · баланс ' + (gu.balance_f || 0) + ' F';
         } else { const em = (r.body && r.body.error) || 'ошибка'; gmsg.textContent = em === 'user_not_found' ? 'Игрок не найден' : ('Ошибка: ' + em); }
       } catch(e){ gmsg.textContent = 'Ошибка соединения'; }
-      gbtn.disabled = takeBtn.disabled = resetBtn.disabled = false;
+      gbtn.disabled = takeBtn.disabled = resetBtn.disabled = calBtn.disabled = false;
     };
     gbtn.addEventListener('click', doGrant({elo_delta: eloIn.value === '' ? null : parseInt(eloIn.value,10) || null}));
     takeBtn.addEventListener('click', doGrant({elo_delta: eloIn.value === '' ? -100 : -Math.abs(parseInt(eloIn.value,10) || 100)}));
     resetBtn.addEventListener('click', doGrant({reset_elo: true}));
+    calBtn.addEventListener('click', doGrant({finish_calibration: true}));
     [tgt, coins, days].forEach(x => gc.appendChild(x));
     const row = el('div',''); row.style.cssText = 'display:flex;gap:8px;align-items:center';
-    row.appendChild(gbtn); row.appendChild(takeBtn); row.appendChild(resetBtn); row.appendChild(gmsg);
+    row.appendChild(gbtn); row.appendChild(takeBtn); row.appendChild(resetBtn); row.appendChild(calBtn); row.appendChild(gmsg);
     gc.appendChild(row);
     root.appendChild(gc);
   }

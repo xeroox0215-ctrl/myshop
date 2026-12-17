@@ -524,3 +524,4 @@ input[type="file"]::-webkit-file-upload-button {
 .admin-card { padding: 12px; display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; }
 .admin-row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 @keyframes pulseDot { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .35; transform: scale(.7); } }
+@keyframes calibSpin { to { transform: rotate(360deg); } }
