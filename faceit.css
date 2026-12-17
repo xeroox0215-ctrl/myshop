@@ -63,7 +63,12 @@ body { font-weight: 500; }
 
 @media (prefers-reduced-motion: reduce) {
   .bg-blobs span { animation: none !important; }
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }
+
+/* Пауза анимаций фона во время прокрутки */
+body.is-scrolling .bg-blobs span { animation-play-state: paused !important; }
+body.is-scrolling [style*="animation"], body.is-scrolling .chsp-banner { animation-play-state: paused !important; }
 
 /* ---------- приложение ---------- */
 .app {

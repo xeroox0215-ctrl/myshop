@@ -4063,23 +4063,6 @@ function voteAvatarsEl(playersDetail, votes, choice) {
   });
   return d;
 }
-function startStageCountdown(elmId, deadline, serverNowAtRender, screenName) {
-  const key = '_cd_' + screenName;
-  if (state[key]) { clearInterval(state[key]); state[key] = null; }
-  if (!deadline) return;
-  const off = serverNowAtRender ? (serverNowAtRender - Math.floor(Date.now() / 1000)) : 0;
-  const tick = () => {
-    if (state.currentScreen !== screenName) { clearInterval(state[key]); state[key] = null; return; }
-    const elm = $(elmId);
-    const left = Math.max(0, deadline - (Math.floor(Date.now() / 1000) + off));
-    if (elm) elm.textContent = 'Осталось: ' + left + ' с';
-    if (left <= 0) { clearInterval(state[key]); state[key] = null; }
-  };
-  tick();
-  state[key] = setInterval(() => { if (!document.hidden) tick(); }, 1000);
-}
-// Глобальный тикер обратных отсчётов: раз в секунду обновляет ТОЛЬКО тексты элементов с data-атрибутами.
-// Переживает перерисовки (ищет элементы заново), экран при этом не пересоздаётся — мигания нет.
 function tickCountdowns() {
   const now = Math.floor(Date.now() / 1000);
   const mmss = (s) => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
@@ -4411,14 +4394,12 @@ SCREEN_RENDERERS.matchfound = async function () {
     }
   }
   root.appendChild(stageFooter(m, { skipTeams: true }));
-  // Живой обратный отсчёт по месту (без перерисовки); на нуле — переспросить сервер и уйти со стадии
+  // Переход на следующую стадию по истечении таймера (текст обновляет tickCountdowns)
   if (state._mfTick) { clearInterval(state._mfTick); state._mfTick = null; }
   state._mfTick = setInterval(async () => {
     if (state.currentScreen !== 'matchfound') { clearInterval(state._mfTick); state._mfTick = null; return; }
     if (document.hidden) return;
-    const elm = $('mf-left');
     const l = mfLeftNow();
-    if (elm) elm.textContent = l;
     if (l <= 0) {
       clearInterval(state._mfTick); state._mfTick = null;
       const nm = await fetchMyMatch();
@@ -4453,7 +4434,6 @@ SCREEN_RENDERERS.mapvote = async function () {
   sub.textContent = (m.mode || 'Премьер') + ' · Премьер · команда ' + (m.vote_map_team || 1) + ' выбирает карту · матч до 13 раундов';
   root.appendChild(sub);
   const mvLeft = el('div',''); mvLeft.id = 'mv-left'; if (m.map_vote_at) { mvLeft.dataset.cd = m.map_vote_at + ((state._config && parseInt(state._config.map_vote_timeout, 10)) || 30); mvLeft.dataset.off = m.server_now ? (m.server_now - Math.floor(Date.now() / 1000)) : 0; mvLeft.dataset.kind = 'sec'; } mvLeft.style.cssText = 'text-align:center;font-weight:900;font-size:20px;font-variant-numeric:tabular-nums'; root.appendChild(mvLeft);
-  startStageCountdown('mv-left', m.map_vote_at ? m.map_vote_at + ((state._config && parseInt(state._config.map_vote_timeout, 10)) || 30) : null, m.server_now, 'mapvote');
   const grid = el('div', 'grid2', '');
   pool.forEach(mn => {
     const c = el('div', 'glass stage-card' + (myVote === mn ? ' picked' : ''), '');
@@ -4506,7 +4486,6 @@ SCREEN_RENDERERS.side = async function () {
   info.textContent = 'Карта: ' + (m.map || '—') + ' · ' + (m.mode || 'Премьер') + ' · Премьер · до 13 раундов · сторону выбирает команда ' + ((m.vote_map_team || 1) === 1 ? 2 : 1);
   root.appendChild(info);
   const sideLeft = el('div',''); sideLeft.id = 'side-left'; if (m.side_vote_at) { sideLeft.dataset.cd = m.side_vote_at + ((state._config && parseInt(state._config.side_vote_timeout, 10)) || 30); sideLeft.dataset.off = m.server_now ? (m.server_now - Math.floor(Date.now() / 1000)) : 0; sideLeft.dataset.kind = 'sec'; } sideLeft.style.cssText = 'text-align:center;font-weight:900;font-size:20px;font-variant-numeric:tabular-nums'; root.appendChild(sideLeft);
-  startStageCountdown('side-left', m.side_vote_at ? m.side_vote_at + ((state._config && parseInt(state._config.side_vote_timeout, 10)) || 30) : null, m.server_now, 'side');
   const wrap = el('div', 'row', '');
   ['КТ','Т'].forEach(side => {
     const c = el('div', 'glass stage-card' + (myVote === side ? ' picked' : ''), '');
@@ -5081,6 +5060,13 @@ async function init() {
     });
   }
   initTelegram();
+  // Scroll listener: pause background animations during scroll
+  let scrollTimer = 0;
+  window.addEventListener('scroll', () => {
+    document.body.classList.add('is-scrolling');
+    clearTimeout(scrollTimer);
+    scrollTimer = setTimeout(() => document.body.classList.remove('is-scrolling'), 150);
+  }, { passive: true });
   await new Promise(r => setTimeout(r, 50));
   fillNavIcons();
   updateTopbar();
