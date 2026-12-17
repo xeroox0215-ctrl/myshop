@@ -414,13 +414,30 @@ function banner(opts) {
 }
 
 // ---------- topbar ----------
+function isCalibrated() {
+  const c = state.user && state.user.statsCalibrated;
+  // неизвестно (null/undefined) или <10 — калибровка не пройдена
+  return !(c === false || c === null || c === undefined || (typeof c === 'number' && c < 10));
+}
+function calibDone() {
+  const c = state.user && state.user.statsCalibrated;
+  return typeof c === 'number' ? Math.max(0, Math.min(10, c)) : 0;
+}
 function updateTopbar() {
   const u = state.user;
   $('tb-name').textContent = u.name || '—';
   $('tb-sub').textContent = 'ID ' + (u.id || '—');
-  $('tb-elo').textContent = (u.elo || 0) + ' ELO';
   const lvSlot = $('tb-level-slot');
-  if (lvSlot) { lvSlot.innerHTML = ''; const li = el('img',''); li.src = levelIcon(u.level || 1); li.alt = ''; li.style.cssText = 'width:24px;height:24px'; lvSlot.appendChild(li); }
+  if (lvSlot) {
+    lvSlot.innerHTML = '';
+    if (isCalibrated()) {
+      const li = el('img',''); li.src = levelIcon(u.level || 1); li.alt = ''; li.style.cssText = 'width:24px;height:24px'; lvSlot.appendChild(li);
+      const tb = $('tb-elo'); tb.textContent = (u.elo || 0) + ' ELO'; tb.style.cssText = '';
+    } else {
+      const lk = el('span',''); lk.innerHTML = icon('lock',20); lk.style.cssText = 'display:inline-flex;color:var(--muted)'; lvSlot.appendChild(lk);
+      const tb = $('tb-elo'); tb.textContent = 'КАЛИБР. ' + calibDone() + '/10'; tb.style.cssText = 'font-size:11px;font-weight:800;letter-spacing:.08em;color:var(--muted);max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
+    }
+  }
   const avSlot = $('tb-avatar-slot');
   if (avSlot) {
     const avKey = [u.avatar || '', u.equipped_frame_color || '', u.equipped_deco || ''].join('|');
@@ -629,18 +646,11 @@ function openKdPanel(mount) {
     gauge.appendChild(dot);
   }
   sheet.appendChild(gauge);
-  const legend = el('div',''); legend.style.cssText = 'display:flex;justify-content:center;gap:6px;flex-wrap:wrap;font-size:10px;font-weight:800';
-  [[0.90,'красный'],[1.00,'жёлто-красный'],[1.10,'жёлто-оранж'],[1.20,'оранжевый'],[1.30,'красно-оранж'],[1.40,'красный']].forEach(([v,t]) => {
-    const c = el('span',''); c.style.cssText = 'padding:4px 8px;border-radius:999px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08);color:' + kdColor(v);
-    c.textContent = v + ' · ' + t;
-    legend.appendChild(c);
-  });
-  sheet.appendChild(legend);
   const lm = el('div','glass',''); lm.style.cssText = 'padding:12px 14px;display:flex;align-items:center;justify-content:space-between';
   const lk = su.lastMatchKills != null ? su.lastMatchKills : null;
   const ld = su.lastMatchDeaths != null ? su.lastMatchDeaths : null;
   const lkEl = el('span',''); lkEl.style.cssText = 'font-size:12px;color:var(--muted);font-weight:700'; lkEl.textContent = 'Последний матч';
-  const lvEl = el('span',''); lvEl.style.cssText = 'font-weight:800;font-size:14px;font-variant-numeric:tabular-nums';
+  const lvEl = el('span',''); lvEl.style.cssText = 'font-family:var(--font-body);font-weight:800;font-size:14px';
   lvEl.innerHTML = lk != null ? ('<span style="color:var(--green)">' + lk + ' убийств</span> <span style="color:var(--muted)">·</span> <span style="color:var(--red)">' + ld + ' смертей</span>') : '—';
   lm.appendChild(lkEl); lm.appendChild(lvEl);
   sheet.appendChild(lm);
@@ -857,7 +867,7 @@ SCREEN_RENDERERS.home = function () {
     const calibrating = calV === false || (typeof calV === 'number' && calV < 10);
     const done = Math.max(0, Math.min(10, typeof calV === 'number' ? calV : 0));
     const lv = calibrating ? 0 : Math.min(10, Math.max(1, state.user.level || 1));
-    const ringPct = calibrating ? done / 10 : lv / 10;
+    const ringPct = calibrating ? 0 : lv / 10;
     const sum = el('div','glass',''); sum.style.cssText = 'padding:16px;display:flex;align-items:center;gap:16px';
     // кольцо
     const R = 30, CC = 2 * Math.PI * R, arcL = CC * 0.75;
@@ -873,16 +883,24 @@ SCREEN_RENDERERS.home = function () {
       '</svg>' +
       '<div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center">' +
       (calibrating
-        ? '<span style="color:var(--muted);display:inline-flex">' + icon('lock',20) + '</span><span class="tile-label" style="font-size:9px">Калибр.</span><span class="tile-value" style="font-size:15px">' + done + '/10</span>'
+        ? '<span style="color:var(--muted);display:inline-flex">' + icon('lock',22) + '</span><span class="tile-label" style="font-size:9px;margin-top:2px">' + done + '/10</span>'
         : '<img src="' + levelIcon(state.user.level) + '" style="width:34px;height:34px;filter:drop-shadow(0 0 8px rgba(255,154,31,.4))">') +
       '</div>';
+    if (!calibrating) {
+      for (let p = 0; p < 4; p++) {
+        const emb = el('span','ember');
+        emb.style.left = (14 + p*18) + '%';
+        emb.style.bottom = '4px';
+        emb.style.background = rc;
+        emb.style.animationDelay = (p*0.45) + 's';
+        ring.appendChild(emb);
+      }
+    }
     sum.appendChild(ring);
     // мини-показатели
     const col = el('div',''); col.style.cssText = 'flex:1;min-width:0;display:flex;flex-direction:column;gap:6px';
     // мигающий значок F в углу карточки
-    const fBadge = el('span','f-coin','F'); fBadge.style.cssText = 'position:absolute;top:10px;right:12px;animation:fBlink 1.8s ease-in-out infinite';
-    sum.style.position = 'relative';
-    sum.appendChild(fBadge);
+    const fBadge = el('span','f-coin','F'); fBadge.style.cssText = 'animation:fBlink 1.8s ease-in-out infinite';
     const mini = (label, val, extra, big) => {
       const r = el('div',''); r.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px';
       const a = el('span','sum-label'); a.style.maxWidth = 'none'; a.style.flex = '1'; a.textContent = label;
@@ -1573,7 +1591,7 @@ SCREEN_RENDERERS.profile = async function () {
     const nmEl = el('div',''); nmEl.style.cssText = 'font-weight:800;font-size:18px;overflow-wrap:anywhere;text-shadow:0 1px 3px rgba(0,0,0,.9)'; nmEl.textContent = u.name || '—';
     const idEl = el('div',''); idEl.style.cssText = 'font-size:12px;color:#D8D2CB;margin-top:2px;text-shadow:0 1px 2px rgba(0,0,0,.9)'; idEl.textContent = 'ID ' + (u.id || '—');
     const eloRow = el('div',''); eloRow.style.cssText = 'display:flex;align-items:center;gap:6px;margin-top:6px;text-shadow:0 1px 2px rgba(0,0,0,.9)';
-    eloRow.innerHTML = (viewUser === null && (state.user.statsCalibrated === false || (typeof state.user.statsCalibrated === 'number' && state.user.statsCalibrated < 10))
+    eloRow.innerHTML = (viewUser === null && !isCalibrated()
       ? '<span style="display:inline-flex;color:var(--muted)">' + icon('lock',20) + '</span>'
       : '<img src="' + levelIcon(u.level) + '" style="width:22px;height:22px">');
     const eloEl = el('span',''); eloEl.style.cssText = 'font-weight:900;font-size:20px;color:var(--accent);font-variant-numeric:tabular-nums'; eloEl.textContent = String(u.elo || 0);
@@ -2594,10 +2612,11 @@ SCREEN_RENDERERS.admin = async function () {
     const takeBtn = el('button','btn glass inline compact','ЗАБРАТЬ ELO');
     const resetBtn = el('button','btn glass inline compact','ОБНУЛИТЬ ELO');
     const calBtn = el('button','btn primary inline compact','ПРОЙТИ КАЛИБРОВКУ');
+    const kdBtn = el('button','btn glass inline compact','ВЫДАТЬ K/D');
     gbtn.style.cssText += ';align-self:flex-start';
     const doGrant = (extra) => async () => {
       if (!tgt.value.trim()) { gmsg.textContent = 'Укажи ник или TG ID'; return; }
-      gbtn.disabled = takeBtn.disabled = resetBtn.disabled = calBtn.disabled = true; gmsg.textContent = '';
+      gbtn.disabled = takeBtn.disabled = resetBtn.disabled = calBtn.disabled = kdBtn.disabled = true; gmsg.textContent = '';
       try {
         const payload = Object.assign({target: tgt.value.trim(), coins: coins.value === '' ? null : parseInt(coins.value,10), premium_days: days.value === '' ? 0 : parseInt(days.value,10), reason: 'Выдача через админ-панель'}, extra);
         const r = await api('POST','/api/admin/grant', payload);
@@ -2611,16 +2630,18 @@ SCREEN_RENDERERS.admin = async function () {
           gmsg.textContent = 'Готово: ' + (gu.nick || '') + ' · баланс ' + (gu.balance_f || 0) + ' F';
         } else { const em = (r.body && r.body.error) || 'ошибка'; gmsg.textContent = em === 'user_not_found' ? 'Игрок не найден' : ('Ошибка: ' + em); }
       } catch(e){ gmsg.textContent = 'Ошибка соединения'; }
-      gbtn.disabled = takeBtn.disabled = resetBtn.disabled = calBtn.disabled = false;
+      gbtn.disabled = takeBtn.disabled = resetBtn.disabled = calBtn.disabled = kdBtn.disabled = false;
     };
     gbtn.addEventListener('click', doGrant({elo_delta: eloIn.value === '' ? null : parseInt(eloIn.value,10) || null}));
     takeBtn.addEventListener('click', doGrant({elo_delta: eloIn.value === '' ? -100 : -Math.abs(parseInt(eloIn.value,10) || 100)}));
     resetBtn.addEventListener('click', doGrant({reset_elo: true}));
     calBtn.addEventListener('click', doGrant({finish_calibration: true}));
+    kdBtn.addEventListener('click', doGrant({kd: parseFloat(String(eloIn.value).replace(',', '.')) || 1.2}));
+    
     [tgt, coins, days].forEach(x => gc.appendChild(x));
     const row = el('div',''); row.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px';
     [gbtn, takeBtn, resetBtn, calBtn].forEach(b => { b.style.flex = '1 1 calc(50% - 4px)'; b.style.whiteSpace = 'nowrap'; b.style.overflow = 'hidden'; b.style.textOverflow = 'ellipsis'; });
-    row.appendChild(gbtn); row.appendChild(takeBtn); row.appendChild(resetBtn); row.appendChild(calBtn); row.appendChild(gmsg);
+    row.appendChild(gbtn); row.appendChild(takeBtn); row.appendChild(resetBtn); row.appendChild(calBtn); row.appendChild(kdBtn); row.appendChild(gmsg);
     gc.appendChild(row);
     root.appendChild(gc);
   }
@@ -3025,8 +3046,8 @@ SCREEN_RENDERERS.support = async function () {
     root.appendChild(makeSection('В архиве'));
     archivedTickets.forEach(t => renderTicketBanner(root, t));
   }
-  // Панель поддержки для admin/developer: вкладки «Закрытые (на проверке)» и «Архив»
-  if (state.role === 'admin' || state.role === 'developer') {
+  // Панель поддержки для admin/developer убрана: сверху и так складываются все тикеты
+  if (false) {
     root.appendChild(makeSection('Панель поддержки'));
     const tab = state.supportTab || 'active';
     const row = el('div','row','');
@@ -3070,6 +3091,17 @@ function renderTicketBanner(root, t) {
   const ch = b.querySelector('.chev'); if (ch) ch.remove();
   b.style.cursor = 'pointer';
   b.addEventListener('click', () => { state.currentTicket = t.id; showScreen('ticket'); });
+  if (isDevClient()) {
+    b.style.flexWrap = 'wrap';
+    const delT = el('button','btn danger inline compact','УДАЛИТЬ');
+    delT.style.cssText = 'margin:8px 12px 12px;align-self:flex-start';
+    delT.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      if (!delT._armed) { delT._armed = true; delT.textContent = 'ТОЧНО УДАЛИТЬ?'; setTimeout(() => { delT._armed = false; delT.textContent = 'УДАЛИТЬ'; }, 4000); return; }
+      try { const r = await api('POST','/api/tickets/' + t.id + '/delete', {}); if (r.status === 200 && r.body.ok) { toast('Заявка удалена', 'success'); SCREEN_RENDERERS.support(); } else toastError(r.body); } catch(err){ toast('Ошибка соединения'); }
+    });
+    b.appendChild(delT);
+  }
   root.appendChild(b);
 }
 

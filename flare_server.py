@@ -3766,6 +3766,15 @@ def admin_grant():
         db.execute("UPDATE user_stats SET matches=0, wins=0, losses=0, kills=0, deaths=0, calibrated_matches=0 WHERE user_id=?", (uid,))
         db.execute("DELETE FROM map_stats WHERE user_id=?", (uid,))
         db.execute("DELETE FROM elo_log WHERE user_id=?", (uid,))
+    if data.get("kd") not in (None, ""):
+        # выдать конкретный K/D: задаём kills/deaths из расчёта 100 смертей
+        try:
+            kv = float(data["kd"])
+        except (ValueError, TypeError):
+            return _json(False, error="bad_kd"), 400
+        kv = max(0.0, min(10.0, kv))
+        db.execute("INSERT OR IGNORE INTO user_stats(user_id) VALUES(?)", (uid,))
+        db.execute("UPDATE user_stats SET kills=?, deaths=100 WHERE user_id=?", (int(round(kv * 100)), uid))
     final_elo = None
     if data.get("finish_calibration"):
         # завершить калибровку: итоговое эло считаем по результатам всех матчей калибровки (победы/поражения),
