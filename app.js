@@ -455,12 +455,12 @@ async function silentRefreshMe() {
     const { status, body } = await api('GET', '/api/me');
     if (status === 200 && body.ok) {
       const u = body.user;
-      Object.assign(state.user, {
-        name: u.nick, elo: u.elo, level: u.level, avatar: u.avatar,
+      Object.assign(state.user, Object.assign({
+        name: u.nick, avatar: u.avatar,
         equipped_deco: u.equipped_deco || '', equipped_frame_color: u.equipped_frame_color || '', equipped_bg: u.equipped_bg || '',
         premiumUntil: u.premium_until, balanceF: u.balance_f || 0, ratingRank: u.rating_rank || null,
         statsCalibrated: u.stats ? u.stats.calibrated : null, peakElo: u.peak_elo || null, peakKd: u.peak_kd || null, playDays: u.play_days || null, online: u.online || null
-      });
+      }, mergeUserData(u)));
       state.searchCount = body.search_count || 0; state.notifCount = body.notif_count || 0;
       state.activeBan = body.active_ban || null; state.activeMute = body.active_mute || null; state.activeCheat = body.active_cheat || null;
       state.chsp = body.chsp || null;
@@ -469,6 +469,13 @@ async function silentRefreshMe() {
       document.querySelectorAll('[data-balance-f]').forEach(elm => { elm.textContent = state.user.balanceF || 0; });
     }
   } catch (e) {}
+}
+function mergeUserData(u) {
+  // защита от глитчей: не даём обнулить эло/уровень, если приходящий байт битый
+  const prev = state.user || {};
+  const elo = (u.elo || 0) > 0 ? u.elo : (prev.elo || 0);
+  const level = (u.level || 0) > 0 ? u.level : (prev.level || 1);
+  return { elo: elo, level: level };
 }
 // Модалка результата калибровки: спиннер 3с → уровень + эло
 function showCalibrationResultModal(finalElo, level) {
@@ -527,6 +534,7 @@ async function loadMe() {
         premiumUntil: u.premium_until, balanceF: u.balance_f || 0, ratingRank: u.rating_rank || null,
         statsCalibrated: u.stats ? u.stats.calibrated : null, peakElo: u.peak_elo || null, peakKd: u.peak_kd || null, playDays: u.play_days || null, online: u.online || null
       };
+      Object.assign(state.user, mergeUserData(u));
       state.searchCount = body.search_count || 0;
       state.notifCount = body.notif_count || 0;
       state.role = body.role || 'player';

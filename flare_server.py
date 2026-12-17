@@ -2110,7 +2110,8 @@ def admin_match_delete():
         uid = lg["user_id"]
         urow = db.execute("SELECT elo FROM users WHERE telegram_id=?", (uid,)).fetchone()
         if urow:
-            db.execute("UPDATE users SET elo=?, level=? WHERE telegram_id=?", (lg["before_elo"], elo_to_level(lg["before_elo"]), uid))
+            new_before = max(100, lg["before_elo"] or 0)
+            db.execute("UPDATE users SET elo=?, level=? WHERE telegram_id=?", (new_before, elo_to_level(new_before), uid))
         st = db.execute("SELECT matches,wins FROM user_stats WHERE user_id=?", (uid,)).fetchone()
         if st:
             was_win = 1 if (lg["delta"] or 0) > 0 else 0
@@ -2178,7 +2179,7 @@ def _apply_match_elo(db, m, winner_team, changed_by, reason):
         in_calib = _in_calib(db, uid)
         won = (team == winner_team)
         delta = 0 if in_calib else _elo_delta(before, won)
-        after = before + delta
+        after = max(100, before + delta)
         if not in_calib:
             db.execute("UPDATE users SET elo=?, level=? WHERE telegram_id=?", (after, elo_to_level(after), uid))
         db.execute("INSERT INTO elo_log(match_id,user_id,before_elo,after_elo,delta,reason,changed_by,ts) VALUES(?,?,?,?,?,?,?,?)",
