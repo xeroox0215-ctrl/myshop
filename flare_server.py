@@ -1639,7 +1639,10 @@ def match_state():
     if mid:
         m = db.execute("SELECT * FROM matches WHERE id=?", (mid,)).fetchone()
     else:
-        m = db.execute("SELECT * FROM matches WHERE status!='cancelled' AND (team1_ids LIKE ? OR team2_ids LIKE ?) ORDER BY id DESC LIMIT 1", (f"%{tid}%", f"%{tid}%")).fetchone()
+        m = db.execute("SELECT * FROM matches WHERE status NOT IN ('finished','cancelled') AND (team1_ids LIKE ? OR team2_ids LIKE ?) ORDER BY id DESC LIMIT 1", (f"%{tid}%", f"%{tid}%")).fetchone()
+        if m is None and request.args.get("active") != "1":
+            # без active=1 отдаём и последний завершённый (экран «Итоги матча»)
+            m = db.execute("SELECT * FROM matches WHERE status!='cancelled' AND (team1_ids LIKE ? OR team2_ids LIKE ?) ORDER BY id DESC LIMIT 1", (f"%{tid}%", f"%{tid}%")).fetchone()
     if not m:
         return _json(True, match=None)
     return _json(True, match=_match_to_dict(m, db, tid))

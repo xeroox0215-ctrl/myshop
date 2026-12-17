@@ -579,7 +579,7 @@ async function loadMe() {
 async function restoreMatchState() {
   if (DEMO || !state.user.tgId) return;
   try {
-    const {body} = await api('GET', '/api/match/state');
+    const {body} = await api('GET', '/api/match/state?active=1');
     if (!body || !body.ok || !body.match) return;
     const m = body.match;
     if (m.status !== 'finished' && m.status !== 'cancelled') state.myMatch = { id: m.id, status: m.status, mode: m.mode }; else state.myMatch = null;
@@ -857,7 +857,7 @@ SCREEN_RENDERERS.home = function () {
       toastError(r0.body);
       if (r0.body && r0.body.error === 'already_in_match') {
         // сервер считает игрока в матче — забираем состояние и идём в поиск/матч
-        try { const ms = await api('GET','/api/match/state'); const mm = ms.body && ms.body.ok && (ms.body.match || ms.body.my_match); if (mm) { state.myMatch = { id: mm.id, status: mm.status, mode: mm.mode }; state.currentMatchId = mm.id; const d2 = { searching:'search', found:'matchfound', confirming:'matchfound', mapvote:'mapvote', side:'side', host:'match', running:'match', helper:'match', finished:'results' }[mm.status]; if (d2) { showScreen(d2); return; } } } catch(e2){}
+        try { const ms = await api('GET','/api/match/state?active=1'); const mm = ms.body && ms.body.ok && (ms.body.match || ms.body.my_match); if (mm) { state.myMatch = { id: mm.id, status: mm.status, mode: mm.mode }; state.currentMatchId = mm.id; const d2 = { searching:'search', found:'matchfound', confirming:'matchfound', mapvote:'mapvote', side:'side', host:'match', running:'match', helper:'match', finished:'results' }[mm.status]; if (d2) { showScreen(d2); return; } } } catch(e2){}
         showScreen('search');
         return;
       }
@@ -3565,7 +3565,7 @@ SCREEN_RENDERERS.search = function () {
     const poll = async () => {
       if (document.hidden) return;
       try {
-        let {body} = await api('GET', '/api/match/state');
+        let {body} = await api('GET', '/api/match/state?active=1');
         if ((!body || !body.ok || !body.match) && state.currentMatchId) {
           const r2 = await api('GET', '/api/match/state?match_id=' + state.currentMatchId);
           body = r2.body;
@@ -3917,7 +3917,7 @@ function startStagePoll(screenName) {
     if (state.currentScreen !== screenName) { clearInterval(_stagePoll); _stagePoll = null; return; }
     if (document.hidden) return; // опрос только на открытом экране
     try {
-      const {body} = await api('GET', '/api/match/state' + (state.currentMatchId ? '?match_id=' + state.currentMatchId : ''));
+      const {body} = await api('GET', '/api/match/state' + (state.currentMatchId ? '?match_id=' + state.currentMatchId : '?active=1'));
       if (!body || !body.ok || !body.match) return;
       const m = body.match;
       state.currentMatchId = m.id;
