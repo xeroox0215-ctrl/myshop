@@ -162,3 +162,7 @@
 ## Сессия 21
 
 - Сводка больше НЕ зависит от перерисовки экрана: элементы получили id (sum-elo-val/sum-search-val/sum-online-val/sum-ring-center/sum-ring-img/sum-sub) и обновляются напрямую в mergeFromMe/updateSummaryDom (цифры, значок уровня в кольце, замок/калибровка, % до уровня, цвет свечения по уровню). F-бейдж возвращён к строке Эло. v33.
+
+## Сессия 22
+
+- Баг v33: querySelectorAll('.tile-value') не находил значения mini() (у них нет класса) — id не проставлялись, прямое обновление молчало. Теперь mini() принимает id: sum-elo-val/sum-search-val/sum-online-val проставляются при рендере, updateSummaryDom обновляет их каждые 3с. v34.

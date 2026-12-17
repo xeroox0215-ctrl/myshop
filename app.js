@@ -960,10 +960,11 @@ SCREEN_RENDERERS.home = function () {
     const col = el('div',''); col.style.cssText = 'flex:1;min-width:0;display:flex;flex-direction:column;gap:6px';
     // мигающий значок F в углу карточки
     const fBadge = el('span','f-coin','F'); fBadge.style.cssText = 'animation:fBlink 1.8s ease-in-out infinite';
-    const mini = (label, val, extra, big) => {
+    const mini = (label, val, extra, big, id) => {
       const r = el('div',''); r.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px';
       const a = el('span','sum-label'); a.style.maxWidth = 'none'; a.style.flex = '1'; a.textContent = label;
       const b = el('span',''); b.style.cssText = 'font-family:var(--font-num);font-weight:700;font-size:' + (big ? 26 : 22) + 'px;line-height:1';
+      if (id) b.id = id;
       b.textContent = val;
       if (extra) b.appendChild(extra);
       r.appendChild(a); r.appendChild(b);
@@ -972,12 +973,9 @@ SCREEN_RENDERERS.home = function () {
     const dot = el('span',''); dot.style.cssText = 'width:8px;height:8px;border-radius:50%;background:var(--green);display:inline-block;margin-left:6px;animation:pulseDot 1.6s ease-in-out infinite';
     // спиннер поиска: маленький кружок рядом с цифрой
     const spinner = el('span',''); spinner.style.cssText = 'width:12px;height:12px;border-radius:50%;border:2px solid rgba(255,154,31,.25);border-top-color:var(--accent);display:inline-block;margin-left:6px;animation:calibSpin .9s linear infinite';
-    col.appendChild(mini('Эло', state.user.elo || 0, fBadge, true));
-    col.appendChild(mini('В поиске', state.searchCount || 0, spinner));
-    col.appendChild(mini('Онлайн', (state.user.online != null ? state.user.online : 0) + (DEMO ? 12 : 0), dot, true));
-    // прямые ссылки на DOM: обновляются без перерисовки экрана
-    const mrows = col.querySelectorAll('.tile-value');
-    if (mrows.length >= 3) { mrows[0].id = 'sum-elo-val'; mrows[1].id = 'sum-search-val'; mrows[2].id = 'sum-online-val'; }
+    col.appendChild(mini('Эло', state.user.elo || 0, fBadge, true, 'sum-elo-val'));
+    col.appendChild(mini('В поиске', state.searchCount || 0, spinner, false, 'sum-search-val'));
+    col.appendChild(mini('Онлайн', (state.user.online != null ? state.user.online : 0) + (DEMO ? 12 : 0), dot, true, 'sum-online-val'));
     // динамика калибровки/уровня
     if (calibrating) {
       const sub = el('div',''); sub.style.cssText = 'font-size:11px;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.1em';
