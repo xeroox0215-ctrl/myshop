@@ -5088,17 +5088,22 @@ async function init() {
   });
   $('icon-bell').innerHTML = icon('bell', 18);
   const bellBtn = $('tb-bell'); if (bellBtn) { bellBtn.style.cursor='pointer'; bellBtn.onclick = () => showScreen('notif'); }
-  if (!DEMO) restoreUserSnapshot();
-  showScreen('home');
-  if (!DEMO) loadMe();
-  // если initData ещё не пришла от Telegram — первый /api/me вернёт 401; ждём её и пробуем снова
-  if (!DEMO && !IS_TEST && !getInitData()) {
-    let tries = 0;
-    const waitInit = setInterval(() => {
-      tries++;
-      if (getInitData() || tries > 20) { clearInterval(waitInit); loadMe(); }
-    }, 500);
+  if (!DEMO) {
+    restoreUserSnapshot(); // начальные данные из кеша (мгновенно)
+    updateTopbar();
+    // Ждём initData от Telegram, иначе первый /api/me вернёт 401
+    if (!IS_TEST && !getInitData()) {
+      let tries = 0;
+      await new Promise(resolve => {
+        const waitInit = setInterval(() => {
+          tries++;
+          if (getInitData() || tries > 20) { clearInterval(waitInit); resolve(); }
+        }, 500);
+      });
+    }
+    await loadMe(); // реальные данные сервера перезаписывают кеш ПЕРЕД рендером home
   }
+  showScreen('home'); // рендерим с реальными данными — сразу показывается правильный уровень
   // восстановление матча при возврате в приложение + проверка раз в 30с поллингом /api/me
   document.addEventListener('visibilitychange', () => { if (!document.hidden) restoreMatchState(); });
   if (!DEMO) setTimeout(restoreMatchState, 2500);
