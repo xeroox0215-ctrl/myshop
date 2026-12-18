@@ -428,47 +428,18 @@
           if (!sheet) return;
           if (sheet.dataset.patchTimeFlare === 'done') return;
 
-          // ---------- Скрыть старые элементы (через data-patch-hidden, CSS делает display:none) ----------
+          // ---------- Скрыть все старые элементы дочерние sheet (кроме заголовка) ----------
+          // Надёжнее, чем угадывать селекторы инлайсных стилей (браузер может ставить пробелы).
           var removed = 0;
-
-          function hideOld(el) {
-            if (el && !el.dataset.patchHidden) {
-              el.dataset.patchHidden = 'true';
+          var children = sheet.children;
+          for (var ci = children.length - 1; ci >= 1; ci--) {
+            var child = children[ci];
+            // Не скрываем наши собственные элементы патча (у них id или класс patch-*)
+            var isPatchEl = child.id && (child.id.indexOf('patch-') === 0 || child.id === 'patch-time-scale');
+            var isPatchClass = child.className && (String(child.className).indexOf('patch-') === 0);
+            if (!isPatchEl && !isPatchClass && !child.dataset.patchHidden) {
+              child.dataset.patchHidden = 'true';
               removed++;
-            }
-          }
-
-          // 1. Шкала прогресса — ищем по 높이 10px (надёжнее, чем позиция)
-          var oldScale = sheet.querySelector('div[style*="height:10px"]');
-          hideOld(oldScale);
-
-          // 2. Капли/огни (класс .ember)
-          var embers = sheet.querySelectorAll('.ember');
-          for (var e = 0; e < embers.length; e++) { hideOld(embers[e]); }
-
-          // 3. Засечки на старой шкале — span с left:% в инлайсном стиле
-          var oldTicks = sheet.querySelectorAll('span[style*="left:"]');
-          for (var t = 0; t < oldTicks.length; t++) { hideOld(oldTicks[t]); }
-
-          // 4. Старые метки вех — span с текстом "24ч", "42ч" и т.д.
-          var oldLabels = sheet.querySelectorAll('span');
-          for (var l = oldLabels.length - 1; l >= 0; l--) {
-            var t = (oldLabels[l].textContent || '').trim();
-            if (/^\d{2}ч$/.test(t)) { hideOld(oldLabels[l]); }
-          }
-
-          // 5. Контейнер тиков (flex-контейнер с метками вех)
-          var ticksContainer = sheet.querySelector('div[style*="justify-content:space-between"]');
-          hideOld(ticksContainer);
-
-          // 6. Старая подсказка "До N ч: X ч" или "Все вехи пройдены" (по тексту, среди div)
-          var allDivs = sheet.querySelectorAll('div');
-          for (var d = allDivs.length - 1; d >= 0; d--) {
-            var txt = (allDivs[d].textContent || '').trim();
-            if ((txt.indexOf('До ') === 0 && txt.indexOf('ч') > 0) || txt === 'Все вехи пройдены') {
-              if (!allDivs[d].classList.contains('patch-time-hint')) {
-                hideOld(allDivs[d]);
-              }
             }
           }
 
@@ -678,6 +649,16 @@
             bar.appendChild(seg);
           });
           scaleWrap.appendChild(bar);
+
+          // Маркер текущего K/D над своим сегментом шкалы
+          var kdMarkerWrap = document.createElement('div');
+          kdMarkerWrap.style.cssText = 'position:relative;height:20px';
+          kdMarkerWrap.appendChild(bar);
+          var marker = document.createElement('div');
+          var pct = (idx + 0.5) / zones.length * 100;
+          marker.style.cssText = 'position:absolute;top:-10px;left:' + pct + '%;transform:translateX(-50%);width:0;height:0;border-left:6px solid transparent;border-right:6px solid transparent;border-bottom:10px solid var(--amber);z-index:5';
+          kdMarkerWrap.appendChild(marker);
+          scaleWrap.appendChild(kdMarkerWrap);
 
           var labels = document.createElement('div');
           labels.style.cssText = 'display:flex;justify-content:space-between;font-size:10px;color:var(--muted)';
