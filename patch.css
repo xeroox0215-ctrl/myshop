@@ -1,260 +1,30 @@
 /* ============================================================
-   Flare Faceit — Patch CSS (этапы 1-4)
-   Подключается последним после faceit.css. Не ломает базовый код.
+   Flare Faceit — Patch CSS (макет v2)
+   Подключается последним после faceit.css.
    ============================================================ */
 
 /* ---------- Этап 1: Чуть тусклее ---------- */
-
-/* Градиенты кнопок: яркость снижена примерно на 15% */
 .btn.primary,
 .play-main {
   background: linear-gradient(135deg, #E58A24, #E04A2A) !important;
 }
-
-/* Тени с оранжевым цветом: ослаблены в 2 раза (меньше радиус и прозрачность) */
 .btn.primary {
   box-shadow: 0 0 7px rgba(255, 106, 0, 0.12) !important;
 }
 .play-main {
   box-shadow: 0 0 0 0 rgba(255, 154, 31, 0.20) !important;
 }
-@keyframes patchPlayHalo {
-  0%, 100% {
-    box-shadow: 0 0 0 0 rgba(255, 154, 31, 0.18), 0 3px 12px rgba(255, 59, 31, 0.12);
-  }
-  50% {
-    box-shadow: 0 0 0 5px rgba(255, 154, 31, 0), 0 3px 15px rgba(255, 59, 31, 0.22);
-  }
-}
-.play-main {
-  animation-name: patchPlayHalo !important;
-}
 .btn.primary::before {
   box-shadow: none !important;
 }
 
-/* Фоновые частицы и снежинки: прозрачность ниже на 30% */
-.bg-blobs .b1 { opacity: 0.17 !important; }
-.bg-blobs .b2 { opacity: 0.13 !important; }
-.bg-blobs .b3 { opacity: 0.11 !important; }
-.ember { opacity: 0 !important; }
-
-/* Анимации фона: замедлены в 1.5 раза, амплитуда уменьшена */
-.bg-blobs .b1 { animation-duration: 27s !important; }
-.bg-blobs .b2 { animation-duration: 33s !important; }
-.bg-blobs .b3 { animation-duration: 39s !important; }
-@keyframes patchFloat1 { from { transform: translate(0, 0); } to { transform: translate(27px, 40px); } }
-@keyframes patchFloat2 { from { transform: translate(0, 0); } to { transform: translate(-33px, -20px); } }
-@keyframes patchFloat3 { from { transform: translate(-50%, -50%); } to { transform: translate(-43%, -33%); } }
-.bg-blobs .b1 { animation-name: patchFloat1 !important; }
-.bg-blobs .b2 { animation-name: patchFloat2 !important; }
-.bg-blobs .b3 { animation-name: patchFloat3 !important; }
-
-/* ---------- Этап 2: Сетка 4 колонки на главном экране ---------- */
-.main-grid {
-  display: grid !important;
-  grid-template-columns: repeat(4, 1fr) !important;
-  gap: 8px !important;
-}
-
-/* Карточки панелей: срезанный угол 12px вместо скругления */
-.panel-card {
-  border-radius: 0 !important;
-  clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 0 100%) !important;
-}
-
-/* Цветовые акценты панелей: янтарный вместо оранжевого */
-.panel-card .panel-title {
-  color: var(--amber) !important;
-}
-.panel-card .panel-value {
-  color: var(--text) !important;
-}
-
-/* ---------- Этап 3: Экраны матча (map pick, side pick, map vote) ---------- */
-
-/* Карточки выбора карты: равная сетка, срезанные углы, янтарная рамка выбранной */
-.map-grid {
-  display: grid !important;
-  grid-template-columns: repeat(4, 1fr) !important;
-  gap: 8px !important;
-}
-.map-card {
-  border-radius: 0 !important;
-  clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 0 100%) !important;
-  border: 1px solid rgba(255,255,255,.12) !important;
-  transition: border-color .2s, box-shadow .2s !important;
-}
-.map-card:hover {
-  border-color: var(--amber) !important;
-  box-shadow: 0 0 12px rgba(255, 170, 42, 0.15) !important;
-}
-.map-card.chosen {
-  border-color: var(--amber) !important;
-  box-shadow: 0 0 0 2px var(--amber) !important;
-}
-
-/* Карточки сторон: 2 колонки, крупные иконки, янтарная рамка выбранной */
-.side-grid {
-  display: grid !important;
-  grid-template-columns: repeat(2, 1fr) !important;
-  gap: 10px !important;
-}
-.stage-card {
-  border-radius: 0 !important;
-  clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 0 100%) !important;
-}
-.stage-card.picked {
-  border-color: var(--amber) !important;
-  box-shadow: 0 0 0 2px var(--amber) !important;
-}
-
-/* Таймер сверху крупно, sticky, последние 10 секунд красный */
-#mf-left, #mv-left, #side-left, [data-cd][data-kind="sec"] {
-  font-family: 'Space Grotesk', 'JetBrains Mono', monospace !important;
-  font-weight: 900 !important;
-  font-size: 32px !important;
-  text-align: center !important;
-  position: sticky !important;
-  top: 8px !important;
-  z-index: 20 !important;
-  background: rgba(10, 9, 12, 0.6) !important;
-  padding: 6px 0 !important;
-  margin-bottom: 10px !important;
-}
-[data-cd][data-kind="sec"].critical {
-  color: var(--red) !important;
-  animation: patchTimerPulse 1s ease-in-out infinite !important;
-}
-@keyframes patchTimerPulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.5; }
-}
-
-/* Карточки со срезанным верхним правым углом 12 px вместо пилюль */
-.glass, .stage-card, .map-card, .btn {
-  border-radius: 0 !important;
-  clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 0 100%) !important;
-}
-
-/* Отступ снизу у прокрутки: высота меню + safe-area + 24 px */
-.screen {
-  padding-bottom: calc(104px + var(--safe-bottom) + 24px) !important;
-}
-
-/* Янтарная линия по срезу карточки игрока */
-.player-card::after {
-  content: '' !important;
-  position: absolute !important;
-  top: -1px !important;
-  right: calc(100% - 12px) !important;
-  width: 14px !important;
-  height: 14px !important;
-  border-top: 1px solid var(--amber) !important;
-  border-right: 1px solid var(--amber) !important;
-  pointer-events: none !important;
-  z-index: 1 !important;
-}
-
-/* ---------- Этап 4: «Время на Flare» — сетка вех ---------- */
-
-/* Контейнер новой шкалы */
-.patch-time-scale-wrap {
-  margin-top: 10px;
-}
-
-/* Шкала прогресса */
-.patch-time-scale {
-  position: relative;
-  height: 10px;
-  border-radius: 5px;
-  background: rgba(255,255,255,.10);
-  overflow: hidden;
-}
-.patch-time-scale-fill {
-  position: absolute;
-  inset: 0 auto 0 0;
-  border-radius: 5px;
-  background: linear-gradient(90deg, var(--accent), #FF4A1A);
-  transition: width 0.5s ease-out;
-}
-
-/* Засечки на шкале */
-.patch-time-tick {
-  position: absolute;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  width: 2px;
-  height: 16px;
-  background: rgba(255,255,255,.3);
-  pointer-events: none;
-}
-
-/* Сетка вех: 6 равных колонок */
-.patch-time-grid {
-  display: grid;
-  grid-template-columns: repeat(6, 1fr);
-  gap: 0;
-  padding-top: 8px;
-  overflow: hidden;
-  box-sizing: border-box;
-  max-width: 100%;
-}
-
-/* Колонка вехи */
-.patch-time-col {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  min-width: 0;
-}
-
-/* Обёртка ромба */
-.patch-time-diamond-wrap {
-  position: relative;
-  width: 28px;
-  height: 28px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-/* Подписи вех */
-.patch-time-label {
-  font-size: 10px;
-  margin-top: 4px;
-  white-space: nowrap;
-  text-align: center;
-}
-.patch-time-label.done {
-  color: var(--amber);
-}
-.patch-time-label.future {
-  color: var(--muted);
-}
-
-/* Подпись бонуса */
-.patch-time-bonus {
-  font-size: 9px;
-  margin-top: 1px;
-  white-space: nowrap;
-  color: var(--amber);
-  font-weight: 700;
-  text-align: center;
-}
-
-/* Подсказка до следующей вехи */
-.patch-time-hint {
-  font-size: 12px;
-  color: var(--muted);
-  text-align: center;
-  margin-top: 12px;
-}
-
-/* Пульсация следующего ромба */
-@keyframes patchDiamondPulse {
-  0%, 100% { opacity: 1; transform: rotate(45deg) scale(1); }
-  50% { opacity: 0.6; transform: rotate(45deg) scale(1.15); }
+/* ---------- Тост над шапкой ---------- */
+#toast, .toast {
+  bottom: auto !important;
+  top: calc(env(safe-area-inset-top, 0px) + 76px) !important;
+  left: 50% !important;
+  transform: translateX(-50%) !important;
+  z-index: 2000 !important;
 }
 
 /* ---------- Debug panel (?debug=1) ---------- */
@@ -279,56 +49,4 @@
   margin: 2px 0 !important;
   white-space: pre-wrap !important;
   word-break: break-word !important;
-}
-
-/* ---------- Peak ELO graph loading/error states ---------- */
-#patch-peak-elo-graph {
-  margin-top: 10px;
-}
-#patch-peak-elo-graph > div:first-child {
-  /* loading or error message */
-}
-#patch-peak-elo-graph button.btn {
-  padding: 8px 16px;
-  font-size: 12px;
-}
-
-/* Tooltip for peak elo points */
-#patch-peak-elo-tip {
-  position: fixed !important;
-  top: 50% !important;
-  left: 50% !important;
-  transform: translate(-50%, -50%) !important;
-  background: rgba(10,9,12,.95) !important;
-  border: 1px solid var(--glass-border) !important;
-  border-radius: 12px !important;
-  padding: 14px !important;
-  z-index: 200 !important;
-  min-width: 240px !important;
-  text-align: center !important;
-  box-shadow: 0 8px 24px rgba(0,0,0,.4) !important;
-}
-#patch-peak-tip-close {
-  background: var(--amber) !important;
-  color: #1a0b00 !important;
-  border: none !important;
-  border-radius: 8px !important;
-  padding: 6px 14px !important;
-  font-weight: 800 !important;
-  font-size: 13px !important;
-  cursor: pointer !important;
-}
-
-/* ---------- Тост: переместить над шапкой, не перекрывать контент ---------- */
-#toast, .toast {
-  bottom: auto !important;
-  top: calc(env(safe-area-inset-top, 0px) + 76px) !important;
-  left: 50% !important;
-  transform: translateX(-50%) !important;
-  z-index: 2000 !important;
-}
-
-/* ---------- Скрытие старых элементов профиля (данные помечаются data-patch-hidden) ---------- */
-[data-patch-hidden="true"] {
-  display: none !important;
 }
