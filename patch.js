@@ -7,9 +7,6 @@
 (function() {
   try {
 
-  // ===== Глобальный namespace для патчей =====
-  window.__patch = window.__patch || {};
-
   // ===== Вспомогательные =====
 
   var patchDebug = false;
@@ -17,8 +14,9 @@
     patchDebug = (/[?&]debug=1/).test(window.location.search || '');
   } catch(e) {}
 
-  function patchDebugLog(msg) {
+  function patchLog(msg) {
     if (!patchDebug) return;
+    console.log('[PATCH] ' + msg);
     var box = document.getElementById('patch-debug-box');
     if (!box) {
       box = document.createElement('div');
@@ -33,8 +31,7 @@
     box.style.display = 'block';
   }
 
-  // Рендер структурированного состояния для debug-плашки
-  function patchDebugRender() {
+  function patchRenderDebug() {
     if (!patchDebug) return;
     var box = document.getElementById('patch-debug-box');
     if (!box) return;
@@ -42,16 +39,10 @@
     if (old) old.remove();
     var lines = [];
     lines.push('=== ПЛАТЧИ ПРОФИЛЯ (debug) ===');
-    lines.push('Время на Flare: ' + (patchInfo.timeFlare.found ? 'найдено' : 'не найдено') +
-      ', часы=' + patchInfo.timeFlare.hours + ', скрыто=' + patchInfo.timeFlare.removed);
-    lines.push('Пиковый ELO: ' + (patchInfo.peakElo.found ? 'найдено' : 'не найдено') +
-      ', статус=' + patchInfo.peakElo.status + ', матчей=' + patchInfo.peakElo.matches +
-      (patchInfo.peakElo.error ? ', ошибка=' + patchInfo.peakElo.error : ''));
-    lines.push('Пиковый K/D: ' + (patchInfo.peakKd.found ? 'найдено' : 'не найдено') +
-      ', K/D=' + patchInfo.peakKd.kd);
-    lines.push('История матчей: ' + (patchInfo.history.loaded ? 'загружена' : 'не загружена') +
-      ', предметов=' + patchInfo.history.items +
-      (patchInfo.history.error ? ', ошибка=' + patchInfo.history.error : ''));
+    lines.push('Время на Flare: ' + (patchInfo.timeFlare.found ? '+' : '-') + ' часы=' + patchInfo.timeFlare.hours + ' удалено=' + patchInfo.timeFlare.removed);
+    lines.push('Пиковый ELO: ' + (patchInfo.peakElo.found ? '+' : '-') + ' статус=' + patchInfo.peakElo.status + ' матчей=' + patchInfo.peakElo.matches + (patchInfo.peakElo.error ? ' ошибка=' + patchInfo.peakElo.error : ''));
+    lines.push('Пиковый K/D: ' + (patchInfo.peakKd.found ? '+' : '-') + ' K/D=' + patchInfo.peakKd.kd);
+    lines.push('История матчей: ' + (patchInfo.history.loaded ? 'загружена' : 'не загружена') + ' предметов=' + patchInfo.history.items + (patchInfo.history.error ? ' ошибка=' + patchInfo.history.error : ''));
     var summary = document.createElement('div');
     summary.className = 'patch-debug-summary';
     summary.style.cssText = 'margin:4px 0;padding:6px 8px;background:rgba(255,170,42,.15);border:1px solid var(--amber);border-radius:8px;font-size:11px;line-height:1.4';
@@ -60,7 +51,14 @@
     box.style.display = 'block';
   }
 
-  // Найти панель (sheet) по заголовку внутри #screen-profile
+  var patchInfo = {
+    timeFlare: { found: false, hours: 0, removed: 0 },
+    peakElo: { found: false, matches: 0, error: null, status: null },
+    peakKd: { found: false, kd: 0 },
+    history: { loaded: false, items: 0, error: null }
+  };
+
+  // Найти панель по заголовку внутри #screen-profile
   function patchFindSheetByTitle(title) {
     try {
       var root = document.getElementById('screen-profile');
@@ -74,20 +72,12 @@
       }
       return null;
     } catch(e) {
-      patchDebugLog('patchFindSheetByTitle: ' + (e && e.message ? e.message : String(e)));
+      patchLog('patchFindSheetByTitle(' + title + '): ' + (e && e.message ? e.message : String(e)));
       return null;
     }
   }
 
-  // Состояние для debug-плашки
-  var patchInfo = {
-    timeFlare: { found: false, hours: 0, removed: 0 },
-    peakElo: { found: false, matches: 0, error: null, status: null },
-    peakKd: { found: false, kd: 0 },
-    history: { loaded: false, items: 0, error: null }
-  };
-
-  // Скрыть старый текст "Вы на пике — шкала удерживается..." в панели Пиковый ELO
+  // Скрыть старый текст Peak ELO
   function patchHideOldPeakEloText(sheet) {
     if (!sheet) return;
     var divs = sheet.querySelectorAll('div');
@@ -99,13 +89,13 @@
     }
   }
 
-  // ===== Этап 4: «Пиковый ELO» — добавить график к существующей панели =====
+  // ===== Этап 4: «Пиковый ELO» — график =====
   (function() {
     try {
       var svgNS = 'http://www.w3.org/2000/svg';
 
       function patchRenderPeakEloGraph(sheet, items, error) {
-        if (!sheet || !sheet.isConnected) return;
+        if (!sheet) return;
         var existing = sheet.querySelector('#patch-peak-elo-graph');
         if (existing) existing.remove();
 
@@ -113,7 +103,7 @@
         wrap.id = 'patch-peak-elo-graph';
         wrap.style.cssText = 'margin-top:10px;display:flex;flex-direction:column;gap:8px';
 
-        // Скрываем старый текст про шкалу всегда, когда панель найдена
+        // Скрываем старый текст всегда, когда панель найдена
         patchHideOldPeakEloText(sheet);
 
         if (error) {
@@ -133,6 +123,9 @@
           errWrap.appendChild(retryBtn);
           wrap.appendChild(errWrap);
           sheet.appendChild(wrap);
+          patchInfo.peakElo.status = 'error';
+          patchInfo.peakElo.error = error;
+          patchRenderDebug();
           return;
         }
 
@@ -142,10 +135,12 @@
           loading.textContent = 'Загружаем историю…';
           wrap.appendChild(loading);
           sheet.appendChild(wrap);
+          patchInfo.peakElo.status = 'loading';
+          patchRenderDebug();
           return;
         }
 
-        // Подготовка точек: вычисляем eloAfter из текущего ELO назад через elo_delta
+        // Вычисляем eloAfter из текущего ELO назад через elo_delta
         var su = state.user || {};
         var currentElo = su.elo || 0;
         var pts = items.map(function(m) {
@@ -171,6 +166,8 @@
           msg2.textContent = 'Недостаточно данных для графика';
           wrap.appendChild(msg2);
           sheet.appendChild(wrap);
+          patchInfo.peakElo.status = 'notenough';
+          patchRenderDebug();
           return;
         }
 
@@ -195,6 +192,7 @@
           }
         }
 
+        // Заголовок с пиком и статусом
         var peakLine = document.createElement('div');
         peakLine.style.cssText = 'display:flex;justify-content:space-between;align-items:center;margin-bottom:6px';
         var peakText = document.createElement('div');
@@ -213,6 +211,7 @@
         peakLine.appendChild(statusText);
         wrap.appendChild(peakLine);
 
+        // SVG
         var chartWrap = document.createElement('div');
         chartWrap.style.cssText = 'position:relative;height:120px;width:100%;touch-action:pan-y';
         var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -226,6 +225,7 @@
         var range = maxELO - minELO || 100;
         function yFor(elo) { return 100 - ((elo - minELO) / range) * 80; }
 
+        // Область после пика
         if (peakIndex < lastIndex) {
           var area = document.createElementNS('http://www.w3.org/2000/svg', 'path');
           var d = 'M ' + (peakIndex / lastIndex) * 100 + ' 100 L ';
@@ -242,6 +242,7 @@
           svg.appendChild(area);
         }
 
+        // Линия
         var line = document.createElementNS('http://www.w3.org/2000/svg', 'path');
         var ld = '';
         pts.forEach(function(p, idx) {
@@ -257,6 +258,7 @@
         line.setAttribute('stroke-linejoin', 'round');
         svg.appendChild(line);
 
+        // Точки
         pts.forEach(function(p, idx) {
           var x = (idx / lastIndex) * 100;
           var y = yFor(p.eloAfter);
@@ -300,6 +302,7 @@
           svg.appendChild(circle);
         });
 
+        // Подпись пика
         if (peakIndex >= 0) {
           var px = (peakIndex / lastIndex) * 100;
           var py = yFor(peakElo);
@@ -317,6 +320,7 @@
         chartWrap.appendChild(svg);
         wrap.appendChild(chartWrap);
 
+        // Полоска шкалы
         var barWrap = document.createElement('div');
         barWrap.style.cssText = 'display:flex;align-items:center;gap:6px';
         var bar = document.createElement('div');
@@ -334,6 +338,7 @@
         barWrap.appendChild(barLabel);
         wrap.appendChild(barWrap);
 
+        // Текст падения
         var lossNote = document.createElement('div');
         lossNote.style.cssText = 'font-size:12px;color:var(--muted);text-align:center';
         if (firstLossIndex != null) {
@@ -353,23 +358,25 @@
         wrap.appendChild(lossNote);
 
         sheet.appendChild(wrap);
+        patchInfo.peakElo.status = 'done';
+        patchInfo.peakElo.matches = items.length;
+        patchInfo.peakElo.error = null;
+        patchRenderDebug();
       }
 
       window.__patch.patchPeakElo = function patchPeakElo() {
         try {
           var sheet = patchFindSheetByTitle('Пиковый ELO');
           if (!sheet) return;
-          if (!sheet.isConnected) return;
-
           patchInfo.peakElo.found = true;
 
           var su = state.user || {};
 
           if (typeof api !== 'function') {
             patchRenderPeakEloGraph(sheet, [], null);
-            patchInfo.peakElo.status = null;
+            patchInfo.peakElo.status = 'noapi';
             patchInfo.peakElo.error = 'api не найден';
-            patchDebugRender();
+            patchRenderDebug();
             return;
           }
 
@@ -383,14 +390,14 @@
               error = 'HTTP ' + status + ': ' + (res && res.body && res.body.error ? res.body.error : 'unknown');
             }
             patchRenderPeakEloGraph(sheet, items, error);
+            patchInfo.peakElo.status = status;
             patchInfo.peakElo.matches = items.length;
             patchInfo.peakElo.error = error;
-            patchInfo.peakElo.status = status;
             patchInfo.history.loaded = true;
             patchInfo.history.items = items.length;
             patchInfo.history.error = error;
-            patchDebugLog('Пиковый ELO: URL=/api/me/history status=' + status + ' матчей=' + items.length + (error ? ' ошибка=' + error : ''));
-            patchDebugRender();
+            patchLog('Пиковый ELO: URL=/api/me/history status=' + status + ' матчей=' + items.length + (error ? ' ошибка=' + error : ''));
+            patchRenderDebug();
           }).catch(function(e) {
             var msg = e && e.message ? e.message : String(e);
             patchRenderPeakEloGraph(sheet, [], msg);
@@ -399,16 +406,16 @@
             patchInfo.history.loaded = true;
             patchInfo.history.items = 0;
             patchInfo.history.error = msg;
-            patchDebugLog('Пиковый ELO: ошибка загрузки истории: ' + msg);
-            patchDebugRender();
+            patchLog('Пиковый ELO: ошибка загрузки истории: ' + msg);
+            patchRenderDebug();
           });
         } catch(e) {
-          patchDebugLog('Пиковый ELO: исключение: ' + (e && e.message ? e.message : String(e)));
+          patchLog('Пиковый ELO: исключение: ' + (e && e.message ? e.message : String(e)));
         }
       };
 
     } catch(e) {
-      patchDebugLog('Пиковый ELO: общая ошибка инициализации: ' + (e && e.message ? e.message : String(e)));
+      patchLog('Пиковый ELO: общая ошибка инициализации: ' + (e && e.message ? e.message : String(e)));
     }
   })();
 
@@ -419,17 +426,13 @@
         try {
           var sheet = patchFindSheetByTitle('Время на Flare');
           if (!sheet) return;
-          if (!sheet.isConnected) return;
-
           patchInfo.timeFlare.found = true;
 
-          // ---------- Удалить все старые элементы дочерние sheet (кроме заголовка) ----------
-          // Удаляем прямо из DOM (не CSS), чтобы не зависеть от загрузки patch.css.
+          // Удалить все старые элементы дочерние sheet (кроме заголовка) — прямо из DOM
           var removed = 0;
           var children = sheet.children;
           for (var ci = children.length - 1; ci >= 1; ci--) {
             var child = children[ci];
-            // Не удаляем наши собственные элементы патча (у них id или класс patch-*)
             var isPatchEl = child.id && String(child.id).indexOf('patch-') === 0;
             var isPatchClass = child.className && String(child.className).indexOf('patch-') === 0;
             if (!isPatchEl && !isPatchClass) {
@@ -438,14 +441,14 @@
             }
           }
 
-          // ---------- Данные ----------
+          // Данные
           var su = state.user || {};
           var hoursRaw = su.playHours != null ? su.playHours : (su.playDays || 0) * 24;
-          var hours = Math.floor(hoursRaw); // округляем до целых вниз
+          var hours = Math.floor(hoursRaw);
           patchInfo.timeFlare.hours = hours;
           var milestones = [24, 42, 62, 72, 82, 100];
 
-          // Удалить предыдущую версию патча, если была
+          // Удалить предыдущую версию патча
           var existingScale = sheet.querySelector('#patch-time-scale');
           if (existingScale) existingScale.remove();
 
@@ -473,7 +476,7 @@
 
           scaleWrap.appendChild(scale);
 
-          // Сетка вех: 6 равных колонок, box-sizing чтобы не выходило за край
+          // Сетка вех: 6 равных колонок
           var grid = document.createElement('div');
           grid.className = 'patch-time-grid';
           grid.style.cssText = 'display:grid;grid-template-columns:repeat(6,1fr);gap:0;padding-top:8px;overflow:hidden;box-sizing:border-box';
@@ -515,7 +518,7 @@
             }
             diamond.appendChild(diamondPath);
 
-            // Галочка внутри для пройденных (SVG path, не текст "L")
+            // Галочка для пройденных
             if (done) {
               var check = document.createElementNS('http://www.w3.org/2000/svg', 'path');
               check.setAttribute('d', 'M7 11.5 L11.5 16 L17.5 7');
@@ -555,12 +558,12 @@
 
           scaleWrap.appendChild(grid);
 
-          // Подсказка до следующей вехи — отступ не меньше 12px
+          // Подсказка до следующей вехи
           var hint = document.createElement('div');
           hint.className = 'patch-time-hint';
           hint.style.cssText = 'font-size:12px;color:var(--muted);text-align:center;margin-top:12px';
           if (nextMilestone) {
-            var remaining = Math.ceil(nextMilestone - hoursRaw); // Math.ceil для остатка, без дробей
+            var remaining = Math.ceil(nextMilestone - hoursRaw);
             hint.textContent = 'До ' + nextMilestone + ' ч: ' + Math.max(0, remaining) + ' ч';
           } else {
             hint.textContent = 'Все вехи пройдены';
@@ -569,21 +572,21 @@
 
           sheet.appendChild(scaleWrap);
           patchInfo.timeFlare.removed = removed;
-          patchDebugLog('Время на Flare: часы=' + hours + ' (raw=' + hoursRaw + ') след_веха=' + nextMilestone + ' удалено=' + removed);
-          patchDebugRender();
+          patchLog('Время на Flare: часы=' + hours + ' (raw=' + hoursRaw + ') след_веха=' + nextMilestone + ' удалено=' + removed);
+          patchRenderDebug();
         } catch(e) {
-          patchDebugLog('Время на Flare: ошибка: ' + (e && e.message ? e.message : String(e)));
-          patchDebugRender();
+          patchLog('Время на Flare: ошибка: ' + (e && e.message ? e.message : String(e)));
+          patchRenderDebug();
         }
       };
 
-      // Анимация пульсации следующего ромба
+      // Анимация пульсации ромба
       var style = document.createElement('style');
       style.textContent = '@keyframes patchDiamondPulse { 0%,100% { opacity: 1; transform: rotate(45deg) scale(1); } 50% { opacity: 0.6; transform: rotate(45deg) scale(1.15); } }';
       document.head.appendChild(style);
 
     } catch(e) {
-      patchDebugLog('Время на Flare: ошибка инициализации: ' + (e && e.message ? e.message : String(e)));
+      patchLog('Время на Flare: ошибка инициализации: ' + (e && e.message ? e.message : String(e)));
     }
   })();
 
@@ -594,9 +597,9 @@
         try {
           var sheet = patchFindSheetByTitle('Пиковый K/D');
           if (!sheet) return;
-          if (!sheet.isConnected) return;
+          patchInfo.peakKd.found = true;
 
-          // ---------- Удалить старые элементы ----------
+          // Удалить старые элементы
           var children = sheet.children;
           for (var ci = children.length - 1; ci >= 1; ci--) {
             var child = children[ci];
@@ -626,12 +629,13 @@
           scaleWrap.id = 'patch-kd-scale';
           scaleWrap.style.cssText = 'margin-top:10px;display:flex;flex-direction:column;gap:8px';
 
-          // Крупное число K/D в заголовке панели
+          // Крупное число K/D
           var kdBig = document.createElement('div');
           kdBig.style.cssText = 'font-family:var(--font-num);font-weight:900;font-size:32px;color:var(--text);text-align:center';
           kdBig.textContent = kd > 0 ? kd.toFixed(2) : '—';
           scaleWrap.appendChild(kdBig);
 
+          // Шкала
           var bar = document.createElement('div');
           bar.style.cssText = 'display:flex;height:12px;border-radius:6px;overflow:hidden;background:rgba(255,255,255,.08)';
           zones.forEach(function(z, i) {
@@ -643,7 +647,7 @@
             bar.appendChild(seg);
           });
 
-          // Маркер текущего K/D над своим сегментом шкалы
+          // Маркер над сегментом
           var kdMarkerWrap = document.createElement('div');
           kdMarkerWrap.style.cssText = 'position:relative;height:20px';
           kdMarkerWrap.appendChild(bar);
@@ -670,18 +674,17 @@
           scaleWrap.appendChild(status);
 
           sheet.appendChild(scaleWrap);
-          patchInfo.peakKd.found = true;
           patchInfo.peakKd.kd = kd;
-          patchDebugLog('Пиковый K/D: kd=' + kd + ' зона=' + zoneName);
-          patchDebugRender();
+          patchLog('Пиковый K/D: kd=' + kd + ' зона=' + zoneName);
+          patchRenderDebug();
         } catch(e) {
-          patchDebugLog('Пиковый K/D: ошибка: ' + (e && e.message ? e.message : String(e)));
-          patchDebugRender();
+          patchLog('Пиковый K/D: ошибка: ' + (e && e.message ? e.message : String(e)));
+          patchRenderDebug();
         }
       };
 
     } catch(e) {
-      patchDebugLog('Пиковый K/D: общая ошибка инициализации: ' + (e && e.message ? e.message : String(e)));
+      patchLog('Пиковый K/D: общая ошибка инициализации: ' + (e && e.message ? e.message : String(e)));
     }
   })();
 
@@ -698,7 +701,6 @@
         }, 300);
       }
 
-      // Наблюдатель за #screen-profile (если уже есть в DOM)
       var profileRoot = document.getElementById('screen-profile');
       if (profileRoot) {
         var obs = new MutationObserver(function(muts) {
@@ -707,7 +709,6 @@
         obs.observe(profileRoot, { childList: true, subtree: true });
       }
 
-      // Fallback: если #screen-profile ещё не появился, наблюдаем за documentElement
       if (!profileRoot) {
         var bodyObs = new MutationObserver(function(muts) {
           var pr = document.getElementById('screen-profile');
@@ -721,7 +722,6 @@
         bodyObs.observe(document.documentElement, { childList: true, subtree: true });
       }
 
-      // Периодическая проверка — работает дольше, чтобы успеть поймать отрисовку профиля
       var checkInterval = setInterval(function() {
         try { window.__patch.patchPeakElo && window.__patch.patchPeakElo(); } catch(e) {}
         try { window.__patch.patchTimeFlare && window.__patch.patchTimeFlare(); } catch(e) {}
@@ -729,11 +729,10 @@
       }, 500);
       setTimeout(function() { clearInterval(checkInterval); }, 30000);
 
-      // Запуск сразу
       schedule();
 
     } catch(e) {
-      patchDebugLog('Наблюдатель профиля: ошибка: ' + (e && e.message ? e.message : String(e)));
+      patchLog('Наблюдатель профиля: ошибка: ' + (e && e.message ? e.message : String(e)));
     }
   })();
 
