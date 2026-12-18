@@ -4060,8 +4060,8 @@ function stageFooter(m, opts) {
   }
   const td = m.teams_detail || {team1: [], team2: []};
   if (!opts.skipTeams) {
-    wrap.appendChild(teamListEl(td.team1, 'Команда 1', m.host_id, m.confirmed, myT === 1));
-    wrap.appendChild(teamListEl(td.team2, 'Команда 2', m.host_id, m.confirmed, myT === 2));
+    wrap.appendChild(teamListEl(td.team1, 'Команда 1', m.host_id, m.confirmed));
+    wrap.appendChild(teamListEl(td.team2, 'Команда 2', m.host_id, m.confirmed));
   }
   const allConfirmed = (m.confirmed || []).length >= 10 || !['found', 'confirming'].includes(m.status);
   if (allConfirmed) {
@@ -4071,18 +4071,6 @@ function stageFooter(m, opts) {
     const hn = el('div',''); hn.style.cssText = 'text-align:center;font-size:12px;color:var(--muted)';
     hn.textContent = 'Чат и поддержка откроются после подтверждения всех игроков';
     wrap.appendChild(hn);
-  }
-  return wrap;
-}
-// Сегментный бар голосов: N сегментов, заполненные янтарным
-function voteSegmentsEl(votersCount, votesForChoice, choiceLabel) {
-  const wrap = el('div', 'vote-segments');
-  wrap.style.cssText = 'display:flex;gap:3px;margin-top:6px;align-items:center';
-  const totalSegments = Math.max(1, votersCount);
-  for (let i = 0; i < totalSegments; i++) {
-    const seg = el('div', 'vote-seg' + (i < votesForChoice ? ' filled' : ''));
-    seg.style.cssText = 'flex:1;height:8px;border-radius:2px;background:' + (i < votesForChoice ? 'var(--amber)' : 'rgba(255,255,255,.12)') + ';transition:background .3s var(--ease)';
-    wrap.appendChild(seg);
   }
   return wrap;
 }
@@ -4104,11 +4092,7 @@ function tickCountdowns() {
     const off = +(elm.dataset.off || 0);
     const left = Math.max(0, deadline - (now + off));
     const kind = elm.dataset.kind || 'sec';
-    if (kind === 'sec') { 
-      elm.textContent = 'Осталось: ' + left + ' с';
-      if (left <= 10 && left > 0) elm.classList.add('critical');
-      else elm.classList.remove('critical');
-    }
+    if (kind === 'sec') elm.textContent = 'Осталось: ' + left + ' с';
     else if (kind === 'ms') elm.textContent = (elm.dataset.prefix || '') + mmss(left);
     else if (kind === 'start') { elm.disabled = left > 0; elm.textContent = left > 0 ? ('НАЧАТЬ МАТЧ ЧЕРЕЗ ' + mmss(left)) : 'НАЧАТЬ МАТЧ'; }
     else if (kind === 'attach') { if (!state._resFormOpen) { elm.disabled = left > 0; elm.style.opacity = left > 0 ? '0.55' : ''; elm.textContent = left > 0 ? ('Прикрепить результаты · откроется через ' + mmss(left)) : 'ПРИКРЕПИТЬ РЕЗУЛЬТАТЫ'; } }
@@ -4311,28 +4295,9 @@ function sideImgEl(side) {
   w.appendChild(im);
   return w;
 }
-function teamListEl(players, title, hostId, confirmedIds, isMyTeam) {
+function teamListEl(players, title, hostId, confirmedIds) {
   const wrap = el('div', '', '');
-  // Заголовок с тегом "Ваша команда" и средним ELO
-  const header = el('div', 'team-header');
-  header.style.cssText = 'display:flex;align-items:center;gap:8px;margin-bottom:8px';
-  const titleEl = el('div', 'section-title', '');
-  titleEl.textContent = title;
-  header.appendChild(titleEl);
-  if (isMyTeam) {
-    const tag = el('span', 'team-tag');
-    tag.textContent = 'Ваша команда';
-    tag.style.cssText = 'font-size:11px;font-weight:800;color:var(--amber);background:rgba(255,154,31,.15);padding:2px 8px;border-radius:6px;white-space:nowrap';
-    header.appendChild(tag);
-  }
-  if (players && players.length > 0) {
-    const avgElo = Math.round(players.reduce((s, p) => s + (p.elo || 0), 0) / players.length);
-    const avgEl = el('div', 'team-avg-elo');
-    avgEl.textContent = 'Средний ELO: ' + avgElo;
-    avgEl.style.cssText = 'font-family:var(--font-num);font-size:13px;color:var(--muted);margin-left:auto';
-    header.appendChild(avgEl);
-  }
-  wrap.appendChild(header);
+  wrap.appendChild(makeSection(title));
   (players || []).forEach(p => {
     const isHost = hostId != null && String(p.telegram_id) === String(hostId);
     const pc = el('div', 'player-card', '');
@@ -4502,17 +4467,14 @@ SCREEN_RENDERERS.mapvote = async function () {
   root.appendChild(sub);
   const mvLeft = el('div',''); mvLeft.id = 'mv-left'; if (m.map_vote_at) { mvLeft.dataset.cd = m.map_vote_at + ((state._config && parseInt(state._config.map_vote_timeout, 10)) || 30); mvLeft.dataset.off = m.server_now ? (m.server_now - Math.floor(Date.now() / 1000)) : 0; mvLeft.dataset.kind = 'sec'; } mvLeft.style.cssText = 'text-align:center;font-weight:900;font-size:20px;font-variant-numeric:tabular-nums'; root.appendChild(mvLeft);
   const grid = el('div', 'grid2', '');
-  const votingTeam = (m.vote_map_team || 1) === 2 ? (m.teams_detail || {}).team2 : (m.teams_detail || {}).team1;
-  const voterCount = (votingTeam || []).length;
   pool.forEach(mn => {
     const c = el('div', 'glass stage-card' + (myVote === mn ? ' picked' : ''), '');
     c.dataset.map = mn;
     c.appendChild(mapImgEl(mn));
     const nm = el('div', 'stage-name', ''); nm.textContent = mn;
-    // Сегментный бар голосов вместо текста
-    const votesForMap = counts[mn] || 0;
-    c.appendChild(voteSegmentsEl(voterCount, votesForMap, mn));
-    c.appendChild(voteAvatarsEl(votingTeam, m.map_votes || {}, mn));
+    const vt = el('div', 'stage-votes', ''); vt.textContent = 'Голосов: ' + (counts[mn] || 0) + (myVote === mn ? ' · ваш выбор' : '');
+    c.appendChild(nm); c.appendChild(vt);
+    c.appendChild(voteAvatarsEl(((m.vote_map_team || 1) === 2 ? (m.teams_detail || {}).team2 : (m.teams_detail || {}).team1), m.map_votes || {}, mn));
     c.addEventListener('click', async () => {
       if (myTeam !== (m.vote_map_team || 1)) { toast('Карту выбирает команда ' + (m.vote_map_team || 1)); return; }
       c.style.opacity = '0.5'; c.style.pointerEvents = 'none';
@@ -4558,18 +4520,15 @@ SCREEN_RENDERERS.side = async function () {
   root.appendChild(info);
   const sideLeft = el('div',''); sideLeft.id = 'side-left'; if (m.side_vote_at) { sideLeft.dataset.cd = m.side_vote_at + ((state._config && parseInt(state._config.side_vote_timeout, 10)) || 30); sideLeft.dataset.off = m.server_now ? (m.server_now - Math.floor(Date.now() / 1000)) : 0; sideLeft.dataset.kind = 'sec'; } sideLeft.style.cssText = 'text-align:center;font-weight:900;font-size:20px;font-variant-numeric:tabular-nums'; root.appendChild(sideLeft);
   const wrap = el('div', 'row', '');
-  const votingTeam = (m.vote_map_team || 1) === 1 ? (m.teams_detail || {}).team2 : (m.teams_detail || {}).team1;
-  const voterCount = (votingTeam || []).length;
   ['КТ','Т'].forEach(side => {
     const c = el('div', 'glass stage-card' + (myVote === side ? ' picked' : ''), '');
     c.dataset.side = side;
     c.style.flex = '1'; c.style.textAlign = 'center';
     c.appendChild(sideImgEl(side));
     const t = el('div', 'stage-name', ''); t.textContent = side; t.style.fontSize = '26px';
-    // Сегментный бар голосов
-    const votesForSide = counts[side] || 0;
-    c.appendChild(voteSegmentsEl(voterCount, votesForSide, side));
-    c.appendChild(voteAvatarsEl(votingTeam, m.side_votes || {}, side));
+    const s2 = el('div', 'stage-votes', ''); s2.textContent = 'Голосов: ' + (counts[side] || 0) + (myVote === side ? ' · ваш выбор' : '');
+    c.appendChild(t); c.appendChild(s2);
+    c.appendChild(voteAvatarsEl(((m.vote_map_team || 1) === 1 ? (m.teams_detail || {}).team2 : (m.teams_detail || {}).team1), m.side_votes || {}, side));
     c.addEventListener('click', async () => {
       const _myT = myTeamOf(m);
       const _sideTeam = (m.vote_map_team || 1) === 1 ? 2 : 1;
