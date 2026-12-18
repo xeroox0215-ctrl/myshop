@@ -789,49 +789,76 @@ span[style*="linear-gradient(90deg,var(--accent)"], .prog-fill { position: relat
 .chips .chip.active { background: linear-gradient(135deg, #FF9A1F, #FF3B1F); }
 
 /* ========== FX-стили для профиля (блоки Время на Фларе / Пиковый ELO / Пиковый K/D) ========== */
+
+/* Уровень: иконка пика ELO — сброс всех искажений и фиксированный 84×84 */
+.fx-ico,
+.fx-ico * {
+  transform: none !important;
+  clip-path: none !important;
+  filter: none !important;
+}
+.fx-ico {
+  width: 84px !important;
+  height: 84px !important;
+  flex: none !important;
+  aspect-ratio: 1/1 !important;
+  overflow: visible !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+}
+
+/* Вехи времени: ромбы 28×28 */
+.fx-diamond {
+  width: 28px;
+  height: 28px;
+  border: 2px solid #4a4038;
+  transform: rotate(45deg);
+  margin: 12px auto 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+}
+.fx-diamond .fx-check {
+  transform: rotate(-45deg);
+  display: block;
+  width: 14px;
+  height: 14px;
+}
+.fx-diamond.done {
+  background: linear-gradient(135deg, #ffd27a, #e58a24);
+  border-color: transparent !important;
+}
+.fx-diamond.done .fx-check { fill: #1a0b00; }
+.fx-diamond.next {
+  border-color: #e58a24;
+  animation: fxDiamondPulse 2s ease-in-out infinite;
+}
+.fx-diamond.future {
+  border-color: #7a7066;
+}
 @keyframes fxDiamondPulse {
   0%, 100% { opacity: 1; transform: rotate(45deg) scale(1); }
   50% { opacity: 0.6; transform: rotate(45deg) scale(1.15); }
 }
-.fx-diamond-done {
-  fill: #FFD966 !important;
-  stroke: #FFD966 !important;
-}
-.fx-diamond-future {
-  fill: transparent !important;
-  stroke: rgba(255,255,255,.25) !important;
-}
 
-/* Анимация для алмазов Time Flare */
-@keyframes fxDiamondPulse {
-  0%, 100% { opacity: 1; transform: rotate(45deg) scale(1); }
-  50% { opacity: 0.6; transform: rotate(45deg) scale(1.15); }
-}
-
-/* Подсказка Peak ELO */
+/* Подсказка Peak ELO: маленький всплывающий блок, не модальное окно */
 #fx-peak-tip {
-  position: fixed !important;
-  top: 50% !important;
-  left: 50% !important;
-  transform: translate(-50%, -50%) !important;
-  background: rgba(10,9,12,.95) !important;
-  border: 1px solid var(--glass-border) !important;
-  border-radius: 12px !important;
-  padding: 14px !important;
-  z-index: 200 !important;
-  min-width: 240px !important;
-  text-align: center !important;
-  box-shadow: 0 8px 24px rgba(0,0,0,.4) !important;
-}
-
-/* Кнопка закрытия подсказки */
-#fx-peak-tip-close {
-  background: var(--amber) !important;
-  color: #1a0b00 !important;
-  border: none !important;
-  border-radius: 8px !important;
-  padding: 6px 14px !important;
-  font-weight: 800 !important;
-  font-size: 13px !important;
-  cursor: pointer !important;
+  position: absolute !important;
+  pointer-events: none !important;
+  max-width: 150px !important;
+  background: #0d0b0a !important;
+  border: 1px solid #ffd27a !important;
+  border-radius: 10px !important;
+  padding: 8px 10px !important;
+  font-size: 12px !important;
+  line-height: 1.35 !important;
+  color: #f2ede6 !important;
+  z-index: 50 !important;
+  white-space: normal !important;
+  word-wrap: break-word !important;
+  text-align: left !important;
+  box-shadow: 0 4px 12px rgba(0,0,0,.45) !important;
+  display: none !important;
 }

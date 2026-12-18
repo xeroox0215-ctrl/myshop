@@ -618,12 +618,12 @@ function openTimePanel(mount) {
 
     // Шапка: число часов + «ч сыграно» + плашка справа
     const header = el('div','');
-    header.style.cssText = 'display:flex;align-items:center;justify-content:space-between;margin-bottom:16px';
+    header.style.cssText = 'display:flex;align-items:baseline;gap:8px;margin-bottom:16px;';
     const big = el('div','');
-    big.style.cssText = 'font-size:44px;font-weight:900;color:var(--text);line-height:1';
+    big.style.cssText = 'font-size:44px;font-weight:900;color:#ffd27a;line-height:1;flex:0 0 auto;';
     big.textContent = Math.floor(hours);
     const unit = el('div','');
-    unit.style.cssText = 'font-size:15px;color:var(--muted);margin-left:6px';
+    unit.style.cssText = 'font-size:15px;color:var(--muted);margin-left:8px;flex:0 0 auto;';
     unit.textContent = 'ч сыграно';
     header.appendChild(big);
     header.appendChild(unit);
@@ -634,7 +634,7 @@ function openTimePanel(mount) {
       if (hours < milestones[m]) { nextMilestone = milestones[m]; break; }
     }
     const hint = el('div','');
-    hint.style.cssText = 'font-size:12px;font-weight:800;color:#FFD966;background:#3d2e1e;border-radius:6px;padding:4px 8px;white-space:nowrap';
+    hint.style.cssText = 'margin-left:auto;font-size:12px;font-weight:800;color:#ffd27a;background:#2a1f0e;border-radius:6px;padding:8px 10px;white-space:nowrap;flex:0 0 auto;';
     if (nextMilestone) {
       const remaining = Math.ceil(nextMilestone - hours);
       hint.textContent = 'До ' + nextMilestone + ' ч: ' + Math.max(0, remaining) + ' ч';
@@ -647,91 +647,49 @@ function openTimePanel(mount) {
     // Шкала: высота 14px, заливка до процента, остаток #2b2622
     const pct = Math.min(100, Math.floor(hours / 100 * 100));
     const scaleWrap = el('div','');
-    scaleWrap.style.cssText = 'display:flex;height:14px;border-radius:7px;overflow:hidden;background:#2b2622;margin-top:16px';
+    scaleWrap.style.cssText = 'position:relative;height:14px;margin-top:16px;overflow:hidden;background:#1a181c;';
     const scaleFill = el('div','');
-    scaleFill.style.cssText = 'flex:' + pct + '%;height:100%;background:linear-gradient(90deg,var(--accent),#FF4A1A)';
+    scaleFill.style.cssText = 'position:absolute;left:0;top:0;bottom:0;width:' + pct + '%;background:linear-gradient(90deg,#ffd27a,#e58a24);';
     scaleWrap.appendChild(scaleFill);
     sheet.appendChild(scaleWrap);
 
-    // Чёрные засечки 2px на 24/42/62/72/82%
-    const ticksWrap = el('div','');
-    ticksWrap.style.cssText = 'position:relative;height:14px';
+    // Засечки внутри шкалы: 24/42/62/72/82%
     [24, 42, 62, 72, 82].forEach(function(p) {
       const tick = el('div','');
-      tick.style.cssText = 'position:absolute;left:' + p + '%;top:0;width:2px;height:14px;background:#0a090c;transform:translateX(-50%)';
-      ticksWrap.appendChild(tick);
+      tick.style.cssText = 'position:absolute;top:0;bottom:0;width:2px;background:#0b0b0f;left:' + p + '%;';
+      scaleWrap.appendChild(tick);
     });
-    sheet.appendChild(ticksWrap);
 
-    // Сетка вех: 6 колонок, ромбы 28x28 с border 2px, повёрнутый на 45°
+    // Сетка вех: 6 колонок, ромбы 28×28
     const grid = el('div','');
-    grid.style.cssText = 'display:grid;grid-template-columns:repeat(6,1fr);gap:0;margin-top:12px';
-    milestones.forEach((m, idx) => {
+    grid.style.cssText = 'display:grid;grid-template-columns:repeat(6,1fr);gap:0;margin-top:10px;';
+    milestones.forEach(function(m) {
       const done = hours >= m;
       const isNext = (nextMilestone === m);
 
       const col = el('div','');
-      col.style.cssText = 'display:flex;flex-direction:column;align-items:center;padding-top:12px;padding-bottom:14px';
+      col.style.cssText = 'display:flex;flex-direction:column;align-items:center;';
 
-      const diamond = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-      diamond.setAttribute('viewBox','0 0 28 28');
-      diamond.setAttribute('width','28'); diamond.setAttribute('height','28');
-      diamond.style.cssText = 'transform:rotate(45deg)';
-      const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-      path.setAttribute('d','M14 1 L27 14 L14 27 L1 14 Z');
-      path.setAttribute('stroke-width','2');
-      path.setAttribute('stroke-linecap','round');
-      path.setAttribute('stroke-linejoin','round');
-      if (done) {
-        // Янтарная градиентная заливка, галочка, без рамки
-        const grad = document.createElementNS('http://www.w3.org/2000/svg', 'linearGradient');
-        grad.setAttribute('id','fx-time-grad-' + m);
-        grad.setAttribute('x1','0%'); grad.setAttribute('y1','0%');
-        grad.setAttribute('x2','100%'); grad.setAttribute('y2','100%');
-        const s1 = document.createElementNS('http://www.w3.org/2000/svg', 'stop');
-        s1.setAttribute('offset','0%'); s1.setAttribute('stop-color','#FFD966');
-        const s2 = document.createElementNS('http://www.w3.org/2000/svg', 'stop');
-        s2.setAttribute('offset','100%'); s2.setAttribute('stop-color','#F0A62F');
-        grad.appendChild(s1); grad.appendChild(s2);
-        diamond.appendChild(grad);
-        path.setAttribute('fill','url(#fx-time-grad-' + m + ')');
-        path.setAttribute('stroke','none');
-        diamond.appendChild(path);
-
-        const check = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-        check.setAttribute('d','M8.5 14 L11.5 17 L19.5 9');
-        check.setAttribute('fill','none');
-        check.setAttribute('stroke','#1a0b00');
-        check.setAttribute('stroke-width','3');
-        check.setAttribute('stroke-linecap','round');
-        check.setAttribute('stroke-linejoin','round');
-        check.style.transform = 'rotate(-45deg)';
-        check.style.transformOrigin = 'center';
-        diamond.appendChild(check);
-      } else if (isNext) {
-        // Янтарная рамка, свечение
-        path.setAttribute('fill','transparent');
-        path.setAttribute('stroke','#FFD966');
-        path.setAttribute('stroke-width','2');
-        diamond.appendChild(path);
-        diamond.style.animation = 'fxDiamondPulse 2.5s ease-in-out infinite';
-      } else {
-        // Серый контур без галочки
-        path.setAttribute('fill','transparent');
-        path.setAttribute('stroke','rgba(255,255,255,.12)');
-        path.setAttribute('stroke-width','2');
-        diamond.appendChild(path);
-      }
-
+      const diamond = el('div','fx-diamond' + (done ? ' done' : '') + (isNext ? ' next' : '') + (!done && !isNext ? ' future' : ''));
+      const svgNS = 'http://www.w3.org/2000/svg';
+      const check = document.createElementNS(svgNS, 'svg');
+      check.setAttribute('viewBox','0 0 14 14');
+      check.setAttribute('width','14'); check.setAttribute('height','14');
+      check.className = 'fx-check';
+      const cpath = document.createElementNS(svgNS, 'path');
+      cpath.setAttribute('d','M2 7 L4.5 9.5 L9.5 4');
+      cpath.setAttribute('fill','none'); cpath.setAttribute('stroke','#1a0b00'); cpath.setAttribute('stroke-width','2'); cpath.setAttribute('stroke-linecap','round'); cpath.setAttribute('stroke-linejoin','round');
+      check.appendChild(cpath);
+      diamond.appendChild(check);
       col.appendChild(diamond);
 
       const lbl = el('div','');
-      lbl.style.cssText = 'font-size:13px;font-weight:800;color:' + (done ? '#FFD966' : 'var(--muted)') + ';margin-top:8px';
+      lbl.style.cssText = 'font-size:13px;font-weight:800;color:' + (done ? '#ffd27a' : 'var(--muted)') + ';margin-top:8px;line-height:1;';
       lbl.textContent = m + 'ч';
       col.appendChild(lbl);
 
       const bonus = el('div','');
-      bonus.style.cssText = 'font-size:11px;color:var(--muted);margin-top:1px';
+      bonus.style.cssText = 'font-size:11px;color:var(--muted);margin-top:4px;line-height:1;';
       bonus.textContent = '+10 F';
       col.appendChild(bonus);
 
@@ -741,7 +699,7 @@ function openTimePanel(mount) {
 
     // Пояснение: 13px серое, отступ сверху 12px
     const note = el('div','');
-    note.style.cssText = 'font-size:13px;color:var(--muted);margin-top:12px;line-height:1.4;text-align:center';
+    note.style.cssText = 'font-size:12px;color:var(--muted);margin-top:8px;line-height:1.4;text-align:center';
     note.textContent = 'За каждую выполненную веху времени на проекте вам автоматически начисляется +10 F на баланс.';
     sheet.appendChild(note);
   } catch(e) {
@@ -855,65 +813,62 @@ function openPeakEloPanel(mount) {
         }
       }
 
-      // Заголовок: значок уровня слева, справа ELO ПИК + число + статус
+      // Заголовок: [значок 84px] [ELO ПИК + число] [статус справа]
       const headerRow = el('div','');
-      headerRow.style.cssText = 'display:flex;align-items:center;gap:12px;margin-bottom:14px';
+      headerRow.style.cssText = 'display:flex;align-items:center;gap:12px;margin-bottom:14px;';
 
-      // Значок уровня (аналогично updateTopbar): тёмный круг с цветной дугой 270° и цифрой внутри
-      const R = 42, CC = 2 * Math.PI * R, arcL = CC * 0.75;
+      // Значок уровня: viewBox 0 0 100 100, тёмный круг r=48, дуга 270° r=36 stroke-width 9, уровень по центру
+      const lv = Math.max(1, Math.min(10, su.level || 1));
       const ringColorByLevel = (l) => ({1:'#E8E4DC',2:'#D8D4CB',3:'#7BD88F',4:'#C9D659',5:'#E0C94B',6:'#EAB840',7:'#F0A62F',8:'#F98F22',9:'#FF9A1F',10:'#FF3B1F'}[l] || '#FF9A1F');
-      const rc = ringColorByLevel(su.level || 1);
-      const ringPct = Math.min(1, Math.max(0, (su.level || 1) / 10));
-      const lvlRing = el('div','');
-      lvlRing.style.cssText = 'width:84px;height:84px;flex:0 0 84px;position:relative';
+      const rc = ringColorByLevel(lv);
+      const CC = 2 * Math.PI * 36;
+      const dash = CC * 0.75;
+      const off = CC / 4;
+      const lvlRing = el('div','fx-ico');
       lvlRing.innerHTML =
-        '<svg viewBox="0 0 84 84" style="transform:rotate(135deg)">' +
-        '<circle cx="42" cy="42" r="' + R + '" fill="none" stroke="rgba(255,255,255,.10)" stroke-width="8" stroke-linecap="round" stroke-dasharray="' + arcL + ' ' + CC + '"/>' +
-        '<circle cx="42" cy="42" r="' + R + '" fill="none" stroke="' + rc + '" stroke-width="8" stroke-linecap="round" stroke-dasharray="' + (arcL * ringPct) + ' ' + CC + '" style="filter:drop-shadow(0 0 8px ' + rc + '66)"/>' +
-        '</svg>' +
-        '<div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center">' +
-        '<img src="' + levelIcon(su.level || 1) + '" style="width:34px;height:34px;filter:drop-shadow(0 0 8px rgba(255,154,31,.4))">' +
-        '</div>';
+        '<svg viewBox="0 0 100 100" width="84" height="84">' +
+        '<circle cx="50" cy="50" r="48" fill="#121212"/>' +
+        '<circle cx="50" cy="50" r="36" fill="none" stroke="rgba(255,255,255,.10)" stroke-width="9" stroke-linecap="round"/>' +
+        '<circle cx="50" cy="50" r="36" fill="none" stroke="' + rc + '" stroke-width="9" stroke-linecap="round" stroke-dasharray="' + dash + ' ' + CC + '" stroke-dashoffset="' + off + '"/>' +
+        '<text x="50" y="53" text-anchor="middle" fill="#fff" font-weight="900" font-size="20" font-family="Onest, sans-serif">' + lv + '</text>' +
+        '</svg>';
       headerRow.appendChild(lvlRing);
 
       const info = el('div','');
-      info.style.cssText = 'flex:1';
+      info.style.cssText = 'flex:1;min-width:0;';
 
       const peakLabelLbl = el('div','');
-      peakLabelLbl.style.cssText = 'font-size:12px;color:var(--muted);font-weight:700;letter-spacing:.1em';
+      peakLabelLbl.style.cssText = 'font-size:12px;color:var(--muted);font-weight:700;letter-spacing:.1em;line-height:1;';
       peakLabelLbl.textContent = 'ELO ПИК';
       info.appendChild(peakLabelLbl);
 
       const peakText = el('div','');
-      peakText.style.cssText = 'font-size:44px;font-weight:900;color:#FFD966;line-height:1';
-      peakText.textContent = peakElo;
+      peakText.style.cssText = 'font-size:44px;font-weight:900;color:#ffd27a;line-height:1;';
+      peakText.textContent = String(peakElo);
       info.appendChild(peakText);
 
       const status = el('div','');
-      status.style.cssText = 'font-size:17px;color:' + (lost > 0 ? 'var(--red)' : 'var(--green)') + ';font-weight:800';
+      status.style.cssText = 'font-size:17px;color:' + (lost > 0 ? 'var(--red)' : 'var(--green)') + ';font-weight:800;line-height:1;white-space:nowrap;';
       status.textContent = (lost > 0 ? '▼ ' : '▲ ') + (lost > 0 ? lost + ' от пика' : 'на пике');
-      info.appendChild(status);
-
       headerRow.appendChild(info);
+      headerRow.appendChild(status);
       sheet.appendChild(headerRow);
 
-      // SVG график: viewBox 0 0 300 120, X от 8 до 292, Y динамическая
+      // SVG график: viewBox 0 0 300 120, X от 8 до 292, Y от min−25 до пик+12 (вся высота)
       const chartWrap = el('div','');
-      chartWrap.style.cssText = 'position:relative;width:100%;touch-action:pan-y;margin-bottom:10px';
+      chartWrap.style.cssText = 'position:relative;width:100%;touch-action:pan-y;padding-top:50px;margin-bottom:10px;overflow:hidden;';
       const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
       svg.setAttribute('width','100%');
       svg.setAttribute('height','120');
       svg.setAttribute('viewBox','0 0 300 120');
-      svg.style.cssText = 'display:block;width:100%;height:120px';
+      svg.style.cssText = 'display:block;width:100%;height:120px;';
 
-      // Динамическая шкала по высоте: min(ELO) − 25 … пик + 12
       const allElos = pts2.map(function(p) { return p.eloAfter; });
       const minElo = Math.min.apply(null, allElos);
-      const maxElo = Math.max.apply(null, allElos);
       const scaleMin = minElo - 25;
-      const scaleMax = maxElo + 12;
-      const scaleRange = scaleMax - scaleMin || 100;
-      function yFor(elo) { return 120 - ((elo - scaleMin) / scaleRange) * 100; }
+      const scaleMax = peakElo + 12;
+      const scaleRange = (scaleMax - scaleMin) || 100;
+      function yFor(elo) { return 120 - ((elo - scaleMin) / scaleRange) * 120; }
 
       // X координата: от 8 до 292
       function xFor(idx) { return 8 + (idx / lastIndex) * 284; }
@@ -935,86 +890,177 @@ function openPeakEloPanel(mount) {
         svg.appendChild(area);
       }
 
-      // Линия: толщина 2.2px, янтарная до пика, красная после
+      // Линия: янтарная до пика, красная после
       const line = document.createElementNS('http://www.w3.org/2000/svg', 'path');
       let ld = '';
-      pts2.forEach(function(p, idx) {
-        var x = xFor(idx);
-        var y = yFor(p.eloAfter);
-        ld += (idx === 0 ? 'M' : 'L') + ' ' + x + ' ' + y + ' ';
-      });
+      for (let i = 0; i <= lastIndex; i++) {
+        const p = pts2[i];
+        ld += (i === 0 ? 'M' : 'L') + ' ' + xFor(i) + ' ' + yFor(p.eloAfter) + ' ';
+      }
       line.setAttribute('d', ld);
       line.setAttribute('fill', 'none');
-      line.setAttribute('stroke', peakIndex > 0 ? '#FFD966' : '#FF4D4D');
+      line.setAttribute('stroke', '#ffd27a');
       line.setAttribute('stroke-width', '2.2');
       line.setAttribute('stroke-linecap', 'round');
       line.setAttribute('stroke-linejoin', 'round');
       svg.appendChild(line);
 
-      // Точки: только у пика (белый круг 5px с тёмной сердцевиной) и у выбранного матча
-      pts2.forEach(function(p, idx) {
-        var x = xFor(idx);
-        var y = yFor(p.eloAfter);
-        var isPeak = (idx === peakIndex);
-        if (!isPeak) return; // только пик и выбранный будут отрисовываться как точки
-        var circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-        circle.setAttribute('cx', x);
-        circle.setAttribute('cy', y);
-        circle.setAttribute('r', '5');
-        circle.setAttribute('fill', '#FFFFFF');
-        circle.setAttribute('stroke', '#0B0B0F');
-        circle.setAttribute('stroke-width', '1.5');
-        circle.style.cursor = 'pointer';
-        circle.style.touchAction = 'pan-y';
-        circle.setAttribute('data-idx', idx);
-        circle.setAttribute('role', 'button');
-        circle.setAttribute('tabindex', '0');
+      // Красный отрезок после пика
+      if (peakIndex < lastIndex) {
+        const redLine = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        let rd = 'M ' + xFor(peakIndex) + ' ' + yFor(pts2[peakIndex].eloAfter) + ' ';
+        for (let i = peakIndex; i <= lastIndex; i++) {
+          const p = pts2[i];
+          rd += xFor(i) + ' ' + yFor(p.eloAfter) + ' ';
+        }
+        redLine.setAttribute('d', rd);
+        redLine.setAttribute('fill', 'none');
+        redLine.setAttribute('stroke', '#FF4D4D');
+        redLine.setAttribute('stroke-width', '2.2');
+        redLine.setAttribute('stroke-linecap', 'round');
+        redLine.setAttribute('stroke-linejoin', 'round');
+        svg.appendChild(redLine);
+      }
 
-        function showTip(idx) {
-          var p = pts2[idx];
-          var deltaStr = p.eloDelta > 0 ? '+' + p.eloDelta : (p.eloDelta < 0 ? String(p.eloDelta) : '±0');
-          var deltaColor = p.eloDelta > 0 ? 'var(--green)' : (p.eloDelta < 0 ? 'var(--red)' : 'var(--muted)');
-          var dStr = p.date ? p.date.toLocaleDateString('ru-RU') : '';
-          var tip = document.getElementById('fx-peak-tip');
-          if (tip) tip.remove();
+      // Динамический слой: пунктирная линия + маркеры пика и выбранного матча
+      const dyn = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+      dyn.setAttribute('id', 'fx-peak-dyn');
+      svg.appendChild(dyn);
+
+      let selectedIdx = peakIndex;
+      var n = pts2.length;
+      let tipHideTimer = null;
+
+      function hideTip() {
+        var tip = document.getElementById('fx-peak-tip');
+        if (tip) { tip.style.display = 'none'; }
+        if (tipHideTimer) { clearTimeout(tipHideTimer); tipHideTimer = null; }
+      }
+
+      function showTip(idx) {
+        var p = pts2[idx];
+        var delta = p.eloDelta || 0;
+        var deltaColor = delta >= 0 ? 'var(--green)' : 'var(--red)';
+        var deltaSign = delta >= 0 ? '+' : '−';
+        var dStr = p.date ? p.date.toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' }) : '—';
+        var tip = document.getElementById('fx-peak-tip');
+        if (!tip) {
           tip = el('div','');
           tip.id = 'fx-peak-tip';
-          tip.style.cssText = 'position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);background:rgba(10,9,12,.95);border:1px solid var(--glass-border);border-radius:12px;padding:14px;z-index:200;min-width:240px;text-align:center;box-shadow:0 8px 24px rgba(0,0,0,.4)';
-          tip.innerHTML =
-            '<div style="font-weight:700;font-size:14px;color:var(--text);margin-bottom:6px">' + dStr + ' · ' + p.map + '</div>' +
-            '<div style="font-size:12px;color:' + deltaColor + ';font-weight:800">' + deltaStr + ' ELO</div>' +
-            '<div style="font-size:12px;color:var(--muted);margin-top:4px">→ ' + p.eloAfter + ' ELO</div>' +
-            (idx > peakIndex ? '<div style="font-size:12px;color:var(--muted);margin-top:4px">fromPeak ' + (p.eloAfter - peakElo) + ' от пика</div>' : '') +
-            '<div style="margin-top:10px"><button id="fx-peak-tip-close" style="background:var(--amber);color:#1a0b00;border:none;border-radius:8px;padding:6px 14px;font-weight:800;font-size:13px;cursor:pointer">Закрыть</button></div>';
-          document.body.appendChild(tip);
-          document.getElementById('fx-peak-tip-close').addEventListener('click', function() { tip.remove(); });
-          tip.addEventListener('click', function(ev) { if (ev.target === tip) tip.remove(); });
+          tip.style.cssText = 'position:absolute;pointer-events:none;max-width:150px;background:#0d0b0a;border:1px solid #ffd27a;border-radius:10px;padding:8px 10px;font-size:12px;line-height:1.35;color:#f2ede6;z-index:50;white-space:normal;word-wrap:break-word;text-align:left;display:none;';
+          chartWrap.appendChild(tip);
         }
-
-        circle.addEventListener('click', function() { showTip(idx); });
-        circle.addEventListener('keydown', function(ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); showTip(idx); } });
-        svg.appendChild(circle);
-
-        // Подпись пика
-        if (isPeak) {
-          var peakLabel = document.createElementNS('http://www.w3.org/2000/svg', 'text');
-          peakLabel.setAttribute('x', x);
-          peakLabel.setAttribute('y', y - 10);
-          peakLabel.setAttribute('text-anchor', 'middle');
-          peakLabel.setAttribute('font-size', '9');
-          peakLabel.setAttribute('fill', 'var(--amber)');
-          peakLabel.setAttribute('font-weight', '900');
-          peakLabel.textContent = 'ПИК';
-          svg.appendChild(peakLabel);
+        var html = '<div style="font-size:12px;color:#f2ede6;white-space:nowrap">' + dStr + ' · ' + p.map + '</div>' +
+          '<div style="font-size:12px;color:' + deltaColor + ';font-weight:800;white-space:nowrap">' + deltaSign + Math.abs(delta) + ' ELO</div>' +
+          '<div style="font-size:12px;color:#8f8a93;white-space:nowrap">→ ' + p.eloAfter + ' ELO</div>';
+        if (idx > peakIndex) {
+          var fromPeak = peakElo - p.eloAfter;
+          html += '<div style="font-size:12px;color:var(--red);font-weight:800;white-space:nowrap">−' + fromPeak + ' от пика</div>';
         }
+        tip.innerHTML = html;
+        tip.style.display = 'block';
+        // Позиция: в зарезервированном верхнем отступе, над точкой, по горизонтали ограничена краями карточки
+        var wrapW = chartWrap.clientWidth || 300;
+        var xView = xFor(idx);
+        var leftPx = (xView / 300) * wrapW;
+        var tipW = tip.offsetWidth;
+        leftPx = Math.max(8, Math.min(wrapW - tipW - 8, leftPx));
+        tip.style.left = leftPx + 'px';
+        tip.style.top = '10px';
+      }
+
+      function renderSelection() {
+        while (dyn.firstChild) { dyn.removeChild(dyn.firstChild); }
+        // пунктирная вертикальная линия выбранного матча
+        var vline = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+        vline.setAttribute('x1', xFor(selectedIdx));
+        vline.setAttribute('x2', xFor(selectedIdx));
+        vline.setAttribute('y1', '0');
+        vline.setAttribute('y2', '120');
+        vline.setAttribute('stroke', '#ffd27a');
+        vline.setAttribute('stroke-width', '1');
+        vline.setAttribute('stroke-dasharray', '4 4');
+        dyn.appendChild(vline);
+        // точка выбранного матча
+        var dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        dot.setAttribute('cx', xFor(selectedIdx));
+        dot.setAttribute('cy', yFor(pts2[selectedIdx].eloAfter));
+        dot.setAttribute('r', '5');
+        dot.setAttribute('fill', '#ffd27a');
+        dyn.appendChild(dot);
+        // маркер пика
+        if (selectedIdx !== peakIndex) {
+          var pdot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+          pdot.setAttribute('cx', xFor(peakIndex));
+          pdot.setAttribute('cy', yFor(pts2[peakIndex].eloAfter));
+          pdot.setAttribute('r', '5');
+          pdot.setAttribute('fill', rc);
+          pdot.setAttribute('stroke', '#fff');
+          pdot.setAttribute('stroke-width', '1.5');
+          dyn.appendChild(pdot);
+        }
+        // подпись пика
+        var pl = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        pl.setAttribute('x', xFor(peakIndex));
+        pl.setAttribute('y', yFor(pts2[peakIndex].eloAfter) - 12);
+        pl.setAttribute('text-anchor', 'middle');
+        pl.setAttribute('font-size', '9');
+        pl.setAttribute('fill', '#ffd27a');
+        pl.setAttribute('font-weight', '900');
+        pl.textContent = 'ПИК';
+        dyn.appendChild(pl);
+        showTip(selectedIdx);
+      }
+
+      function selectIndex(idx) {
+        idx = Math.max(0, Math.min(lastIndex, idx));
+        selectedIdx = idx;
+        renderSelection();
+      }
+
+      function indexFromClientX(clientX) {
+        var rect = svg.getBoundingClientRect();
+        var x = clientX - rect.left;
+        var frac = Math.max(0, Math.min(1, rect.width > 0 ? x / rect.width : 0));
+        return Math.round(frac * (n - 1));
+      }
+
+      function onPosition(clientX) {
+        selectIndex(indexFromClientX(clientX));
+      }
+
+      // Обработчики на весь SVG + прозрачный прямоугольник поверх (касание в любой области графика)
+      svg.addEventListener('pointerdown', function(e) { onPosition(e.clientX); });
+      svg.addEventListener('pointermove', function(e) { onPosition(e.clientX); });
+      svg.addEventListener('click', function(e) { onPosition(e.clientX); });
+
+      var overlay = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+      overlay.setAttribute('x', '0');
+      overlay.setAttribute('y', '0');
+      overlay.setAttribute('width', '300');
+      overlay.setAttribute('height', '120');
+      overlay.setAttribute('fill', 'transparent');
+      overlay.setAttribute('pointer-events', 'all');
+      svg.appendChild(overlay);
+      overlay.addEventListener('pointerdown', function(e) { onPosition(e.clientX); });
+      overlay.addEventListener('pointermove', function(e) { onPosition(e.clientX); });
+      overlay.addEventListener('click', function(e) { onPosition(e.clientX); });
+
+      overlay.addEventListener('pointerup', function() {
+        if (tipHideTimer) { clearTimeout(tipHideTimer); }
+        tipHideTimer = setTimeout(hideTip, 2500);
+      });
+      document.addEventListener('pointerdown', function(e) {
+        if (!chartWrap.contains(e.target)) { hideTip(); }
       });
 
+      renderSelection();
       chartWrap.appendChild(svg);
       sheet.appendChild(chartWrap);
 
       // Даты первого и последнего матча под графиком
       const dateLabels = el('div','');
-      dateLabels.style.cssText = 'display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-bottom:8px';
+      dateLabels.style.cssText = 'display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-bottom:6px;padding:14px 0;cursor:pointer;';
       const firstDate = el('div','');
       firstDate.textContent = pts2[0].date ? pts2[0].date.toLocaleDateString('ru-RU') : '—';
       const lastDate = el('div','');
@@ -1025,13 +1071,13 @@ function openPeakEloPanel(mount) {
 
       // Полоска шкалы: высота 16px, янтарная от левого края до текущего ELO (шкала пик−200 … пик)
       const scaleBar = el('div','');
-      scaleBar.style.cssText = 'display:flex;height:16px;border-radius:8px;overflow:hidden;background:#2b2622;margin-bottom:6px';
+      scaleBar.style.cssText = 'display:flex;height:16px;border-radius:8px;overflow:hidden;background:#2b2622;';
       // Шкала: от peak-200 до peak. Текущий ELO занимает (cur - (peak-200)) / 200
       const scaleStart = Math.max(peakElo - 200, scaleMin);
       const pctCur = Math.max(0, Math.min(100, Math.floor((cur - scaleStart) / (peakElo - scaleStart) * 100)));
       const pctLost = lost > 0 ? Math.floor((lost / (peakElo - scaleStart)) * 100) : 0;
       const scaleFill = el('div','');
-      scaleFill.style.cssText = 'flex:' + pctCur + '%;height:100%;background:linear-gradient(90deg, #FFD966 0%, #F0A62F 100%)';
+      scaleFill.style.cssText = 'flex:' + pctCur + '%;height:100%;background:linear-gradient(90deg,#ffd27a,#e58a24);';
       scaleBar.appendChild(scaleFill);
       // Потерянная часть справа с красной диагональной штриховкой
       if (lost > 0) {
@@ -1039,7 +1085,11 @@ function openPeakEloPanel(mount) {
         scaleLost.style.cssText = 'flex:' + pctLost + '%;height:100%;background:linear-gradient(45deg, rgba(255,77,77,.5) 25%, transparent 25%, transparent 50%, rgba(255,77,77,.5) 50%, rgba(255,77,77,.5) 75%, transparent 75%, transparent);background-size:20px 20px';
         scaleBar.appendChild(scaleLost);
       }
-      sheet.appendChild(scaleBar);
+      const scaleStrip = el('div','');
+      scaleStrip.style.cssText = 'padding:14px 0;cursor:pointer;';
+      scaleStrip.addEventListener('click', selectLossStart);
+      scaleStrip.appendChild(scaleBar);
+      sheet.appendChild(scaleStrip);
 
       const scaleLabels2 = el('div','');
       scaleLabels2.style.cssText = 'display:flex;justify-content:space-between;font-size:11px;color:var(--muted)';
@@ -1049,22 +1099,24 @@ function openPeakEloPanel(mount) {
       scaleLabels2.appendChild(peakLbl2);
       sheet.appendChild(scaleLabels2);
 
-      // Строка падения: красная плашка слева с полоской 3px
+      function selectLossStart() {
+        selectIndex(firstLossIndex != null ? firstLossIndex : peakIndex);
+      }
+
+      // Строка падения: красная плашка, зона нажатия не менее 44px, выбирает матч начала падения
       const lossWrap = el('div','');
-      lossWrap.style.cssText = 'display:flex;align-items:flex-start;gap:10px';
+      lossWrap.style.cssText = 'padding:14px 0;cursor:pointer;display:flex;align-items:flex-start;gap:10px;';
+      lossWrap.addEventListener('click', selectLossStart);
       if (firstLossIndex != null) {
         const lossBar = el('div','');
         lossBar.style.cssText = 'width:3px;height:40px;background:#FF4D4D;flex:0 0 3px';
         lossWrap.appendChild(lossBar);
         const lossNote = el('div','');
-        lossNote.style.cssText = 'font-size:12px;color:var(--text);line-height:1.4;cursor:pointer';
+        lossNote.style.cssText = 'font-size:12px;color:var(--red);font-weight:800;line-height:1.4;';
         var fl = pts2[firstLossIndex];
         var dStr = fl.date ? fl.date.toLocaleDateString('ru-RU') : '';
         var deltaStr = fl.eloDelta < 0 ? String(fl.eloDelta) : '±0';
         lossNote.textContent = 'Падение началось ' + dStr + ' · ' + fl.map + ' · ' + deltaStr + ' ELO. С пика потеряно ' + lost + ' ELO за ' + matchesSincePeak + ' матчей';
-        lossNote.addEventListener('click', function() {
-          // выбрать первый пункт падения на графике (точки только у пика, поэтому просто скролл/подсветка)
-        });
         lossWrap.appendChild(lossNote);
       } else {
         const lossNote = el('div','');
@@ -1113,7 +1165,7 @@ function openKdPanel(mount) {
     }
     patchSetHeader(sheet, 'ПИКОВЫЙ K/D');
 
-    const kd = Math.round((su.kd != null ? su.kd : 0) * 100) / 100;
+    const kd = Math.round((su.peakKd != null ? su.peakKd : 0) * 100) / 100;
     const zones = [
       { label: '0.9', color: '#ff4d4d' },
       { label: '1.0', color: '#ff8a3a' },
@@ -1124,7 +1176,7 @@ function openKdPanel(mount) {
     ];
     const zoneLabels = ['Ниже нормы', 'Норма', 'Хорошо', 'Сильно', 'Топ'];
 
-    if (kd <= 0 && !su.kd) {
+    if (kd <= 0 && !su.peakKd) {
       const na = el('div','');
       na.style.cssText = 'text-align:center;color:var(--muted);font-size:14px;padding:40px 0';
       na.textContent = '—';

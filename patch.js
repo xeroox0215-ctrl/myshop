@@ -661,40 +661,10 @@
   })();
 
   // ===== Запуск =====
+  // Отключён: панели профиля теперь рисуются и владеет app.js (openTimePanel / openPeakEloPanel / openKdPanel).
+  // Этот авто-observer этапа 0 перезаписывал их сломанной разметкой каждые 300–500 мс.
   (function() {
-    try {
-      var timer = null;
-      function schedule() {
-        if (timer) clearTimeout(timer);
-        timer = setTimeout(function() {
-          try { window.__patch.patchPeakElo && window.__patch.patchPeakElo(); } catch(e) {}
-          try { window.__patch.patchTimeFlare && window.__patch.patchTimeFlare(); } catch(e) {}
-          try { window.__patch.patchKdScale && window.__patch.patchKdScale(); } catch(e) {}
-        }, 300);
-      }
-
-      var profileRoot = document.getElementById('screen-profile');
-      if (profileRoot) {
-        var obs = new MutationObserver(function(muts) { schedule(); });
-        obs.observe(profileRoot, { childList: true, subtree: true });
-      }
-      if (!profileRoot) {
-        var bodyObs = new MutationObserver(function(muts) {
-          var pr = document.getElementById('screen-profile');
-          if (pr) { schedule(); bodyObs.disconnect(); var profObs = new MutationObserver(function(m) { schedule(); }); profObs.observe(pr, { childList: true, subtree: true }); }
-        });
-        bodyObs.observe(document.documentElement, { childList: true, subtree: true });
-      }
-      var checkInterval = setInterval(function() {
-        try { window.__patch.patchPeakElo && window.__patch.patchPeakElo(); } catch(e) {}
-        try { window.__patch.patchTimeFlare && window.__patch.patchTimeFlare(); } catch(e) {}
-        try { window.__patch.patchKdScale && window.__patch.patchKdScale(); } catch(e) {}
-      }, 500);
-      setTimeout(function() { clearInterval(checkInterval); }, 30000);
-      schedule();
-    } catch(e) {
-      patchLog('Наблюдатель профиля: ошибка: ' + (e && e.message ? e.message : String(e)));
-    }
+    // intentionally empty — auto-patching отключён
   })();
 
   function patchRenderDebug() {
