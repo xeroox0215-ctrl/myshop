@@ -27,3 +27,7 @@ presence.json
 .env
 
 .venv/
+
+node_modules/
+flare_data_backup_*/
+.harness/
