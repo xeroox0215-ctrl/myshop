@@ -3825,7 +3825,7 @@ let _matchPoll = null;
 let _searchTick = null;
 SCREEN_RENDERERS.search = function () {
   // Предзагрузка изображений карт и сторон для экранов матча
-  const pool = state.mapPool || ['Dust2', 'Mirage', 'Vertigo', 'Inferno'];
+  const preloadPool = state.mapPool || ['Dust2', 'Mirage', 'Vertigo', 'Inferno'];
   ['Dust2', 'Mirage', 'Vertigo', 'Inferno', 'ct', 't'].forEach(name => {
     const img = new Image();
     img.src = 'assets/maps/' + name.toLowerCase() + '.jpg';
@@ -4214,20 +4214,19 @@ function startStagePoll(screenName) {
         state.currentMatchId = m.id;
         backoff = 0; // succès — сброс бэкоффа
         if (m.status === 'running' && m.started_at) {
-        const _key = m.id + ':' + m.started_at;
-        if (state._startedShownFor !== _key && state._skipStartFor !== m.id) {
-          state._startedShownFor = _key;
-          const _mt = myTeamOf(m);
-          const _mySide = m.side ? (_mt === 1 ? (m.side === 'КТ' ? 'Т' : 'КТ') : m.side) : '—';
-          const _body = el('div',''); _body.style.cssText = 'display:flex;flex-direction:column;gap:10px';
-          if (m.map) _body.appendChild(mapImgEl(m.map));
-          const _det = el('div',''); _det.style.cssText = 'font-size:14px;line-height:1.6;text-align:center';
-          _det.textContent = 'Матч #' + m.id + ' · ' + (m.map || '—') + '\nВаша сторона: ' + _mySide + '\nКод сервера: ' + (m.room_code || '—');
-          _body.appendChild(_det);
-          showSheet({ title: 'Матч начался', bodyEl: _body, confirmLabel: 'Вернуться в матч', cancelLabel: null, onConfirm: (c2) => { c2(); } });
+          const _key = m.id + ':' + m.started_at;
+          if (state._startedShownFor !== _key && state._skipStartFor !== m.id) {
+            state._startedShownFor = _key;
+            const _mt = myTeamOf(m);
+            const _mySide = m.side ? (_mt === 1 ? (m.side === 'КТ' ? 'Т' : 'КТ') : m.side) : '—';
+            const _body = el('div',''); _body.style.cssText = 'display:flex;flex-direction:column;gap:10px';
+            if (m.map) _body.appendChild(mapImgEl(m.map));
+            const _det = el('div',''); _det.style.cssText = 'font-size:14px;line-height:1.6;text-align:center';
+            _det.textContent = 'Матч #' + m.id + ' · ' + (m.map || '—') + '\nВаша сторона: ' + _mySide + '\nКод сервера: ' + (m.room_code || '—');
+            _body.appendChild(_det);
+            showSheet({ title: 'Матч начался', bodyEl: _body, confirmLabel: 'Вернуться в матч', cancelLabel: null, onConfirm: (c2) => { c2(); } });
           }
         }
-      }
       if (m.status === 'cancelled' && state._cancelShownFor !== m.id) {
         state._cancelShownFor = m.id;
         const cr = m.cancel_reason || '';
