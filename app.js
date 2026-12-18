@@ -2839,7 +2839,7 @@ SCREEN_RENDERERS.more = function () {
   }
 
   // Версия сборки
-  const ver = el('div',''); ver.style.cssText = 'font-size:11px;color:var(--muted);text-align:center;margin-top:12px;padding:8px;background:rgba(255,255,255,.04);border-radius:8px'; ver.textContent = 'build 2f8d814';
+  const ver = el('div',''); ver.style.cssText = 'font-size:11px;color:var(--muted);text-align:center;margin-top:12px;padding:8px;background:rgba(255,255,255,.04);border-radius:8px'; ver.textContent = 'build 69d9420';
   root.appendChild(ver);
 };
 
