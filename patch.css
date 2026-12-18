@@ -197,6 +197,8 @@
   gap: 0;
   padding-top: 8px;
   overflow: hidden;
+  box-sizing: border-box;
+  max-width: 100%;
 }
 
 /* Колонка вехи */
