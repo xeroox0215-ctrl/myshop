@@ -45,50 +45,32 @@
           return sheets[i];
         }
       }
-    } catch(e) {}
-    return null;
+      return null;
+    } catch(e) {
+      patchDebugLog('patchFindSheetByTitle: ' + (e && e.message ? e.message : String(e)));
+      return null;
+    }
   }
 
-  // ===== Этап 3: пауза анимации фона при скролле =====
-  (function() {
-    try {
-      var _patchScrollTimer = 0;
-      window.addEventListener('scroll', function() {
-        document.body.classList.add('is-scrolling');
-        clearTimeout(_patchScrollTimer);
-        _patchScrollTimer = setTimeout(function() {
-          document.body.classList.remove('is-scrolling');
-        }, 150);
-      }, { passive: true });
-    } catch(e) {}
-  })();
-
-  // ===== Этап 3: картинки карт и сторон: width/height, loading="lazy", decoding="async" =====
-  (function() {
-    try {
-      function patchOptimizeImages() {
-        document.querySelectorAll('img[src*="assets/maps/"], img[src*="assets/sides/"]').forEach(function(img) {
-          try {
-            if (!img.getAttribute('width')) {
-              img.setAttribute('width', '600');
-              img.setAttribute('height', '337');
-            }
-            if (!img.getAttribute('loading')) img.setAttribute('loading', 'lazy');
-            if (!img.getAttribute('decoding')) img.setAttribute('decoding', 'async');
-          } catch(e2) {}
-        });
+  // Скрыть старый текст "Вы на пике — шкала удерживается..." в панели Пиковый ELO
+  function patchHideOldPeakEloText(sheet) {
+    if (!sheet) return;
+    var divs = sheet.querySelectorAll('div');
+    for (var i = 0; i < divs.length; i++) {
+      var txt = (divs[i].textContent || '').trim();
+      if (txt.indexOf('шкала удерживается') >= 0 || txt.indexOf('до пика ') === 0) {
+        divs[i].style.display = 'none';
+        divs[i].dataset.patchHidden = 'true';
       }
-      patchOptimizeImages();
-      setInterval(patchOptimizeImages, 1500);
-    } catch(e) {}
-  })();
+    }
+  }
 
-  // ===== Этап 4: «Пиковый ELO» — добавить график к существующей панели =====
+  // ===== Этап 1: «Пиковый ELO» — добавить график к существующей панели =====
   (function() {
     try {
       var svgNS = 'http://www.w3.org/2000/svg';
 
-      function patchRenderPeakEloGraph(sheet, items) {
+      function patchRenderPeakEloGraph(sheet, items, error) {
         if (!sheet) return;
         var existing = sheet.querySelector('#patch-peak-elo-graph');
         if (existing) existing.remove();
@@ -97,28 +79,69 @@
         wrap.id = 'patch-peak-elo-graph';
         wrap.style.cssText = 'margin-top:10px;display:flex;flex-direction:column;gap:8px';
 
-        if (!items || items.length < 2) {
+        // Скрываем старый текст про шкалу только если график реально нарисован
+        if (!error && items && items.length >= 2) {
+          patchHideOldPeakEloText(sheet);
+        }
+
+        if (error) {
+          // Ошибка загрузки — показываем сообщение и кнопку повтора
+          var errWrap = document.createElement('div');
+          errWrap.style.cssText = 'text-align:center;color:var(--red);font-size:12px;padding:16px 0;display:flex;flex-direction:column;align-items:center;gap:8px';
           var msg = document.createElement('div');
-          msg.style.cssText = 'text-align:center;color:var(--muted);font-size:12px;padding:16px 0';
-          msg.textContent = 'История матчей загружается / недоступна';
-          wrap.appendChild(msg);
+          msg.textContent = 'Не удалось загрузить историю';
+          errWrap.appendChild(msg);
+          var retryBtn = document.createElement('button');
+          retryBtn.className = 'btn';
+          retryBtn.style.cssText = 'padding:8px 16px;font-size:12px';
+          retryBtn.textContent = 'Повторить';
+          retryBtn.addEventListener('click', function() {
+            wrap.remove();
+            sheet.dataset.patchPeakElo = '';
+            window.__patch.patchPeakElo && window.__patch.patchPeakElo();
+          });
+          errWrap.appendChild(retryBtn);
+          wrap.appendChild(errWrap);
           sheet.appendChild(wrap);
           return;
         }
 
+        if (!items || items.length < 2) {
+          // Скелетон загрузки
+          var loading = document.createElement('div');
+          loading.style.cssText = 'text-align:center;color:var(--muted);font-size:12px;padding:16px 0';
+          loading.textContent = 'Загружаем историю…';
+          wrap.appendChild(loading);
+          sheet.appendChild(wrap);
+          return;
+        }
+
+        // Подготовка точек: вычисляем eloAfter из текущего ELO назад через elo_delta
+        var su = state.user || {};
+        var currentElo = su.elo || 0;
         var pts = items.map(function(m) {
           return {
             date: m.finished_at ? new Date(m.finished_at * 1000) : new Date(),
             map: m.map || '—',
             eloDelta: m.elo_delta || 0,
-            eloAfter: m.elo_after != null ? m.elo_after : null
+            won: m.won
           };
-        }).filter(function(p) { return p.eloAfter != null; }).sort(function(a, b) { return a.date - b.date; });
+        }).sort(function(a, b) { return a.date - b.date; });
+
+        // Вычисляем eloAfter для каждого матча: идём от текущего ELO назад
+        var runningElo = currentElo;
+        for (var i = pts.length - 1; i >= 0; i--) {
+          pts[i].eloAfter = runningElo;
+          runningElo -= pts[i].eloDelta;
+        }
+
+        // Фильтруем только те, у кого есть eloAfter (теперь у всех должно быть)
+        pts = pts.filter(function(p) { return p.eloAfter != null; });
 
         if (pts.length < 2) {
           var msg2 = document.createElement('div');
           msg2.style.cssText = 'text-align:center;color:var(--muted);font-size:12px;padding:16px 0';
-          msg2.textContent = 'История матчей загружается / недоступна';
+          msg2.textContent = 'Недостаточно данных для графика';
           wrap.appendChild(msg2);
           sheet.appendChild(wrap);
           return;
@@ -132,8 +155,8 @@
             peakIndex = i;
           }
         }
-        var currentElo = pts[pts.length - 1].eloAfter;
-        var lost = peakElo - currentElo;
+        var currentEloCalc = pts[pts.length - 1].eloAfter;
+        var lost = peakElo - currentEloCalc;
         var lastIndex = pts.length - 1;
         var matchesSincePeak = lastIndex - peakIndex;
 
@@ -293,14 +316,7 @@
 
         // Строка о начале падения
         var lossNote = document.createElement('div');
-        lossNote.style.cssText = 'font-size:12px;color:var(--text);margin-top:6px;line-height:1.4';
-        var firstLossIndex = null;
-        for (var i = peakIndex + 1; i < pts.length; i++) {
-          if (pts[i].eloDelta < 0) {
-            firstLossIndex = i;
-            break;
-          }
-        }
+        lossNote.style.cssText = 'font-size:12px;color:var(--muted);text-align:center';
         if (firstLossIndex != null) {
           var fl = pts[firstLossIndex];
           var dStr = fl.date ? fl.date.toLocaleDateString('ru-RU') : '';
@@ -318,15 +334,6 @@
         wrap.appendChild(lossNote);
 
         sheet.appendChild(wrap);
-
-        // Скрыть старую подпись про шкалу, если график нарисован
-        var oldSubs = sheet.querySelectorAll('div');
-        for (var k = 0; k < oldSubs.length; k++) {
-          var txt = oldSubs[k].textContent || '';
-          if (txt.indexOf('шкала удерживается') >= 0 || txt.indexOf('до пика ') >= 0) {
-            oldSubs[k].style.display = 'none';
-          }
-        }
       }
 
       window.__patch.patchPeakElo = function patchPeakElo() {
@@ -334,28 +341,34 @@
           var sheet = patchFindSheetByTitle('Пиковый ELO');
           if (!sheet) return;
           if (sheet.dataset.patchPeakElo === 'done') return;
+          if (sheet.dataset.patchPeakElo === 'loading') return;
 
           var su = state.user || {};
           var peak = su.peakElo || su.elo || 0;
           var cur = su.elo || 0;
 
           if (typeof api !== 'function') {
-            patchRenderPeakEloGraph(sheet, []);
+            patchRenderPeakEloGraph(sheet, [], null);
             sheet.dataset.patchPeakElo = 'done';
             return;
           }
 
+          sheet.dataset.patchPeakElo = 'loading';
+
           api('GET', '/api/me/history', null).then(function(res) {
             var items = [];
+            var error = null;
             if (res && res.status === 200 && res.body && res.body.ok) {
               items = res.body.items || [];
+            } else {
+              error = 'HTTP ' + (res && res.status) + ': ' + (res && res.body && res.body.error ? res.body.error : 'unknown');
             }
-            patchRenderPeakEloGraph(sheet, items);
-            sheet.dataset.patchPeakElo = 'done';
-            patchDebugLog('Пиковый ELO: найдено=' + !!sheet + ' матчей=' + items.length + ' график=' + (items.length >= 2));
+            patchRenderPeakEloGraph(sheet, items, error);
+            sheet.dataset.patchPeakElo = error ? 'error' : 'done';
+            patchDebugLog('Пиковый ELO: URL=/api/me/history status=' + (res && res.status) + ' матчей=' + items.length + (error ? ' ошибка=' + error : ''));
           }).catch(function(e) {
-            patchRenderPeakEloGraph(sheet, []);
-            sheet.dataset.patchPeakElo = 'done';
+            patchRenderPeakEloGraph(sheet, [], e && e.message ? e.message : String(e));
+            sheet.dataset.patchPeakElo = 'error';
             patchDebugLog('Пиковый ELO: ошибка загрузки истории: ' + (e && e.message ? e.message : String(e)));
           });
         } catch(e) {
@@ -379,66 +392,160 @@
           if (!sheet) return;
           if (sheet.dataset.patchTimeFlare === 'done') return;
 
-          // Скрыть существующие капли (элементы с классом 'ember')
+          // Скрыть ВСЮ старую шкалу: ищем контейнер со шкалой и каплями
+          // В оригинале openTimePanel создаёт: big text, scale div, ticks, embers, hint
+          var oldScale = sheet.querySelector('div[style*="position:relative"][style*="height:10px"]');
+          if (oldScale) oldScale.style.display = 'none';
+          // Скрыть капли (ember) и их подписи
           var embers = sheet.querySelectorAll('.ember');
           for (var e = 0; e < embers.length; e++) {
             embers[e].style.display = 'none';
           }
+          // Скрыть старые засечки (absolute positioned spans на шкале)
+          var oldTicks = sheet.querySelectorAll('span[style*="position:absolute"][style*="left:"]');
+          for (var t = 0; t < oldTicks.length; t++) {
+            var st = oldTicks[t].style.cssText || '';
+            if (st.indexOf('left:') >= 0 && st.indexOf('%') >= 0) {
+              oldTicks[t].style.display = 'none';
+            }
+          }
+          // Скрыть старую подсказку (последний div с текстом "До N ч" или "Все вехи пройдены")
+          var allDivs = sheet.querySelectorAll('div');
+          for (var d = 0; d < allDivs.length; d++) {
+            var txt = (allDivs[d].textContent || '').trim();
+            if (txt.indexOf('До ') === 0 && txt.indexOf('ч') > 0) {
+              allDivs[d].style.display = 'none';
+            }
+            if (txt === 'Все вехи пройдены') {
+              allDivs[d].style.display = 'none';
+            }
+          }
 
-          patchDebugLog('Время на Flare: найдено=' + !!sheet + ' капель_скрыто=' + embers.length);
+          patchDebugLog('Время на Flare: найдено=' + !!sheet + ' старая_шкала_скрыта=' + !!oldScale + ' капель_скрыто=' + embers.length);
 
           var su = state.user || {};
-          var hours = su.playHours != null ? su.playHours : (su.playDays || 0) * 24;
+          // Часы из того же источника, что и в app.js openTimePanel
+          var hoursRaw = su.playHours != null ? su.playHours : (su.playDays || 0) * 24;
+          var hours = Math.floor(hoursRaw); // округляем до целых вниз
           var milestones = [24, 42, 62, 72, 82, 100];
 
-          // Найти existing scale
+          // Удалить предыдущую версию патча, если была
           var existingScale = sheet.querySelector('#patch-time-scale');
           if (existingScale) existingScale.remove();
 
           var scaleWrap = document.createElement('div');
           scaleWrap.id = 'patch-time-scale';
-          scaleWrap.style.cssText = 'margin-top:10px;display:flex;flex-direction:column;gap:8px';
+          scaleWrap.className = 'patch-time-scale-wrap';
+          scaleWrap.style.cssText = 'margin-top:10px';
 
+          // Шкала прогресса
           var scale = document.createElement('div');
-          scale.style.cssText = 'position:relative;height:10px;border-radius:5px;background:rgba(255,255,255,.10);overflow:visible';
+          scale.className = 'patch-time-scale';
+          scale.style.cssText = 'position:relative;height:10px;border-radius:5px;background:rgba(255,255,255,.10);overflow:hidden';
           var fill = document.createElement('span');
+          fill.className = 'patch-time-scale-fill';
           fill.style.cssText = 'position:absolute;inset:0 auto 0 0;width:' + Math.min(100, hours/100*100) + '%;border-radius:5px;background:linear-gradient(90deg,var(--accent),#FF4A1A)';
           scale.appendChild(fill);
+
+          // Засечки строго по процентам ширины (6 засечек = milestones)
+          milestones.forEach(function(m) {
+            var tick = document.createElement('span');
+            tick.className = 'patch-time-tick';
+            tick.style.cssText = 'position:absolute;left:' + m + '%;top:50%;transform:translate(-50%,-50%);width:2px;height:16px;background:rgba(255,255,255,.3);pointer-events:none';
+            scale.appendChild(tick);
+          });
+
+          scaleWrap.appendChild(scale);
+
+          // Сетка вех: 6 равных колонок внутри padding карточки
+          var grid = document.createElement('div');
+          grid.className = 'patch-time-grid';
+          grid.style.cssText = 'display:grid;grid-template-columns:repeat(6,1fr);gap:0;padding-top:8px;overflow:hidden';
 
           var nextMilestone = null;
           for (var m = 0; m < milestones.length; m++) {
             if (hours < milestones[m]) { nextMilestone = milestones[m]; break; }
           }
-          var pctDone = Math.min(100, hours/100*100);
 
-          milestones.forEach(function(m) {
+          milestones.forEach(function(m, idx) {
             var done = hours >= m;
-            var tickWrap = document.createElement('div');
-            tickWrap.style.cssText = 'position:absolute;left:' + m + '%;top:-6px;width:24px;display:flex;flex-direction:column;align-items:center';
-            var diamond = document.createElement('div');
-            diamond.style.cssText = 'width:14px;height:14px;background:' + (done ? 'var(--amber)' : 'transparent') + ';border:1px solid ' + (done ? 'var(--amber)' : 'rgba(255,255,255,.25)') + ';border-radius:2px;transform:rotate(45deg);box-sizing:border-box';
+            var isNext = (nextMilestone === m);
+
+            var col = document.createElement('div');
+            col.className = 'patch-time-col';
+            col.style.cssText = 'display:flex;flex-direction:column;align-items:center;min-width:0';
+
+            // Ромб
+            var diamondWrap = document.createElement('div');
+            diamondWrap.className = 'patch-time-diamond-wrap';
+            diamondWrap.style.cssText = 'position:relative;width:28px;height:28px;display:flex;align-items:center;justify-content:center';
+
+            var diamond = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+            diamond.setAttribute('viewBox', '0 0 24 24');
+            diamond.setAttribute('width', '24');
+            diamond.setAttribute('height', '24');
+            diamond.style.cssText = 'transform:rotate(45deg)';
+            var diamondPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
             if (done) {
-              var check = document.createElement('div');
-              check.style.cssText = 'position:absolute;top:2px;left:3px;width:6px;height:6px;border:2px solid #1a0b00;border-top:none;border-right:none;transform:rotate(-45deg)';
+              diamondPath.setAttribute('d', 'M12 1 L23 12 L12 23 L1 12 Z');
+              diamondPath.setAttribute('fill', 'var(--amber)');
+              diamondPath.setAttribute('stroke', 'var(--amber)');
+              diamondPath.setAttribute('stroke-width', '1.5');
+            } else {
+              diamondPath.setAttribute('d', 'M12 1 L23 12 L12 23 L1 12 Z');
+              diamondPath.setAttribute('fill', 'transparent');
+              diamondPath.setAttribute('stroke', 'rgba(255,255,255,.25)');
+              diamondPath.setAttribute('stroke-width', '1.5');
+            }
+            diamond.appendChild(diamondPath);
+
+            // Галочка внутри для пройденных (SVG, не текст)
+            if (done) {
+              var check = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+              check.setAttribute('d', 'M6 11 L10 15 L18 7');
+              check.setAttribute('fill', 'none');
+              check.setAttribute('stroke', '#1a0b00');
+              check.setAttribute('stroke-width', '2.5');
+              check.setAttribute('stroke-linecap', 'round');
+              check.setAttribute('stroke-linejoin', 'round');
+              check.style.transform = 'rotate(-45deg) translate(2px, -2px)';
+              check.style.transformOrigin = 'center';
               diamond.appendChild(check);
             }
-            if (!done && nextMilestone === m) {
+
+            if (isNext) {
               diamond.style.animation = 'patchDiamondPulse 2s ease-in-out infinite';
             }
-            tickWrap.appendChild(diamond);
-            var label = document.createElement('div');
-            label.style.cssText = 'font-size:10px;color:' + (done ? 'var(--amber)' : 'var(--muted)') + ';margin-top:2px;white-space:nowrap';
-            label.textContent = '+10 F';
-            tickWrap.appendChild(label);
-            scale.appendChild(tickWrap);
-          });
-          scaleWrap.appendChild(scale);
 
-          // Подсказка до следующей вехи
+            diamondWrap.appendChild(diamond);
+            col.appendChild(diamondWrap);
+
+            // Подпись вехи
+            var label = document.createElement('div');
+            label.className = 'patch-time-label';
+            label.style.cssText = 'font-size:10px;margin-top:4px;white-space:nowrap;color:' + (done ? 'var(--amber)' : 'var(--muted)') + ';text-align:center';
+            label.textContent = m + 'ч';
+            col.appendChild(label);
+
+            // Подпись бонуса
+            var bonus = document.createElement('div');
+            bonus.className = 'patch-time-bonus';
+            bonus.style.cssText = 'font-size:9px;margin-top:1px;white-space:nowrap;color:var(--amber);font-weight:700;text-align:center';
+            bonus.textContent = '+10 F';
+            col.appendChild(bonus);
+
+            grid.appendChild(col);
+          });
+
+          scaleWrap.appendChild(grid);
+
+          // Подсказка до следующей вехи — с отступом не меньше 12px
           var hint = document.createElement('div');
-          hint.style.cssText = 'font-size:12px;color:var(--muted);text-align:center';
+          hint.className = 'patch-time-hint';
+          hint.style.cssText = 'font-size:12px;color:var(--muted);text-align:center;margin-top:12px';
           if (nextMilestone) {
-            hint.textContent = 'До ' + nextMilestone + ' ч: ' + Math.max(0, nextMilestone - hours) + ' ч';
+            var remaining = Math.ceil(nextMilestone - hoursRaw); // Math.ceil для остатка
+            hint.textContent = 'До ' + nextMilestone + ' ч: ' + Math.max(0, remaining) + ' ч';
           } else {
             hint.textContent = 'Все вехи пройдены';
           }
@@ -446,13 +553,13 @@
 
           sheet.appendChild(scaleWrap);
           sheet.dataset.patchTimeFlare = 'done';
-          patchDebugLog('Время на Flare: часы=' + hours + ' след_веха=' + nextMilestone);
+          patchDebugLog('Время на Flare: часы=' + hours + ' (raw=' + hoursRaw + ') след_веха=' + nextMilestone);
         } catch(e) {
           patchDebugLog('Время на Flare: ошибка: ' + (e && e.message ? e.message : String(e)));
         }
       };
 
-      // добавить анимацию пульсации алмаза
+      // Анимация пульсации ромба
       var style = document.createElement('style');
       style.textContent = '@keyframes patchDiamondPulse { 0%,100% { opacity: 1; transform: rotate(45deg) scale(1); } 50% { opacity: 0.6; transform: rotate(45deg) scale(1.15); } }';
       document.head.appendChild(style);
@@ -498,53 +605,50 @@
 
           var scaleWrap = document.createElement('div');
           scaleWrap.id = 'patch-kd-scale';
-          scaleWrap.style.cssText = 'margin-top:12px;display:flex;flex-direction:column;gap:8px';
+          scaleWrap.style.cssText = 'margin-top:10px;display:flex;flex-direction:column;gap:8px';
 
-          var zonesWrap = document.createElement('div');
-          zonesWrap.style.cssText = 'display:flex;gap:2px';
-
-          var zoneWidth = 100 / zones.length;
+          var bar = document.createElement('div');
+          bar.style.cssText = 'display:flex;height:12px;border-radius:6px;overflow:hidden;background:rgba(255,255,255,.08)';
           zones.forEach(function(z, i) {
-            var zone = document.createElement('div');
-            zone.style.cssText = 'flex:1;height:10px;background:' + z.color + ';border-radius:2px';
-            zonesWrap.appendChild(zone);
-
-            var label = document.createElement('div');
-            label.style.cssText = 'flex:1;font-size:10px;color:var(--muted);text-align:center;margin-top:2px';
-            label.textContent = z.label;
-            zonesWrap.appendChild(label);
+            var seg = document.createElement('div');
+            seg.style.cssText = 'flex:1;background:' + z.color + ';transition:opacity .3s';
+            if (kd < parseFloat(z.label) + (i === zones.length - 1 ? 1 : 0)) {
+              seg.style.opacity = '0.25';
+            }
+            bar.appendChild(seg);
           });
+          scaleWrap.appendChild(bar);
 
-          // Маркер текущего значения
-          var kdZoneIndex = Math.min(zones.length - 1, Math.max(0, Math.floor((kd - 0.9) / 0.1)));
-          var markerWrap = document.createElement('div');
-          markerWrap.style.cssText = 'position:relative;height:16px';
-          var marker = document.createElement('div');
-          marker.style.cssText = 'position:absolute;left:' + (kdZoneIndex * zoneWidth + zoneWidth / 2) + '%;top:-8px;width:10px;height:10px;border:2px solid #fff;border-radius:50%;background:#0B0B0F;box-shadow:0 0 8px rgba(255,255,255,.4)';
-          markerWrap.appendChild(marker);
-          zonesWrap.appendChild(markerWrap);
+          var labels = document.createElement('div');
+          labels.style.cssText = 'display:flex;justify-content:space-between;font-size:10px;color:var(--muted)';
+          zones.forEach(function(z, i) {
+            var lbl = document.createElement('span');
+            lbl.textContent = z.label;
+            labels.appendChild(lbl);
+          });
+          scaleWrap.appendChild(labels);
 
-          scaleWrap.appendChild(zonesWrap);
-
-          var statusText = document.createElement('div');
-          statusText.style.cssText = 'font-weight:900;font-size:14px;text-align:center;color:' + (kd < 0.95 ? '#E5484D' : kd < 1.05 ? '#D9772F' : kd < 1.15 ? '#E9A23B' : kd < 1.25 ? '#FF8A2A' : kd < 1.35 ? '#FF6A1A' : '#FF3B1A');
-          statusText.textContent = kd < 0.95 ? 'Ниже нормы' : kd < 1.05 ? 'Норма' : kd < 1.15 ? 'Хорошо' : kd < 1.25 ? 'Сильно' : 'Топ';
-          scaleWrap.appendChild(statusText);
+          var status = document.createElement('div');
+          status.style.cssText = 'font-size:12px;color:var(--muted);text-align:center';
+          var idx = zones.findIndex(function(z) { return kd < parseFloat(z.label) + (zones.indexOf(z) === zones.length - 1 ? 1 : 0); });
+          var zoneName = zoneLabels[Math.max(0, idx)] || zoneLabels[zoneLabels.length - 1];
+          status.textContent = 'Ваш K/D: ' + kd + ' — ' + zoneName;
+          scaleWrap.appendChild(status);
 
           sheet.appendChild(scaleWrap);
           sheet.dataset.patchKd = 'done';
-          patchDebugLog('Пиковый K/D: kd=' + kd + ' зона=' + kdZoneIndex);
+          patchDebugLog('Пиковый K/D: kd=' + kd + ' зона=' + zoneName);
+            } catch(e) {
+              patchDebugLog('Пиковый K/D: ошибка: ' + (e && e.message ? e.message : String(e)));
+            }
+          };
+
+          window.__patch.patchKdScale();
+
         } catch(e) {
-          patchDebugLog('Пиковый K/D: ошибка: ' + (e && e.message ? e.message : String(e)));
+          patchDebugLog('Пиковый K/D: общая ошибка инициализации: ' + (e && e.message ? e.message : String(e)));
         }
-      };
-
-      window.__patch.patchKdScale();
-
-    } catch(e) {
-      patchDebugLog('Пиковый K/D: ошибка инициализации: ' + (e && e.message ? e.message : String(e)));
-    }
-  })();
+      })();
 
   // ===== Запуск при изменении DOM профиля =====
   (function() {
@@ -553,7 +657,6 @@
       function schedule() {
         if (timer) clearTimeout(timer);
         timer = setTimeout(function() {
-          // все модули сами проверяют dataset, поэтому можно вызывать повторно
           try { window.__patch.patchPeakElo && window.__patch.patchPeakElo(); } catch(e) {}
           try { window.__patch.patchTimeFlare && window.__patch.patchTimeFlare(); } catch(e) {}
           try { window.__patch.patchKdScale && window.__patch.patchKdScale(); } catch(e) {}
