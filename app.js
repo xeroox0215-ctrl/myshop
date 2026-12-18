@@ -4200,16 +4200,20 @@ function patchStageScreen(screenName, m) {
 }
 function startStagePoll(screenName) {
   if (_stagePoll) clearInterval(_stagePoll);
+  let backoff = 0;
+  const backoffs = [1000, 2000, 5000, 10000];
   // НЕ сбрасываем state._stageSig: иначе первый же тик после каждого рендера рендерит снова (цикл мигания)
-  _stagePoll = setInterval(async () => {
-    if (state.currentScreen !== screenName) { clearInterval(_stagePoll); _stagePoll = null; return; }
-    if (document.hidden) return; // опрос только на открытом экране
-    try {
-      const {body} = await api('GET', '/api/match/state' + (state.currentMatchId ? '?match_id=' + state.currentMatchId : '?active=1'));
-      if (!body || !body.ok || !body.match) return;
-      const m = body.match;
-      state.currentMatchId = m.id;
-      if (m.status === 'running' && m.started_at) {
+  function tick() {
+    if (state.currentScreen !== screenName) { _stagePoll = null; return; }
+    if (document.hidden) { _stagePoll = setTimeout(tick, 2500); return; } // опрос только на открытом экране
+    (async () => {
+      try {
+        const {body} = await api('GET', '/api/match/state' + (state.currentMatchId ? '?match_id=' + state.currentMatchId : '?active=1'));
+        if (!body || !body.ok || !body.match) { throw new Error('no match'); }
+        const m = body.match;
+        state.currentMatchId = m.id;
+        backoff = 0; // succès — сброс бэкоффа
+        if (m.status === 'running' && m.started_at) {
         const _key = m.id + ':' + m.started_at;
         if (state._startedShownFor !== _key && state._skipStartFor !== m.id) {
           state._startedShownFor = _key;
@@ -4221,6 +4225,7 @@ function startStagePoll(screenName) {
           _det.textContent = 'Матч #' + m.id + ' · ' + (m.map || '—') + '\nВаша сторона: ' + _mySide + '\nКод сервера: ' + (m.room_code || '—');
           _body.appendChild(_det);
           showSheet({ title: 'Матч начался', bodyEl: _body, confirmLabel: 'Вернуться в матч', cancelLabel: null, onConfirm: (c2) => { c2(); } });
+          }
         }
       }
       if (m.status === 'cancelled' && state._cancelShownFor !== m.id) {
@@ -4231,22 +4236,28 @@ function startStagePoll(screenName) {
         else if (cr.indexOf('helper_cancel') === 0) txt = 'Матч отменён по вердикту хелперов. Причина: ' + cr.slice(16) + '. Думаете, это ошибка? Вы можете это обжаловать в поддержке.';
         else if (cr === 'no_confirm') txt = 'Матч отменён: не все подтвердили участие.';
         showSheet({ title: 'Матч отменён', text: txt, confirmLabel: 'Вернуться в главное меню', cancelLabel: null, modal: true, onConfirm: (c2) => { c2(); state.myMatch = null; showScreen('home'); } });
+        _stagePoll = setTimeout(tick, 2500);
         return;
       }
       const nxt = matchNextScreen(m);
-      if (nxt && nxt !== screenName) { showScreen(nxt); return; }
-      const sig = stageSig(m);
-      if (state._stageSig === null) { state._stageSig = sig; return; } // первый ответ только запоминаем: рендер уже сделал экран
-      if (sig !== state._stageSig) {
-        state._stageSig = sig;
-        if (patchStageScreen(screenName, m)) return; // изменились только тексты/классы — без перерисовки
+        if (nxt && nxt !== screenName) { showScreen(nxt); _stagePoll = setTimeout(tick, 2500); return; }
+        const sig = stageSig(m);
+        if (state._stageSig === null) { state._stageSig = sig; _stagePoll = setTimeout(tick, 2500); return; }
+        if (sig !== state._stageSig) {
+          state._stageSig = sig;
+          if (patchStageScreen(screenName, m)) { _stagePoll = setTimeout(tick, 2500); return; }
         const saved = captureViewState();
         await (SCREEN_RENDERERS[screenName] && SCREEN_RENDERERS[screenName]());
         restoreViewState(saved);
       }
       tickCountdowns();
-    } catch(e){}
-  }, 2500);
+      } catch(e) {
+        backoff = Math.min(backoff + 1, backoffs.length - 1);
+      }
+      _stagePoll = setTimeout(tick, backoffs[backoff]);
+    })();
+  }
+  _stagePoll = setTimeout(tick, 2500);
 }
 async function fetchMyMatch() {
   try {
@@ -4466,7 +4477,8 @@ SCREEN_RENDERERS.mapvote = async function () {
     c.appendChild(voteAvatarsEl(((m.vote_map_team || 1) === 2 ? (m.teams_detail || {}).team2 : (m.teams_detail || {}).team1), m.map_votes || {}, mn));
     c.addEventListener('click', async () => {
       if (myTeam !== (m.vote_map_team || 1)) { toast('Карту выбирает команда ' + (m.vote_map_team || 1)); return; }
-      try { const r = await api('POST', '/api/match/vote_map', {match_id: m.id, map: mn}); if (r.status === 200 && r.body.ok) SCREEN_RENDERERS.mapvote(); else toastError(r.body); } catch(e){ toast('Ошибка соединения'); }
+      c.style.opacity = '0.5'; c.style.pointerEvents = 'none';
+      try { const r = await api('POST', '/api/match/vote_map', {match_id: m.id, map: mn}); if (r.status === 200 && r.body.ok) SCREEN_RENDERERS.mapvote(); else { toastError(r.body); c.style.opacity = ''; c.style.pointerEvents = ''; } } catch(e){ toast('Ошибка соединения'); c.style.opacity = ''; c.style.pointerEvents = ''; }
     });
     grid.appendChild(c);
   });
@@ -4521,7 +4533,8 @@ SCREEN_RENDERERS.side = async function () {
       const _myT = myTeamOf(m);
       const _sideTeam = (m.vote_map_team || 1) === 1 ? 2 : 1;
       if (_myT && _myT !== _sideTeam) { toast('Сторону выбирает команда ' + _sideTeam); return; }
-      try { const r = await api('POST', '/api/match/vote_side', {match_id: m.id, side}); if (r.status === 200 && r.body.ok) SCREEN_RENDERERS.side(); else toastError(r.body); } catch(e){ toast('Ошибка соединения'); }
+      c.style.opacity = '0.5'; c.style.pointerEvents = 'none';
+      try { const r = await api('POST', '/api/match/vote_side', {match_id: m.id, side}); if (r.status === 200 && r.body.ok) SCREEN_RENDERERS.side(); else { toastError(r.body); c.style.opacity = ''; c.style.pointerEvents = ''; } } catch(e){ toast('Ошибка соединения'); c.style.opacity = ''; c.style.pointerEvents = ''; }
     });
     wrap.appendChild(c);
   });
