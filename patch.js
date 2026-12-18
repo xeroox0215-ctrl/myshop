@@ -113,10 +113,8 @@
         wrap.id = 'patch-peak-elo-graph';
         wrap.style.cssText = 'margin-top:10px;display:flex;flex-direction:column;gap:8px';
 
-        // Скрываем старый текст про шкалу только если график реально нарисован
-        if (!error && items && items.length >= 2) {
-          patchHideOldPeakEloText(sheet);
-        }
+        // Скрываем старый текст про шкалу всегда, когда панель найдена
+        patchHideOldPeakEloText(sheet);
 
         if (error) {
           var errWrap = document.createElement('div');
@@ -627,6 +625,12 @@
           var scaleWrap = document.createElement('div');
           scaleWrap.id = 'patch-kd-scale';
           scaleWrap.style.cssText = 'margin-top:10px;display:flex;flex-direction:column;gap:8px';
+
+          // Крупное число K/D в заголовке панели
+          var kdBig = document.createElement('div');
+          kdBig.style.cssText = 'font-family:var(--font-num);font-weight:900;font-size:32px;color:var(--text);text-align:center';
+          kdBig.textContent = kd > 0 ? kd.toFixed(2) : '—';
+          scaleWrap.appendChild(kdBig);
 
           var bar = document.createElement('div');
           bar.style.cssText = 'display:flex;height:12px;border-radius:6px;overflow:hidden;background:rgba(255,255,255,.08)';
