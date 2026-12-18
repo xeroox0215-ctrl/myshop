@@ -744,7 +744,7 @@ def rate_limit(key, window_sec, max_count):
 # ---- blueprint ----
 bp = Blueprint("flare", __name__)
 
-CODE_VERSION = "v35"
+CODE_VERSION = "v36"
 
 
 @bp.route("/api/version")
@@ -2111,7 +2111,14 @@ def me_history():
     if tid == "demo":
         return _json(True, items=[])
     db = get_db()
-    rows = db.execute("SELECT * FROM matches WHERE status='finished' ORDER BY id DESC LIMIT 80").fetchall()
+    # Берём только матчи этого игрока (раньше LIMIT 80 применялся ко всем игрокам и резал историю).
+    rows = db.execute(
+        "SELECT * FROM matches m WHERE m.status='finished' AND ("
+        "EXISTS (SELECT 1 FROM match_players mp WHERE mp.match_id=m.id AND mp.user_id=?) OR "
+        "EXISTS (SELECT 1 FROM elo_log el WHERE el.match_id=m.id AND el.user_id=?)"
+        ") ORDER BY m.id DESC LIMIT 80",
+        (tid, tid),
+    ).fetchall()
     items = []
     for m in rows:
         try:
@@ -2120,13 +2127,29 @@ def me_history():
         except Exception:
             continue
         team = 1 if tid in t1 else (2 if tid in t2 else None)
+        mp = db.execute("SELECT team,kills,deaths FROM match_players WHERE match_id=? AND user_id=?", (m["id"], tid)).fetchone()
         if team is None:
-            continue
-        delta = db.execute("SELECT COALESCE(SUM(delta),0) s FROM elo_log WHERE match_id=? AND user_id=?", (m["id"], tid)).fetchone()["s"]
+            if not mp:
+                continue
+            team = mp["team"]
+        logs = db.execute(
+            "SELECT delta,before_elo,after_elo FROM elo_log WHERE match_id=? AND user_id=? ORDER BY id",
+            (m["id"], tid),
+        ).fetchall()
+        delta = sum((lg["delta"] or 0) for lg in logs)
+        after_elo = logs[-1]["after_elo"] if logs and logs[-1]["after_elo"] is not None else None
+        before_elo = logs[0]["before_elo"] if logs and logs[0]["before_elo"] is not None else None
         won = None
         if m["winner_team"] in (1, 2, "1", "2"):
             won = int(m["winner_team"]) == team
-        items.append({"id": m["id"], "mode": m["mode"], "map": m["map"], "is_test": bool(m["is_test"]), "won": won, "elo_delta": delta, "finished_at": m["created_at"]})
+        items.append({
+            "id": m["id"], "mode": m["mode"], "map": m["map"], "is_test": bool(m["is_test"]),
+            "won": won, "elo_delta": delta,
+            "elo_before": before_elo, "after_elo": after_elo,
+            "kills": (mp["kills"] if mp and mp["kills"] is not None else None),
+            "deaths": (mp["deaths"] if mp and mp["deaths"] is not None else None),
+            "finished_at": m["created_at"],
+        })
     return _json(True, items=items)
 
 
