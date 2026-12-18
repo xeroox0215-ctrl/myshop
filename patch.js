@@ -77,6 +77,23 @@
     }
   }
 
+  // Удалить все старые элементы дочерние sheet (кроме заголовка)
+  function patchClearSheet(sheet) {
+    if (!sheet) return 0;
+    var removed = 0;
+    var children = sheet.children;
+    for (var ci = children.length - 1; ci >= 1; ci--) {
+      var child = children[ci];
+      var isPatchEl = child.id && String(child.id).indexOf('patch-') === 0;
+      var isPatchClass = child.className && String(child.className).indexOf('patch-') === 0;
+      if (!isPatchEl && !isPatchClass) {
+        child.remove();
+        removed++;
+      }
+    }
+    return removed;
+  }
+
   // Скрыть старый текст Peak ELO
   function patchHideOldPeakEloText(sheet) {
     if (!sheet) return;
@@ -428,18 +445,8 @@
           if (!sheet) return;
           patchInfo.timeFlare.found = true;
 
-          // Удалить все старые элементы дочерние sheet (кроме заголовка) — прямо из DOM
-          var removed = 0;
-          var children = sheet.children;
-          for (var ci = children.length - 1; ci >= 1; ci--) {
-            var child = children[ci];
-            var isPatchEl = child.id && String(child.id).indexOf('patch-') === 0;
-            var isPatchClass = child.className && String(child.className).indexOf('patch-') === 0;
-            if (!isPatchEl && !isPatchClass) {
-              child.remove();
-              removed++;
-            }
-          }
+          // Удалить все старые элементы дочерние sheet (кроме заголовка)
+          var removed = patchClearSheet(sheet);
 
           // Данные
           var su = state.user || {};
@@ -600,15 +607,7 @@
           patchInfo.peakKd.found = true;
 
           // Удалить старые элементы
-          var children = sheet.children;
-          for (var ci = children.length - 1; ci >= 1; ci--) {
-            var child = children[ci];
-            var isPatchEl = child.id && String(child.id).indexOf('patch-') === 0;
-            var isPatchClass = child.className && String(child.className).indexOf('patch-') === 0;
-            if (!isPatchEl && !isPatchClass) {
-              child.remove();
-            }
-          }
+          patchClearSheet(sheet);
 
           var su = state.user || {};
           var kd = Math.round((su.kd != null ? su.kd : 0) * 100) / 100;
