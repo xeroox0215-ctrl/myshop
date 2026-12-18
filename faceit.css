@@ -787,3 +787,17 @@ span[style*="linear-gradient(90deg,var(--accent)"], .prog-fill { position: relat
 .chips { gap: 6px; background: transparent; border: none; padding: 0; }
 .chips .chip { background: rgba(255,255,255,.04); border-radius: 14px; }
 .chips .chip.active { background: linear-gradient(135deg, #FF9A1F, #FF3B1F); }
+
+/* ========== FX-стили для профиля (блоки Время на Фларе / Пиковый ELO / Пиковый K/D) ========== */
+@keyframes fxDiamondPulse {
+  0%, 100% { opacity: 1; transform: rotate(45deg) scale(1); }
+  50% { opacity: 0.6; transform: rotate(45deg) scale(1.15); }
+}
+.fx-diamond-done {
+  fill: #FFD966 !important;
+  stroke: #FFD966 !important;
+}
+.fx-diamond-future {
+  fill: transparent !important;
+  stroke: rgba(255,255,255,.25) !important;
+}
