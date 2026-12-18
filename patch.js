@@ -33,6 +33,34 @@
     box.style.display = 'block';
   }
 
+  // Рендер структурированного состояния для debug-плашки
+  function patchDebugRender() {
+    if (!patchDebug) return;
+    var box = document.getElementById('patch-debug-box');
+    if (!box) return;
+    // Удалим старую сводку если есть
+    var old = box.querySelector('.patch-debug-summary');
+    if (old) old.remove();
+    var lines = [];
+    lines.push('=== ПЛАТЧИ ПРОФИЛЯ (debug) ===');
+    lines.push('Время на Flare: ' + (patchInfo.timeFlare.found ? 'найдено' : 'не найдено') +
+      ', часы=' + patchInfo.timeFlare.hours + ', скрыто_элементов=' + patchInfo.timeFlare.removed);
+    lines.push('Пиковый ELO: ' + (patchInfo.peakElo.found ? 'найдено' : 'не найдено') +
+      ', статус=' + patchInfo.peakElo.status + ', матчей=' + patchInfo.peakElo.matches +
+      (patchInfo.peakElo.error ? ', ошибка=' + patchInfo.peakElo.error : ''));
+    lines.push('Пиковый K/D: ' + (patchInfo.peakKd.found ? 'найдено' : 'не найдено') +
+      ', K/D=' + patchInfo.peakKd.kd);
+    lines.push('История матчей: ' + (patchInfo.history.loaded ? 'загружена' : 'не загружена') +
+      ', предметов=' + patchInfo.history.items +
+      (patchInfo.history.error ? ', ошибка=' + patchInfo.history.error : ''));
+    var summary = document.createElement('div');
+    summary.className = 'patch-debug-summary';
+    summary.style.cssText = 'margin:4px 0;padding:6px 8px;background:rgba(255,170,42,.15);border:1px solid var(--amber);border-radius:8px;font-size:11px;line-height:1.4';
+    summary.textContent = lines.join('\n');
+    box.insertBefore(summary, box.firstChild);
+    box.style.display = 'block';
+  }
+
   // Найти панель (sheet) по заголовку внутри #screen-profile
   function patchFindSheetByTitle(title) {
     try {
@@ -59,11 +87,18 @@
     for (var i = 0; i < divs.length; i++) {
       var txt = (divs[i].textContent || '').trim();
       if (txt.indexOf('шкала удерживается') >= 0 || txt.indexOf('до пика ') === 0) {
-        divs[i].style.display = 'none';
         divs[i].dataset.patchHidden = 'true';
       }
     }
   }
+
+  // Состояние для debug-плашки
+  var patchInfo = {
+    timeFlare: { found: false, hours: 0, removed: 0 },
+    peakElo: { found: false, matches: 0, error: null, status: null },
+    peakKd: { found: false, kd: 0 },
+    history: { loaded: false, items: 0, error: null }
+  };
 
   // ===== Этап 4: «Пиковый ELO» — добавить график к существующей панели =====
   (function() {
@@ -328,8 +363,10 @@
         try {
           var sheet = patchFindSheetByTitle('Пиковый ELO');
           if (!sheet) return;
+          if (!sheet.isConnected) return;
           if (sheet.dataset.patchPeakElo === 'done') return;
-          if (sheet.dataset.patchPeakElo === 'loading') return;
+
+          patchInfo.peakElo.found = true;
 
           var su = state.user || {};
           var peak = su.peakElo || su.elo || 0;
@@ -341,23 +378,36 @@
             return;
           }
 
-          sheet.dataset.patchPeakElo = 'loading';
-
           api('GET', '/api/me/history', null).then(function(res) {
             var items = [];
             var error = null;
+            var status = res && res.status;
             if (res && res.status === 200 && res.body && res.body.ok) {
               items = res.body.items || [];
             } else {
-              error = 'HTTP ' + (res && res.status) + ': ' + (res && res.body && res.body.error ? res.body.error : 'unknown');
+              error = 'HTTP ' + status + ': ' + (res && res.body && res.body.error ? res.body.error : 'unknown');
             }
             patchRenderPeakEloGraph(sheet, items, error);
             sheet.dataset.patchPeakElo = error ? 'error' : 'done';
-            patchDebugLog('Пиковый ELO: URL=/api/me/history status=' + (res && res.status) + ' матчей=' + items.length + (error ? ' ошибка=' + error : ''));
+            patchInfo.peakElo.matches = items.length;
+            patchInfo.peakElo.error = error;
+            patchInfo.peakElo.status = status;
+            patchInfo.history.loaded = true;
+            patchInfo.history.items = items.length;
+            patchInfo.history.error = error;
+            patchDebugLog('Пиковый ELO: URL=/api/me/history status=' + status + ' матчей=' + items.length + (error ? ' ошибка=' + error : ''));
+            patchDebugRender();
           }).catch(function(e) {
-            patchRenderPeakEloGraph(sheet, [], e && e.message ? e.message : String(e));
+            var msg = e && e.message ? e.message : String(e);
+            patchRenderPeakEloGraph(sheet, [], msg);
             sheet.dataset.patchPeakElo = 'error';
-            patchDebugLog('Пиковый ELO: ошибка загрузки истории: ' + (e && e.message ? e.message : String(e)));
+            patchInfo.peakElo.error = msg;
+            patchInfo.peakElo.status = null;
+            patchInfo.history.loaded = true;
+            patchInfo.history.items = 0;
+            patchInfo.history.error = msg;
+            patchDebugLog('Пиковый ELO: ошибка загрузки истории: ' + msg);
+            patchDebugRender();
           });
         } catch(e) {
           patchDebugLog('Пиковый ELO: исключение: ' + (e && e.message ? e.message : String(e)));
@@ -378,52 +428,62 @@
           if (!sheet) return;
           if (sheet.dataset.patchTimeFlare === 'done') return;
 
-          // ---------- Скрыть старые элементы (удаляем из DOM, а не просто скрываем) ----------
+          // ---------- Скрыть старые элементы (через data-patch-hidden, CSS делает display:none) ----------
           var removed = 0;
 
-          // 1. Шкала прогресса (div с position:relative и height:10px в инлайсном стиле)
-          var oldScale = sheet.querySelector('div[style*="position:relative"][style*="height:10px"]');
-          if (oldScale) { oldScale.remove(); removed++; }
+          function hideOld(el) {
+            if (el && !el.dataset.patchHidden) {
+              el.dataset.patchHidden = 'true';
+              removed++;
+            }
+          }
+
+          // 1. Шкала прогресса — ищем по 높이 10px (надёжнее, чем позиция)
+          var oldScale = sheet.querySelector('div[style*="height:10px"]');
+          hideOld(oldScale);
 
           // 2. Капли/огни (класс .ember)
           var embers = sheet.querySelectorAll('.ember');
-          for (var e = 0; e < embers.length; e++) { embers[e].remove(); removed++; }
+          for (var e = 0; e < embers.length; e++) { hideOld(embers[e]); }
 
-          // 3. Засечки на старой шкале (span с position:absolute и left:%)
-          var oldTicks = sheet.querySelectorAll('span[style*="position:absolute"][style*="left:"]');
-          for (var t = 0; t < oldTicks.length; t++) { oldTicks[t].remove(); removed++; }
+          // 3. Засечки на старой шкале — span с left:% в инлайсном стиле
+          var oldTicks = sheet.querySelectorAll('span[style*="left:"]');
+          for (var t = 0; t < oldTicks.length; t++) { hideOld(oldTicks[t]); }
 
-          // 4. Старые метки вех (span с текстом "24ч", "42ч", ...)
+          // 4. Старые метки вех — span с текстом "24ч", "42ч" и т.д.
           var oldLabels = sheet.querySelectorAll('span');
           for (var l = oldLabels.length - 1; l >= 0; l--) {
             var t = (oldLabels[l].textContent || '').trim();
-            if (/^\d{2}ч$/.test(t)) { oldLabels[l].remove(); removed++; }
+            if (/^\d{2}ч$/.test(t)) { hideOld(oldLabels[l]); }
           }
 
           // 5. Контейнер тиков (flex-контейнер с метками вех)
-          var ticksContainer = sheet.querySelector('div[style*="justify-content:space-between"][style*="font-size:10px"]');
-          if (ticksContainer) { ticksContainer.remove(); removed++; }
+          var ticksContainer = sheet.querySelector('div[style*="justify-content:space-between"]');
+          hideOld(ticksContainer);
 
-          // 6. Старая подсказка "До N ч: X ч" или "Все вехи пройдены" (по тексту, ищем среди div)
+          // 6. Старая подсказка "До N ч: X ч" или "Все вехи пройдены" (по тексту, среди div)
           var allDivs = sheet.querySelectorAll('div');
           for (var d = allDivs.length - 1; d >= 0; d--) {
             var txt = (allDivs[d].textContent || '').trim();
             if ((txt.indexOf('До ') === 0 && txt.indexOf('ч') > 0) || txt === 'Все вехи пройдены') {
-              // Не удаляем если это наш новый hint (у него класс patch-time-hint)
               if (!allDivs[d].classList.contains('patch-time-hint')) {
-                allDivs[d].remove(); removed++;
+                hideOld(allDivs[d]);
               }
             }
           }
 
+          patchInfo.timeFlare.found = true;
+          patchInfo.timeFlare.removed = removed;
+
           patchDebugLog('Время на Flare: найдено=' + !!sheet +
-            ' удалено_элементов=' + removed);
+            ' скрыто_элементов=' + removed);
 
           // ---------- Данные ----------
           var su = state.user || {};
           // Часы из того же источника, что и в app.js openTimePanel
           var hoursRaw = su.playHours != null ? su.playHours : (su.playDays || 0) * 24;
           var hours = Math.floor(hoursRaw); // округляем до целых вниз
+          patchInfo.timeFlare.hours = hours;
           var milestones = [24, 42, 62, 72, 82, 100];
 
           // Удалить предыдущую версию патча, если была
@@ -553,8 +613,10 @@
           sheet.appendChild(scaleWrap);
           sheet.dataset.patchTimeFlare = 'done';
           patchDebugLog('Время на Flare: часы=' + hours + ' (raw=' + hoursRaw + ') след_веха=' + nextMilestone);
+          patchDebugRender();
         } catch(e) {
           patchDebugLog('Время на Flare: ошибка: ' + (e && e.message ? e.message : String(e)));
+          patchDebugRender();
         }
       };
 
@@ -635,9 +697,13 @@
 
           sheet.appendChild(scaleWrap);
           sheet.dataset.patchKd = 'done';
+          patchInfo.peakKd.found = true;
+          patchInfo.peakKd.kd = kd;
           patchDebugLog('Пиковый K/D: kd=' + kd + ' зона=' + zoneName);
+          patchDebugRender();
         } catch(e) {
           patchDebugLog('Пиковый K/D: ошибка: ' + (e && e.message ? e.message : String(e)));
+          patchDebugRender();
         }
       };
 

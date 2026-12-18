@@ -318,3 +318,17 @@
   font-size: 13px !important;
   cursor: pointer !important;
 }
+
+/* ---------- Тост: переместить над шапкой, не перекрывать контент ---------- */
+#toast, .toast {
+  bottom: auto !important;
+  top: calc(env(safe-area-inset-top, 0px) + 76px) !important;
+  left: 50% !important;
+  transform: translateX(-50%) !important;
+  z-index: 2000 !important;
+}
+
+/* ---------- Скрытие старых элементов профиля (данные помечаются data-patch-hidden) ---------- */
+[data-patch-hidden="true"] {
+  display: none !important;
+}
