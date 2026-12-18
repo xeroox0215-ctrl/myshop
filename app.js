@@ -644,21 +644,24 @@ function openTimePanel(mount) {
     header.appendChild(hint);
     sheet.appendChild(header);
 
-    // Шкала: высота 14px, заливка до процента, остаток #2b2622
+    // Время на Фларе: круглый прогресс-кольцо
     const pct = Math.min(100, Math.floor(hours / 100 * 100));
-    const scaleWrap = el('div','');
-    scaleWrap.style.cssText = 'position:relative;height:14px;margin-top:16px;overflow:hidden;background:#1a181c;';
-    const scaleFill = el('div','');
-    scaleFill.style.cssText = 'position:absolute;left:0;top:0;bottom:0;width:' + pct + '%;background:linear-gradient(90deg,#ffd27a,#e58a24);';
-    scaleWrap.appendChild(scaleFill);
-    sheet.appendChild(scaleWrap);
-
-    // Засечки внутри шкалы: 24/42/62/72/82%
-    [24, 42, 62, 72, 82].forEach(function(p) {
-      const tick = el('div','');
-      tick.style.cssText = 'position:absolute;top:0;bottom:0;width:2px;background:#0b0b0f;left:' + p + '%;';
-      scaleWrap.appendChild(tick);
-    });
+    const ringWrap = el('div','fx-time-ring-wrap');
+    const ringSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    ringSvg.setAttribute('class','fx-time-ring-svg');
+    ringSvg.setAttribute('viewBox','0 0 100 100');
+    const ringBg = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+    ringBg.setAttribute('class','fx-time-ring-bg'); ringBg.setAttribute('cx','50'); ringBg.setAttribute('cy','50'); ringBg.setAttribute('r','40');
+    const ringFg = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+    ringFg.setAttribute('class','fx-time-ring-fg'); ringFg.setAttribute('cx','50'); ringFg.setAttribute('cy','50'); ringFg.setAttribute('r','40');
+    ringSvg.appendChild(ringBg); ringSvg.appendChild(ringFg);
+    ringWrap.appendChild(ringSvg);
+    const ringLabel = el('div','fx-time-ring-label');
+    const ringBig = el('div','fx-time-ring-big'); ringBig.textContent = Math.floor(hours);
+    const ringUnit = el('div','fx-time-ring-unit'); ringUnit.textContent = 'ч';
+    ringLabel.appendChild(ringBig); ringLabel.appendChild(ringUnit);
+    ringWrap.appendChild(ringLabel);
+    sheet.appendChild(ringWrap);
 
     // Сетка вех: 6 колонок, ромбы 28×28
     const grid = el('div','');
@@ -873,22 +876,30 @@ function openPeakEloPanel(mount) {
       // X координата: от 8 до 292
       function xFor(idx) { return 8 + (idx / lastIndex) * 284; }
 
-      // Область после пика (красная 7%)
-      if (peakIndex < lastIndex) {
-        const area = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-        let d = 'M ' + xFor(peakIndex) + ' 120 L ';
-        const afterPts = pts2.slice(peakIndex);
-        afterPts.forEach(function(p, idx) {
-          var x = xFor(peakIndex + idx);
-          var y = yFor(p.eloAfter);
-          d += x + ' ' + y + ' ';
-        });
-        d += '300 120 Z';
-        area.setAttribute('d', d);
-        area.setAttribute('fill', 'rgba(255, 77, 77, 0.07)');
-        area.setAttribute('stroke', 'none');
-        svg.appendChild(area);
+      // Градиент для зоны под линией (янтарный → прозрачный)
+      const defs = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
+      const grad = document.createElementNS('http://www.w3.org/2000/svg', 'linearGradient');
+      grad.setAttribute('id', 'fx-elo-area-grad');
+      grad.setAttribute('x1', '0'); grad.setAttribute('y1', '0'); grad.setAttribute('x2', '0'); grad.setAttribute('y2', '1');
+      const gStop1 = document.createElementNS('http://www.w3.org/2000/svg', 'stop');
+      gStop1.setAttribute('offset', '0%'); gStop1.setAttribute('stop-color', '#ffd27a'); gStop1.setAttribute('stop-opacity', '.25');
+      const gStop2 = document.createElementNS('http://www.w3.org/2000/svg', 'stop');
+      gStop2.setAttribute('offset', '100%'); gStop2.setAttribute('stop-color', '#ffd27a'); gStop2.setAttribute('stop-opacity', '0');
+      grad.appendChild(gStop1); grad.appendChild(gStop2); defs.appendChild(grad);
+      svg.appendChild(defs);
+
+      // Зона под линией: заполнение градиентом до дна графика
+      const areaPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      let ad = '';
+      for (let i = 0; i <= lastIndex; i++) {
+        const p = pts2[i];
+        ad += (i === 0 ? 'M' : 'L') + ' ' + xFor(i) + ' ' + yFor(p.eloAfter) + ' ';
       }
+      ad += 'L ' + xFor(lastIndex) + ' 120 L ' + xFor(0) + ' 120 Z';
+      areaPath.setAttribute('d', ad);
+      areaPath.setAttribute('fill', 'url(#fx-elo-area-grad)');
+      areaPath.setAttribute('stroke', 'none');
+      svg.appendChild(areaPath);
 
       // Линия: янтарная до пика, красная после
       const line = document.createElementNS('http://www.w3.org/2000/svg', 'path');
@@ -900,9 +911,12 @@ function openPeakEloPanel(mount) {
       line.setAttribute('d', ld);
       line.setAttribute('fill', 'none');
       line.setAttribute('stroke', '#ffd27a');
-      line.setAttribute('stroke-width', '2.2');
+      line.setAttribute('stroke-width', '2.5');
       line.setAttribute('stroke-linecap', 'round');
       line.setAttribute('stroke-linejoin', 'round');
+      line.setAttribute('stroke-dasharray', '1000');
+      line.setAttribute('stroke-dashoffset', '1000');
+      line.style.animation = 'fxDrawLine 1.2s ' + (0.2 + lastIndex * 0.02) + 's var(--ease) forwards';
       svg.appendChild(line);
 
       // Красный отрезок после пика
@@ -916,11 +930,40 @@ function openPeakEloPanel(mount) {
         redLine.setAttribute('d', rd);
         redLine.setAttribute('fill', 'none');
         redLine.setAttribute('stroke', '#FF4D4D');
-        redLine.setAttribute('stroke-width', '2.2');
+        redLine.setAttribute('stroke-width', '2.5');
         redLine.setAttribute('stroke-linecap', 'round');
         redLine.setAttribute('stroke-linejoin', 'round');
+        redLine.setAttribute('stroke-dasharray', '1000');
+        redLine.setAttribute('stroke-dashoffset', '1000');
+        redLine.style.animation = 'fxDrawLine 1.2s ' + (0.2 + lastIndex * 0.02) + 's var(--ease) forwards';
         svg.appendChild(redLine);
       }
+
+      // Точки: только у пика и первого падения
+      const markIndices = [peakIndex];
+      if (firstLossIndex != null && firstLossIndex !== peakIndex) markIndices.push(firstLossIndex);
+      markIndices.forEach(function(mIdx) {
+        const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        circle.setAttribute('cx', xFor(mIdx));
+        circle.setAttribute('cy', yFor(pts2[mIdx].eloAfter));
+        circle.setAttribute('r', '0');
+        circle.setAttribute('fill', mIdx === peakIndex ? rc : '#FF4D4D');
+        circle.setAttribute('stroke', '#fff');
+        circle.setAttribute('stroke-width', '1.5');
+        circle.style.animation = 'fxStaggerPoint 0.5s ' + (1.0 + mIdx * 0.03) + 's var(--ease) forwards';
+        svg.appendChild(circle);
+      });
+
+      // Пульсация текущего значения (последняя точка)
+      const curDot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      curDot.setAttribute('cx', xFor(lastIndex));
+      curDot.setAttribute('cy', yFor(pts2[lastIndex].eloAfter));
+      curDot.setAttribute('r', '4');
+      curDot.setAttribute('fill', '#fff');
+      curDot.setAttribute('stroke', '#ffd27a');
+      curDot.setAttribute('stroke-width', '2');
+      curDot.style.animation = 'fxPulseDot 2s ease-in-out infinite';
+      svg.appendChild(curDot);
 
       // Динамический слой: пунктирная линия + маркеры пика и выбранного матча
       const dyn = document.createElementNS('http://www.w3.org/2000/svg', 'g');
@@ -1210,38 +1253,70 @@ function openKdPanel(mount) {
     headRow.appendChild(statusBox);
     sheet.appendChild(headRow);
 
-    // Шкала из 6 сегментов: высота 12px, промежуток 3px
-    const scaleWrap = el('div','');
-    scaleWrap.style.cssText = 'display:flex;align-items:center;gap:3px;margin-top:14px;margin-bottom:8px';
-    const totalSegments = zones.length;
-    const segFlex = 1 / totalSegments;
-    zones.forEach(function(z, i) {
-      var seg = el('div','');
-      seg.style.cssText = 'flex:' + segFlex + ';height:12px;background:' + z.color + ';border-radius:2px';
-      if (kd < parseFloat(z.label) + (i === zones.length - 1 ? 1 : 0)) {
-        seg.style.opacity = '0.25';
-      }
-      scaleWrap.appendChild(seg);
-    });
-    sheet.appendChild(scaleWrap);
+    // Шкала K/D: интерактивный SVG с зонами и маркером пикового значения
+    const kdScaleWrap = el('div','');
+    kdScaleWrap.style.cssText = 'margin-top:14px;margin-bottom:8px;';
+    const kdSvgNS = 'http://www.w3.org/2000/svg';
+    const kdSvg = document.createElementNS(kdSvgNS, 'svg');
+    kdSvg.setAttribute('width','100%');
+    kdSvg.setAttribute('height','60');
+    kdSvg.setAttribute('viewBox','0 0 300 60');
+    kdSvg.style.cssText = 'display:block;width:100%;height:60px;';
 
-    // Подписи сегментов
-    const labels = el('div','');
-    labels.style.cssText = 'display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-bottom:6px';
-    zones.forEach(function(z) {
-      var lbl = el('span',''); lbl.textContent = z.label;
-      labels.appendChild(lbl);
-    });
-    sheet.appendChild(labels);
+    // Зоны K/D: 0.9–1.4+
+    const kdZones = [
+      { lo: 0.8, hi: 0.9, color: '#ff4d4d', label: '0.9' },
+      { lo: 0.9, hi: 1.0, color: '#ff8a3a', label: '1.0' },
+      { lo: 1.0, hi: 1.1, color: '#ffc34a', label: '1.1' },
+      { lo: 1.1, hi: 1.2, color: '#ff9a1f', label: '1.2' },
+      { lo: 1.2, hi: 1.3, color: '#ff6a3a', label: '1.3' },
+      { lo: 1.3, hi: 1.5, color: '#ff2a1f', label: '1.4+' }
+    ];
+    const zoneWidth = 300 / kdZones.length;
+    kdZones.forEach(function(z, i) {
+      const rect = document.createElementNS(kdSvgNS, 'rect');
+      rect.setAttribute('x', i * zoneWidth);
+      rect.setAttribute('y', '8');
+      rect.setAttribute('width', zoneWidth - 1);
+      rect.setAttribute('height', '12');
+      rect.setAttribute('fill', z.color);
+      rect.setAttribute('rx', '2');
+      rect.style.opacity = i < 5 ? '.35' : '.45';
+      kdSvg.appendChild(rect);
 
-    // Маркер над шкалой (треугольник вниз, белый)
-    var pct = (idx + 0.5) / zones.length * 100;
-    const markerWrap = el('div','');
-    markerWrap.style.cssText = 'position:relative;height:24px;margin-bottom:14px';
-    var marker = el('div','');
-    marker.style.cssText = 'position:absolute;left:' + pct + '%;transform:translateX(-50%);width:0;height:0;border-left:7px solid transparent;border-right:7px solid transparent;border-bottom:10px solid #FFFFFF;z-index:5';
-    markerWrap.appendChild(marker);
-    sheet.appendChild(markerWrap);
+      const lbl = document.createElementNS(kdSvgNS, 'text');
+      lbl.setAttribute('x', i * zoneWidth + (zoneWidth - 1) / 2);
+      lbl.setAttribute('y', '26');
+      lbl.setAttribute('text-anchor', 'middle');
+      lbl.setAttribute('font-size', '10');
+      lbl.setAttribute('fill', 'var(--muted)');
+      lbl.setAttribute('font-weight', '700');
+      lbl.textContent = z.label;
+      kdSvg.appendChild(lbl);
+    });
+
+    // Маркер пикового K/D на шкале
+    var kdPct = Math.max(0, Math.min(100, (kd - 0.8) / (1.5 - 0.8) * 100));
+    var kdX = kdPct / 100 * 300;
+    const kdMarker = document.createElementNS(kdSvgNS, 'line');
+    kdMarker.setAttribute('x1', kdX); kdMarker.setAttribute('y1', '0');
+    kdMarker.setAttribute('x2', kdX); kdMarker.setAttribute('y2', '60');
+    kdMarker.setAttribute('stroke', '#fff');
+    kdMarker.setAttribute('stroke-width', '2');
+    kdMarker.setAttribute('stroke-dasharray', '6 6');
+    kdSvg.appendChild(kdMarker);
+
+    const kdMarkerDot = document.createElementNS(kdSvgNS, 'circle');
+    kdMarkerDot.setAttribute('cx', kdX); kdMarkerDot.setAttribute('cy', '6');
+    kdMarkerDot.setAttribute('r', '4');
+    kdMarkerDot.setAttribute('fill', '#ffd27a');
+    kdMarkerDot.setAttribute('stroke', '#fff');
+    kdMarkerDot.setAttribute('stroke-width', '1.5');
+    kdMarkerDot.style.animation = 'fxPulseDot 2s ease-in-out infinite';
+    kdSvg.appendChild(kdMarkerDot);
+
+    kdScaleWrap.appendChild(kdSvg);
+    sheet.appendChild(kdScaleWrap);
 
     // Последний матч
     const matchRow = el('div','');
