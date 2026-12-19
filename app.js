@@ -3490,7 +3490,16 @@ SCREEN_RENDERERS.helper = async function () {
     const renderUsers = () => {
       fres.innerHTML = '';
       const items = state.helperUserResults || [];
-      if (!items.length) { fres.appendChild(emptyState(icon('user',32), 'Введите ник или ID и нажмите «Найти»')); return; }
+      if (!items.length) {
+        if (state.helperUserLoading) { fres.appendChild(el('div','func-search-status','Поиск игроков...')); return; }
+        if (state.helperUserSearched) {
+          const nf = el('div','func-search-empty','Ничего не найдено по запросу «' + (state.helperUserQuery || '') + '». Проверьте ник или ID.');
+          fres.appendChild(nf);
+          return;
+        }
+        fres.appendChild(emptyState(icon('user',32), 'Введите ник или ID и нажмите «Найти»'));
+        return;
+      }
       items.forEach(u => {
         const card = el('div','glass admin-card func-user','');
         const top = el('div','func-user-top');
@@ -3541,13 +3550,23 @@ SCREEN_RENDERERS.helper = async function () {
       const q = finp.value.trim();
       if (q.length < 2) { toast('Введите ник или ID (минимум 2 символа)'); return; }
       state.helperUserQuery = q;
+      state.helperUserLoading = true;
       fbtn.disabled = true;
+      fres.innerHTML = '';
+      fres.appendChild(el('div','func-search-status','Поиск игроков...'));
       try {
-        const {status, body} = await api('GET', '/api/users/search?q=' + encodeURIComponent(q));
-        if (status === 200 && body && body.ok) { state.helperUserResults = body.items || []; renderUsers(); }
-        else toastError(body);
-      } catch(e){ toast('Ошибка соединения'); }
+        const {status, body} = await api('GET', '/api/users/search?q=' + encodeURIComponent(q) + '&include_self=1');
+        if (status === 200 && body && body.ok) {
+          state.helperUserResults = body.items || [];
+          state.helperUserSearched = true;
+        } else {
+          state.helperUserResults = []; state.helperUserSearched = true;
+          toastError(body);
+        }
+      } catch(e){ state.helperUserResults = []; state.helperUserSearched = true; toast('Ошибка соединения'); }
+      state.helperUserLoading = false;
       fbtn.disabled = false;
+      renderUsers();
     });
     finp.addEventListener('keydown', (e) => { if (e.key === 'Enter') fbtn.click(); });
     renderUsers();
@@ -3651,8 +3670,12 @@ SCREEN_RENDERERS.helper = async function () {
         chspBox.appendChild(res);
         const renderChspUsers = () => {
           res.innerHTML = '';
+          if (state.chspSearchLoading) { res.appendChild(el('div','func-search-status','Поиск игроков...')); return; }
           const items = state.chspSearchResults || [];
-          if (!items.length) return;
+          if (!items.length) {
+            if (state.chspSearched) res.appendChild(el('div','func-search-empty','Ничего не найдено по запросу «' + (state.chspQuery || '') + '». Проверьте ник или ID.'));
+            return;
+          }
           items.forEach(u => {
             const card = el('div','glass admin-card chsp-pick','');
             const info = el('div','func-user-info');
@@ -3669,13 +3692,23 @@ SCREEN_RENDERERS.helper = async function () {
           const q = inp.value.trim();
           if (q.length < 2) { toast('Введите ник или ID (минимум 2 символа)'); return; }
           state.chspQuery = q;
+          state.chspSearchLoading = true;
           b.disabled = true;
+          res.innerHTML = '';
+          res.appendChild(el('div','func-search-status','Поиск игроков...'));
           try {
-            const {status, body} = await api('GET', '/api/users/search?q=' + encodeURIComponent(q));
-            if (status === 200 && body && body.ok) { state.chspSearchResults = body.items || []; renderChspUsers(); }
-            else toastError(body);
-          } catch(e){ toast('Ошибка соединения'); }
+            const {status, body} = await api('GET', '/api/users/search?q=' + encodeURIComponent(q) + '&include_self=1');
+            if (status === 200 && body && body.ok) {
+              state.chspSearchResults = body.items || [];
+              state.chspSearched = true;
+            } else {
+              state.chspSearchResults = []; state.chspSearched = true;
+              toastError(body);
+            }
+          } catch(e){ state.chspSearchResults = []; state.chspSearched = true; toast('Ошибка соединения'); }
+          state.chspSearchLoading = false;
           b.disabled = false;
+          renderChspUsers();
         });
         renderChspUsers();
       } else {
@@ -6264,7 +6297,7 @@ async function init() {
 }
 
 // защита от устаревшего кеша: сверяем версию клиента с сервером, при расхождении один раз перезагружаемся
-const CLIENT_VERSION = 'v37';
+const CLIENT_VERSION = 'v38';
 async function versionGate() {
   if (DEMO) return;
   try {

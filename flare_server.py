@@ -770,7 +770,7 @@ def rate_limit(key, window_sec, max_count):
 # ---- blueprint ----
 bp = Blueprint("flare", __name__)
 
-CODE_VERSION = "v37"
+CODE_VERSION = "v38"
 
 
 @bp.route("/api/version")
@@ -3523,7 +3523,7 @@ def dm_hide(tid_thread, mid):
 
 @bp.route("/api/users/search")
 def users_search():
-    """Поиск игрока для нового ЛС: ник / short_id / telegram_id. До 10 результатов, себя исключаем."""
+    """Поиск игрока: ник / short_id / telegram_id. До 10 результатов, себя исключаем (если не include_self=1)."""
     auth = _require_auth()
     if isinstance(auth[1], tuple):
         return auth[1]
@@ -3531,14 +3531,49 @@ def users_search():
     if tid == "demo":
         return _json(True, items=[])
     q = (request.args.get("q") or "").strip()
+    if q.startswith("@") or q.startswith("#"):
+        q = q[1:].strip()
     if len(q) < 2:
         return _json(True, items=[])
+    include_self = request.args.get("include_self") in ("1", "true", "yes")
     db = get_db()
+    cols = "telegram_id,short_id,nick,avatar,level,role,elo,is_banned,is_muted,equipped_frame_color,equipped_bg,equipped_deco"
+    self_cond = "" if include_self else "telegram_id!=? AND "
+    params = ([tid] if not include_self else []) + [f"%{q}%", q, q]
     rows = db.execute(
-        "SELECT telegram_id,short_id,nick,avatar,level,role,elo,is_banned,is_muted,equipped_frame_color,equipped_bg,equipped_deco FROM users WHERE telegram_id!=? AND (nick LIKE ? OR CAST(short_id AS TEXT)=? OR CAST(telegram_id AS TEXT)=?) ORDER BY elo DESC LIMIT 10",
-        (tid, f"%{q}%", q, q)).fetchall()
-    items = [{"telegram_id": r["telegram_id"], "short_id": r["short_id"], "nick": r["nick"], "avatar": r["avatar"] or "", "level": r["level"], "role": r["role"], "elo": r["elo"] or 0, "is_banned": bool(r["is_banned"]), "is_muted": bool(r["is_muted"]) if "is_muted" in r.keys() else False, "equipped_frame_color": r["equipped_frame_color"] or "", "equipped_bg": r["equipped_bg"] or "", "equipped_deco": r["equipped_deco"] or ""} for r in rows]
-    return _json(True, items=items)
+        f"SELECT {cols} FROM users WHERE {self_cond}(nick LIKE ? OR CAST(short_id AS TEXT)=? OR CAST(telegram_id AS TEXT)=?) ORDER BY elo DESC LIMIT 10",
+        tuple(params),
+    ).fetchall()
+    # Фолбэк: точное вхождение подстроки без учёта регистра (кириллица в LIKE регистрозависима) и частичные цифры ID.
+    if not rows:
+        ql = q.lower()
+        all_rows = db.execute(
+            f"SELECT {cols} FROM users" + ("" if include_self else " WHERE telegram_id!=?") + " ORDER BY elo DESC LIMIT 5000",
+            () if include_self else (tid,),
+        ).fetchall()
+        found = []
+        for r in all_rows:
+            nick = (r["nick"] or "").lower()
+            sid = str(r["short_id"] if r["short_id"] is not None else "")
+            tgid = str(r["telegram_id"])
+            if ql in nick or (sid and (q == sid or ql in sid)) or (tgid and (q == tgid or ql in tgid)):
+                found.append(r)
+                if len(found) >= 10:
+                    break
+        rows = found
+
+    def _item(r):
+        keys = r.keys()
+        return {
+            "telegram_id": r["telegram_id"], "short_id": r["short_id"], "nick": r["nick"],
+            "avatar": r["avatar"] or "", "level": r["level"], "role": r["role"], "elo": r["elo"] or 0,
+            "is_banned": bool(r["is_banned"]),
+            "is_muted": bool(r["is_muted"]) if "is_muted" in keys else False,
+            "equipped_frame_color": r["equipped_frame_color"] or "",
+            "equipped_bg": r["equipped_bg"] or "",
+            "equipped_deco": r["equipped_deco"] or "",
+        }
+    return _json(True, items=[_item(r) for r in rows])
 
 
 @bp.route("/api/blocks", methods=["POST"])
