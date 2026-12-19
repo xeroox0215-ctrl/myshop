@@ -1866,3 +1866,88 @@ body {
 .dm-row .dm-name { font-family: var(--font-display); font-weight: 700; font-size: 11px; letter-spacing: .03em; text-transform: uppercase; }
 .ticket-banner .title { font-family: var(--font-display); font-weight: 700; letter-spacing: .03em; }
 .empty .txt { font-family: var(--font-display); font-size: 9px; letter-spacing: .1em; text-transform: uppercase; }
+
+/* ============================================================
+   Зал славы · компактная история · уведомления матча · форма результата
+   ============================================================ */
+.top1-row { display: flex; gap: 12px; align-items: center; }
+.top1-info { flex: 1; min-width: 0; }
+.top1-card .name { font-size: 17px; white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.25; }
+.top1-frame { font-size: 11px; color: var(--muted); margin-top: 2px; white-space: normal; overflow-wrap: anywhere; }
+.top1-card .avatar, .top1-card .framed-avatar { flex: 0 0 auto; }
+.top1-card .elo, .rating-elo, .rating-row .elo { display: flex; align-items: center; gap: 4px; flex: 0 0 auto; }
+.rank-lvl { width: 22px; height: 22px; object-fit: contain; flex: 0 0 22px; }
+.elo-gradient {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 22px;
+  line-height: 1;
+  color: #E0A62F;
+  background: linear-gradient(90deg, #E0A62F 0%, #FFD27A 25%, #E0A62F 50%, #FFF1D0 75%, #E0A62F 100%);
+  background-size: 220% 100%;
+  -webkit-background-clip: text; background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: eloShine 3.6s linear infinite;
+}
+@keyframes eloShine { 0% { background-position: 200% 0; } 100% { background-position: -20% 0; } }
+.rating-card {
+  flex: 1; min-width: 0; padding: 12px 10px; text-align: center;
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+}
+.rating-rank { font-family: var(--font-display); font-weight: 800; font-size: 20px; color: var(--amber); line-height: 1; }
+.rating-av { margin: 4px auto; display: flex; justify-content: center; }
+.rating-name { font-family: var(--font-display); font-weight: 700; font-size: 12px; line-height: 1.25; overflow-wrap: anywhere; white-space: normal; }
+.rating-elo { justify-content: center; font-size: 17px !important; }
+.rating-elo .elo-gradient { font-size: 18px; }
+.rating-row { align-items: center; gap: 10px; }
+.rating-row .avatar-wrap { width: 58px !important; height: 58px !important; flex: 0 0 58px !important; }
+.rating-mid { flex: 1; min-width: 0; }
+.rating-row .name { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.2; }
+.rating-row .elo-gradient { font-size: 16px; }
+.rating-pos { font-family: var(--font-display); font-weight: 800; font-size: 16px; color: var(--muted); flex: 0 0 auto; }
+
+/* уведомления: результат матча */
+.notif-match { gap: 8px !important; }
+.notif-match-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.notif-match-map { font-family: var(--font-display); font-weight: 800; font-size: 16px; letter-spacing: .02em; color: #F2EDE6; overflow-wrap: anywhere; }
+.notif-match-res {
+  font-family: var(--font-display); font-weight: 800; font-size: 10px; letter-spacing: .06em;
+  padding: 4px 8px; border: 1px solid currentColor; flex: 0 0 auto;
+  clip-path: polygon(0 0, calc(100% - 5px) 0, 100% 5px, 100% 100%, 5px 100%, 0 calc(100% - 5px));
+}
+.notif-match-res.win { color: var(--green); background: rgba(224,166,47,.08); }
+.notif-match-res.lose { color: #D98A8E; background: rgba(192,70,75,.10); }
+.notif-match-detail { font-size: 12px; color: var(--muted); line-height: 1.45; overflow-wrap: anywhere; }
+
+/* панели выбора итога матча */
+.res-pick { min-height: 54px; flex: 1; padding: 12px 10px; font-size: 13px; gap: 6px; }
+.res-pick svg { width: 18px; height: 18px; }
+.res-pick.primary { color: #1A0B00; }
+
+/* окно магазина */
+.shop-sheet-card {
+  width: 100%; max-width: 446px; padding: 16px;
+  display: flex; flex-direction: column; gap: 12px;
+  border-color: rgba(224,166,47,.40);
+}
+.shop-sheet-head { display: flex; align-items: center; justify-content: space-between; }
+.shop-sheet-title { font-family: var(--font-display); font-weight: 800; font-size: 16px; }
+.shop-sheet-bal {
+  display: flex; align-items: center; gap: 8px;
+  padding: 10px 12px; border: 1px solid rgba(255,255,255,.09);
+  background: rgba(255,255,255,.03);
+}
+.shop-sheet-bal-val { font-family: var(--font-display); font-weight: 800; font-size: 20px; color: var(--amber); }
+.shop-sheet-bal-lbl { font-size: 12px; color: var(--muted); flex: 1; }
+.shop-sheet-mgr { flex: 0 0 auto; padding: 10px 12px; font-size: 10px; }
+.shop-sheet-body { display: flex; flex-direction: column; gap: 8px; }
+.shop-sheet-sec { font-family: var(--font-display); font-weight: 700; font-size: 10px; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); }
+.shop-sheet-item {
+  display: flex; align-items: center; gap: 10px;
+  padding: 8px 10px; border: 1px solid rgba(255,255,255,.08); background: rgba(255,255,255,.025);
+}
+.shop-sheet-item-name { flex: 1; min-width: 0; font-weight: 700; font-size: 13px; overflow-wrap: anywhere; }
+.shop-sheet-item-btn { flex: 0 0 auto; padding: 9px 12px; font-size: 10px; }
+.shop-sheet-note { font-size: 11px; color: var(--muted); line-height: 1.45; }
+.purchase-bal { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.purchase-bal b { font-family: var(--font-display); font-size: 17px; color: var(--amber); }

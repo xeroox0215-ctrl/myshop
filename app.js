@@ -1875,16 +1875,22 @@ function avatarEl(u, size) {
 const PlayerAvatar = avatarEl;
 // Фон игрока на элементе: пресет-градиент, своя картинка/GIF или видео
 function applyPlayerBg(elm, bg) {
-  if (!elm || !bg) return;
+  if (!elm) return;
+  // сбрасываем прошлый фон, чтобы смена премиум-фона сразу отражалась на карточке
+  elm.classList.remove('bgpreset-neon','bgpreset-fire','bgpreset-aurora','bgpreset-ice');
+  elm.querySelectorAll('.card-bg-video').forEach(v => v.remove());
+  elm.style.backgroundImage = '';
+  elm.style.backgroundSize = '';
+  elm.style.backgroundPosition = '';
+  if (!bg) return;
   elm.style.position = 'relative';
   if (['neon','fire','aurora','ice'].includes(bg)) { elm.classList.add('bgpreset-' + bg); return; }
   if (String(bg).indexOf('/uploads/') === 0) {
     if (/\.mp4($|\?)/i.test(bg)) {
-      // не плодим дубли: убираем старые видео перед добавлением
-      elm.querySelectorAll('.card-bg-video').forEach(v => v.remove());
       const v = el('video', 'card-bg-video');
       v.src = bg; v.poster = 'assets/avatar/flare-faceit-avatar.png';
       v.autoplay = true; v.loop = true; v.muted = true; v.playsInline = true;
+      v.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.45;z-index:0;pointer-events:none';
       elm.prepend(v);
     } else {
       elm.style.backgroundImage = 'linear-gradient(120deg, rgba(6,5,7,.88), rgba(6,5,7,.45)), url(' + bg + ')';
@@ -1937,23 +1943,30 @@ function attachFileEl(opts) {
   preview.appendChild(pvImg); preview.appendChild(pvInfo);
   const clear = el('button', 'btn glass inline compact', 'УБРАТЬ');
   clear.style.cssText = 'padding:10px 14px;font-size:13px';
+  clear.type = 'button';
+  preview.appendChild(pvImg); preview.appendChild(pvInfo); preview.appendChild(clear);
   let chosen = null;
-  const reset = () => { chosen = null; preview.style.display = 'none'; preview.removeChild(pvImg); preview.removeChild(pvInfo); preview.removeChild(clear); wrap.insertBefore(preview, tile.nextSibling); };
+  const reset = () => {
+    chosen = null;
+    try { input.value = ''; } catch(e){}
+    preview.style.display = 'none';
+    try { URL.revokeObjectURL(pvImg.src); } catch(e){}
+    pvImg.removeAttribute('src');
+  };
   input.addEventListener('change', () => {
     const f = input.files && input.files[0];
     if (!f) return;
-    if (f.size > maxMB * 1024 * 1024) { toast('Файл больше ' + maxMB + ' МБ'); input.value = ''; return; }
+    if (f.size > maxMB * 1024 * 1024) { toast('Файл больше ' + maxMB + ' МБ'); try { input.value = ''; } catch(e){} chosen = null; preview.style.display = 'none'; return; }
     chosen = f;
     pvImg.src = URL.createObjectURL(f);
     pvName.textContent = f.name || 'файл';
     pvSize.textContent = (f.size / 1048576).toFixed(2) + ' МБ · ' + (f.type || 'файл');
     preview.style.display = 'flex';
-    preview.appendChild(pvImg); preview.appendChild(pvInfo); preview.appendChild(clear);
   });
-  clear.addEventListener('click', () => { input.value = ''; reset(); });
+  clear.addEventListener('click', (e) => { e.stopPropagation(); reset(); });
   tile.addEventListener('click', () => input.click());
-  wrap.appendChild(tile); wrap.appendChild(input);
-  return { root: wrap, getFile: () => chosen, input };
+  wrap.appendChild(tile); wrap.appendChild(input); wrap.appendChild(preview);
+  return { root: wrap, getFile: () => chosen, input, clear: reset, reset };
 }
 function makePlayerClickable(elm, uid) {
   if (!elm || !uid || DEMO) return;
@@ -1981,22 +1994,28 @@ function renderRatingList(root, rawPlayers) {
     avatar: p.avatar || 'assets/avatar/flare-faceit-avatar.png'
   }));
   if (!players.length) { root.appendChild(emptyState(icon('trophy',32), 'Рейтинг пуст')); return; }
+  const eloNode = (p, cls) => {
+    const e = el('div', cls || 'elo', '');
+    const lv = el('img', 'rank-lvl', ''); lv.src = levelIcon(p.level); lv.alt = '';
+    const val = el('span', 'elo-gradient', ''); val.textContent = String(p.elo);
+    e.appendChild(lv); e.appendChild(val);
+    return e;
+  };
   // топ-1
   const t1 = players[0];
   const top1 = el('div', 'top1-card', '');
-  top1.style.backgroundImage = 'linear-gradient(135deg, rgba(255,122,26,.16), rgba(255,255,255,.03) 55%, rgba(0,0,0,.3))';
-  top1.innerHTML =
-    '<div class="shimmer"></div>' +
-    '<div style="display:flex;gap:10px;align-items:center">' +
-    '<div class="rank">#1</div>' +
-    '<span class="avatar-slot"></span>' +
-    '<div style="flex:1;min-width:0">' +
-    '<div class="name">' + t1.name + '</div>' +
-    '<div style="font-size:12px;color:var(--muted);margin-top:2px">' + t1.frame + '</div>' +
-    '</div>' +
-    '<div class="elo" style="display:flex;align-items:center;gap:6px"><img src="' + levelIcon(t1.level) + '" style="width:24px;height:24px">' + t1.elo + '</div>' +
-    '</div>';
-  { const slot = top1.querySelector('.avatar-slot'); if (slot) slot.replaceWith(avatarEl(t1, 56)); const nm = top1.querySelector('.name'); if (nm) nm.textContent = t1.name; applyPlayerBg(top1, t1.equipped_bg); }
+  top1.style.backgroundImage = 'linear-gradient(135deg, rgba(224,166,47,.16), rgba(255,255,255,.03) 55%, rgba(0,0,0,.3))';
+  const shim = el('div', 'shimmer', ''); top1.appendChild(shim);
+  const top1Row = el('div', 'top1-row');
+  const rank1 = el('div', 'rank', '#1');
+  const av1 = avatarEl(t1, 68);
+  const info1 = el('div', 'top1-info');
+  const name1 = el('div', 'name'); name1.textContent = t1.name;
+  const frame1 = el('div', 'top1-frame'); frame1.textContent = t1.frame || '';
+  info1.appendChild(name1); info1.appendChild(frame1);
+  top1Row.appendChild(rank1); top1Row.appendChild(av1); top1Row.appendChild(info1); top1Row.appendChild(eloNode(t1, 'elo'));
+  top1.appendChild(top1Row);
+  if (t1.equipped_bg) applyPlayerBg(top1, t1.equipped_bg);
   makePlayerClickable(top1, t1.tgId);
   root.appendChild(top1);
 
@@ -2004,13 +2023,13 @@ function renderRatingList(root, rawPlayers) {
   if (players.length >= 2) {
     const row = el('div', 'row', '');
     players.slice(1,3).forEach((p, i) => {
-      const c = el('div', 'glass', '');
-      c.style.cssText = 'flex:1;padding:12px;text-align:center';
-      c.innerHTML = '<div style="font-weight:900;font-size:24px;color:var(--amber)">#' + (i+2) + '</div>' +
-        '<span class="avatar-slot" style="display:flex;justify-content:center;margin:6px auto"></span>' +
-        '<div style="font-weight:700;font-size:14px;margin-top:4px;overflow-wrap:anywhere">' + p.name + '</div>' +
-        '<div style="font-weight:800;font-size:16px;color:var(--accent);display:flex;align-items:center;justify-content:center;gap:4px"><img src="' + levelIcon(p.level) + '" style="width:24px;height:24px">' + p.elo + '</div>';
-      { const slot = c.querySelector('.avatar-slot'); if (slot) slot.appendChild(avatarEl(p, 56)); applyPlayerBg(c, p.equipped_bg); }
+      const c = el('div', 'glass rating-card', '');
+      const rk = el('div', 'rating-rank', '#' + (i + 2));
+      const av = el('div', 'rating-av'); av.appendChild(avatarEl(p, 62));
+      const nm = el('div', 'rating-name'); nm.textContent = p.name;
+      const elo = eloNode(p, 'rating-elo');
+      c.appendChild(rk); c.appendChild(av); c.appendChild(nm); c.appendChild(elo);
+      if (p.equipped_bg) applyPlayerBg(c, p.equipped_bg);
       makePlayerClickable(c, p.tgId);
       row.appendChild(c);
     });
@@ -2021,13 +2040,16 @@ function renderRatingList(root, rawPlayers) {
   if (players.length >= 4) {
     root.appendChild(makeSection('Рейтинг'));
     players.slice(3).forEach((p, i) => {
-      const pc = el('div', 'player-card', '');
-      pc.style.backgroundImage = 'url(assets/avatar/flare-faceit-avatar.png)';
-      pc.innerHTML =
-        '<div class="avatar-wrap"><span class="avatar-slot"></span><img class="level-icon" src="' + levelIcon(p.level) + '" alt=""></div>' +
-        '<div style="flex:1;min-width:0"><div class="name">' + p.name + '</div><div class="elo" style="display:flex;align-items:center;gap:4px"><img src="' + levelIcon(p.level) + '" style="width:22px;height:22px">' + p.elo + ' ELO</div></div>' +
-        '<div style="font-weight:900;font-size:18px;color:var(--muted)">#' + (i + 4) + '</div>';
-      { const slot = pc.querySelector('.avatar-slot'); if (slot) slot.replaceWith(avatarEl(p, 56)); const nm2 = pc.querySelector('.name'); if (nm2) nm2.textContent = p.name; const awrap = pc.querySelector('.avatar-wrap'); if (awrap) { awrap.style.width = '58px'; awrap.style.height = '58px'; } applyPlayerBg(pc, p.equipped_bg); }
+      const pc = el('div', 'player-card rating-row', '');
+      const awrap = el('div', 'avatar-wrap');
+      awrap.appendChild(avatarEl(p, 58));
+      const lv = el('img', 'level-icon', ''); lv.src = levelIcon(p.level); lv.alt = ''; awrap.appendChild(lv);
+      const mid = el('div', 'rating-mid');
+      const nm2 = el('div', 'name'); nm2.textContent = p.name;
+      mid.appendChild(nm2); mid.appendChild(eloNode(p, 'elo'));
+      const rk = el('div', 'rating-pos', '#' + (i + 4));
+      pc.appendChild(awrap); pc.appendChild(mid); pc.appendChild(rk);
+      if (p.equipped_bg) applyPlayerBg(pc, p.equipped_bg);
       makePlayerClickable(pc, p.tgId);
       root.appendChild(pc);
     });
@@ -2070,7 +2092,11 @@ SCREEN_RENDERERS.shop = async function () {
   if (state.user.balanceF !== undefined) {
     const balRow = el('div', 'glass', '');
     balRow.style.cssText = 'padding:10px 14px;display:flex;align-items:center;gap:8px;margin-bottom:10px';
-    balRow.innerHTML = '<span class="f-coin">F</span><span style="font-weight:900;font-size:17px;color:var(--amber)">' + (state.user.balanceF || 0) + '</span><span style="font-size:12px;color:var(--muted);flex:1">твой баланс · покупка через менеджера @FlareFaceitManager</span>';
+    balRow.innerHTML = '<span class="f-coin">F</span><span style="font-weight:900;font-size:17px;color:var(--amber)">' + (state.user.balanceF || 0) + '</span><span style="font-size:12px;color:var(--muted);flex:1">твой баланс</span>';
+    const openShopBtn = el('button', 'btn glass inline compact', 'ОКНО МАГАЗИНА');
+    openShopBtn.style.cssText = 'flex:0 0 auto;padding:8px 10px;font-size:11px';
+    openShopBtn.addEventListener('click', () => openShopSheet());
+    balRow.appendChild(openShopBtn);
     root.appendChild(balRow);
   }
   const hasPremium = (state.user.premiumUntil && state.user.premiumUntil > Math.floor(Date.now() / 1000)) || state.role === 'developer';
@@ -2151,6 +2177,77 @@ SCREEN_RENDERERS.shop = async function () {
   note.style.cssText = 'font-size:11px;color:var(--muted);text-align:center;margin-top:10px;line-height:1.5';
   root.appendChild(note);
 };
+const MANAGER_URL = 'https://t.me/FlareFaceitManager';
+function openManagerChat() {
+  try { if (tg && tg.openTelegramLink) { tg.openTelegramLink(MANAGER_URL); return; } } catch(e){}
+  window.open(MANAGER_URL, '_blank');
+}
+// Окно магазина: баланс F, кнопка менеджера; при активном Premium — 3 украшения с надеванием/снятием сразу здесь
+function openShopSheet() {
+  const old = $('shop-sheet'); if (old) old.remove();
+  const wrap = el('div',''); wrap.id = 'shop-sheet';
+  wrap.style.cssText = 'position:fixed;inset:0;z-index:320;display:flex;align-items:flex-end;justify-content:center;padding:12px 12px calc(84px + var(--safe-bottom));background:rgba(0,0,0,.55)';
+  wrap.addEventListener('click', (e) => { if (e.target === wrap) wrap.remove(); });
+  const sheet = el('div','glass shop-sheet-card','');
+  const hRow = el('div','shop-sheet-head');
+  const h = el('div','shop-sheet-title','Магазин Flare');
+  const x = el('button','screen-close-x static-x', icon('close', 18)); x.setAttribute('aria-label','Закрыть'); x.addEventListener('click', () => wrap.remove());
+  hRow.appendChild(h); hRow.appendChild(x);
+  sheet.appendChild(hRow);
+  const bal = el('div','shop-sheet-bal');
+  const coin = el('span','f-coin','F'); coin.style.cssText = 'width:28px;height:28px;font-size:15px';
+  const balVal = el('span','shop-sheet-bal-val', String(state.user.balanceF || 0));
+  const balLbl = el('span','shop-sheet-bal-lbl','баланс F');
+  const mgr = el('button','btn primary inline compact shop-sheet-mgr','НАПИСАТЬ МЕНЕДЖЕРУ');
+  mgr.addEventListener('click', openManagerChat);
+  bal.appendChild(coin); bal.appendChild(balVal); bal.appendChild(balLbl); bal.appendChild(mgr);
+  sheet.appendChild(bal);
+  const hasPremium = (state.user.premiumUntil && state.user.premiumUntil > Math.floor(Date.now() / 1000)) || state.role === 'developer';
+  const body = el('div','shop-sheet-body');
+  if (hasPremium) {
+    const lbl = el('div','shop-sheet-sec','Доступно с Premium · надень или сними');
+    body.appendChild(lbl);
+    const fallback = [
+      {id:'d5', name:'Дракон'}, {id:'d10', name:'Астронавт'}, {id:'d8', name:'Гвоздика'}
+    ];
+    const catalog = state._catalog;
+    let list = (catalog && catalog.decos) ? catalog.decos.filter(d => ['d5','d10','d8'].includes(d.id || d.name)) : [];
+    if (list.length < 3) list = fallback;
+    list.slice(0,3).forEach(dc => {
+      const id = dc.id || dc.name;
+      const eq = state.user.equipped_deco === id || state.user.equipped_deco === dc.name;
+      const row = el('div','shop-sheet-item');
+      const av = avatarEl(Object.assign({}, state.user, {equipped_deco: id}), 46);
+      const nm = el('div','shop-sheet-item-name'); nm.textContent = dc.name || id;
+      const btn = el('button','btn ' + (eq ? 'glass' : 'primary') + ' inline compact shop-sheet-item-btn', eq ? 'СНЯТЬ' : 'НАДЕТЬ');
+      btn.addEventListener('click', async () => {
+        if (DEMO) { toast(eq ? 'Снято' : 'Надето', 'success'); return; }
+        btn.disabled = true;
+        try {
+          const r = await api('POST', '/api/user/update', {equipped_deco: eq ? '' : id});
+          if (r.status === 200 && r.body.ok) {
+            state.user.equipped_deco = eq ? '' : id;
+            toast(eq ? 'Украшение снято' : 'Украшение надето', 'success');
+            openShopSheet();
+            if (state.currentScreen === 'shop') SCREEN_RENDERERS.shop();
+          } else { toastError(r.body); btn.disabled = false; }
+        } catch(e){ toast('Ошибка соединения'); btn.disabled = false; }
+      });
+      row.appendChild(av); row.appendChild(nm); row.appendChild(btn);
+      body.appendChild(row);
+    });
+  } else {
+    const note = el('div','shop-sheet-note','С активным Flare Premium здесь появятся 3 премиум-украшения — их можно будет надеть или снять прямо в этом окне.');
+    const buyBtn = el('button','btn primary','КУПИТЬ PREMIUM · 499 F');
+    buyBtn.addEventListener('click', () => { wrap.remove(); openPurchaseSheet('Flare Premium', '499', {kind:'premium', after: () => { if (state.currentScreen === 'shop') SCREEN_RENDERERS.shop(); }}); });
+    body.appendChild(note); body.appendChild(buyBtn);
+  }
+  const foot = el('div','shop-sheet-note'); foot.textContent = 'Оплата и вопросы по монетам F — в личных сообщениях менеджеру @FlareFaceitManager.';
+  body.appendChild(foot);
+  sheet.appendChild(body);
+  wrap.appendChild(sheet);
+  document.body.appendChild(wrap);
+}
 // Меню оплаты: валюта F (1 F = 1 звезда / 1 грн / 1 рубль), покупка вручную через менеджера @FlareFaceitManager.
 function openPurchaseSheet(title, price, opts) {
   opts = opts || {};
@@ -2159,7 +2256,7 @@ function openPurchaseSheet(title, price, opts) {
   wrap.style.cssText = 'position:fixed;inset:0;z-index:300;display:flex;align-items:flex-end;justify-content:center;padding:12px 12px calc(84px + var(--safe-bottom));background:rgba(0,0,0,.55)';
   wrap.addEventListener('click', (e) => { if (e.target === wrap) wrap.remove(); });
   const sheet = el('div','glass','');
-  sheet.style.cssText = 'width:100%;max-width:446px;padding:16px;display:flex;flex-direction:column;gap:10px;border-color:rgba(255,179,71,.45);animation:floaty .5s ease-in-out';
+  sheet.style.cssText = 'width:100%;max-width:446px;padding:16px;display:flex;flex-direction:column;gap:10px;border-color:rgba(255,179,71,.45)';
   const hRow = el('div',''); hRow.style.cssText = 'display:flex;align-items:flex-start;justify-content:space-between;gap:8px';
   const h = el('div',''); h.style.cssText = 'font-weight:800;font-size:16px'; h.textContent = 'Покупка: ' + title;
   const sheetX = el('button','screen-close-x static-x', icon('close', 18));
@@ -2168,6 +2265,8 @@ function openPurchaseSheet(title, price, opts) {
   hRow.appendChild(h); hRow.appendChild(sheetX);
   sheet.appendChild(hRow);
   const bal = (state.user && state.user.balanceF) || 0;
+  const payBal = el('div','purchase-bal'); payBal.innerHTML = '<span class="f-coin">F</span><b>' + bal + '</b> <span>ваш баланс F</span>';
+  sheet.appendChild(payBal);
   const priceNum = parseInt(price, 10) || 0;
   const canAfford = bal >= priceNum && opts.kind;
   if (opts.kind) {
@@ -2202,7 +2301,9 @@ function openPurchaseSheet(title, price, opts) {
     });
     const cancelBtn = el('button','btn glass inline','ОТМЕНА');
     cancelBtn.addEventListener('click', () => wrap.remove());
-    row.appendChild(confirmBtn); row.appendChild(cancelBtn);
+    const mgrBtn = el('button','btn glass inline','МЕНЕДЖЕР');
+    mgrBtn.addEventListener('click', openManagerChat);
+    row.appendChild(confirmBtn); row.appendChild(cancelBtn); row.appendChild(mgrBtn);
   } else {
     showNoCoins();
   }
@@ -2212,10 +2313,7 @@ function openPurchaseSheet(title, price, opts) {
     const info = el('div',''); info.style.cssText = 'font-size:12px;color:var(--muted);line-height:1.5';
     info.textContent = 'Менеджер @FlareFaceitManager — оплата и все вопросы по монетам и товарам.';
     const writeBtn = el('button','btn primary inline','НАПИСАТЬ МЕНЕДЖЕРУ');
-    writeBtn.addEventListener('click', () => {
-      try { if (tg && tg.openTelegramLink) { tg.openTelegramLink('https://t.me/FlareFaceitManager'); return; } } catch(e){}
-      window.open('https://t.me/FlareFaceitManager', '_blank');
-    });
+    writeBtn.addEventListener('click', openManagerChat);
     const closeBtn = el('button','btn glass inline','ЗАКРЫТЬ');
     closeBtn.addEventListener('click', () => wrap.remove());
     if (nc.textContent) sheet.appendChild(nc);
@@ -2921,7 +3019,7 @@ async function openMatchHistorySheet() {
   wrap.style.cssText = 'position:fixed;inset:0;z-index:300;display:flex;align-items:flex-end;justify-content:center;padding:12px 12px calc(84px + var(--safe-bottom));background:rgba(0,0,0,.55)';
   wrap.addEventListener('click', (e) => { if (e.target === wrap) wrap.remove(); });
   const sheet = el('div','glass','');
-  sheet.style.cssText = 'width:100%;max-width:446px;max-height:70vh;overflow-y:auto;padding:18px;display:flex;flex-direction:column;gap:10px;border-color:rgba(255,179,71,.35);animation:floaty .5s ease-in-out';
+  sheet.style.cssText = 'width:100%;max-width:446px;max-height:70vh;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:8px;border-color:rgba(255,179,71,.35)';
   const hRow = el('div',''); hRow.style.cssText = 'display:flex;align-items:flex-start;justify-content:space-between;gap:8px';
   const h = el('div',''); h.style.cssText = 'font-weight:800;font-size:17px'; h.textContent = 'История матчей';
   const sheetX = el('button','screen-close-x static-x', icon('close', 18));
@@ -2929,7 +3027,7 @@ async function openMatchHistorySheet() {
   sheetX.addEventListener('click', () => wrap.remove());
   hRow.appendChild(h); hRow.appendChild(sheetX);
   sheet.appendChild(hRow);
-  const box = el('div',''); box.style.cssText = 'display:flex;flex-direction:column;gap:8px';
+  const box = el('div',''); box.style.cssText = 'display:flex;flex-direction:column;gap:5px';
   box.appendChild(emptyState(icon('clock',28), 'Загрузка...'));
   sheet.appendChild(box);
   wrap.appendChild(sheet);
@@ -2941,15 +3039,15 @@ async function openMatchHistorySheet() {
     const items = (status === 200 && body.ok) ? (body.items || []) : [];
     if (!items.length) { box.appendChild(emptyState(icon('trophy',28), 'Матчей пока нет')); return; }
     items.forEach(m => {
-      const row = el('div','glass','');
-      row.style.cssText = 'padding:12px;display:flex;align-items:center;gap:10px';
+      const row = el('div','glass hist-row','');
+      row.style.cssText = 'padding:8px 10px;display:flex;align-items:center;gap:8px';
       const wonCls = m.won === true ? 'var(--green)' : (m.won === false ? 'var(--red)' : 'var(--muted)');
       const res = m.won === true ? 'ПОБЕДА' : (m.won === false ? 'ПОРАЖЕНИЕ' : '—');
       const dElo = m.elo_delta ? (m.elo_delta > 0 ? '+' + m.elo_delta : String(m.elo_delta)) : '±0';
       const dCls = m.elo_delta > 0 ? 'var(--green)' : (m.elo_delta < 0 ? 'var(--red)' : 'var(--muted)');
-      row.innerHTML = '<div style="flex:1;min-width:0"><div style="font-weight:800;font-size:14px;overflow-wrap:anywhere">' + (m.map || 'Карта не выбрана') + (m.is_test ? ' <span style="font-size:11px;color:var(--muted)">· Тест</span>' : '') + '</div>' +
-        '<div style="font-size:12px;color:var(--muted)">' + (m.mode || '') + ' · ' + (m.finished_at ? new Date(m.finished_at*1000).toLocaleDateString('ru-RU') : '') + '</div></div>' +
-        '<div style="text-align:right"><div style="font-weight:900;font-size:12px;color:' + wonCls + '">' + res + '</div><div style="font-weight:800;font-size:13px;color:' + dCls + '">' + dElo + ' ELO</div></div>';
+      row.innerHTML = '<div style="flex:1;min-width:0"><div style="font-weight:800;font-size:13px;line-height:1.2;overflow-wrap:anywhere">' + (m.map || 'Без карты') + (m.is_test ? ' <span style="font-size:10px;color:var(--muted)">· Тест</span>' : '') + '</div>' +
+        '<div style="font-size:10px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + (m.mode || '') + (m.finished_at ? ' · ' + new Date(m.finished_at*1000).toLocaleDateString('ru-RU') : '') + '</div></div>' +
+        '<div style="text-align:right;line-height:1.2"><div style="font-weight:800;font-size:10px;letter-spacing:.04em;color:' + wonCls + '">' + res + '</div><div style="font-weight:800;font-size:12px;color:' + dCls + '">' + dElo + ' ELO</div></div>';
       box.appendChild(row);
     });
   } catch(e){ box.innerHTML = ''; box.appendChild(emptyState(icon('trophy',28), 'Ошибка соединения')); }
@@ -4418,20 +4516,36 @@ SCREEN_RENDERERS.notif = async function () {
     const cheatTarget = n.data && n.data.cheat_check_id;
     const matchTarget = n.data && n.data.match_id;
     const complaintTarget = n.data && n.data.complaint_id;
-    if (n.type === 'match_result') card.style.borderLeft = '4px solid ' + (n.data && n.data.win ? 'var(--green)' : 'var(--red)');
-    if (n.type === 'match_cancelled') card.style.borderLeft = '4px solid var(--red)';
-    if (n.type === 'match_started') card.style.borderLeft = '4px solid var(--accent)';
-    if (tid || shopTarget || supportTarget || cheatTarget || matchTarget || complaintTarget) {
+    if (matchTarget) {
       card.style.cursor = 'pointer';
       card.addEventListener('click', async () => {
+        state.currentMatchId = matchTarget;
+        try { const mm2 = await fetchMyMatch(); showScreen(mm2 && mm2.status === 'finished' ? 'results' : 'match'); } catch(e){ showScreen('results'); }
+      });
+    } else if (tid || shopTarget || supportTarget || cheatTarget || complaintTarget) {
+      card.style.cursor = 'pointer';
+      card.addEventListener('click', () => {
         if (complaintTarget) { state.currentComplaint = complaintTarget; showScreen('complaint'); }
-        else if (matchTarget) {
-          state.currentMatchId = matchTarget;
-          try { const mm2 = await fetchMyMatch(); showScreen(mm2 && mm2.status === 'finished' ? 'results' : 'match'); } catch(e){ showScreen('results'); }
-        } else if (cheatTarget) { showScreen('check'); } else if (tid) { state.currentTicket = tid; showScreen('ticket'); } else if (supportTarget) { showScreen('support'); } else { showScreen('shop'); }
+        else if (cheatTarget) { showScreen('check'); }
+        else if (tid) { state.currentTicket = tid; showScreen('ticket'); }
+        else if (supportTarget) { showScreen('support'); }
+        else { showScreen('shop'); }
       });
     }
-    {
+    if (n.type === 'match_result' && n.data) {
+      const win = !!n.data.win;
+      card.classList.add('notif-match');
+      card.style.borderLeft = '4px solid ' + (win ? 'var(--green)' : 'var(--red)');
+      const top = el('div','notif-match-top');
+      const mapEl = el('div','notif-match-map'); mapEl.textContent = n.data.map || 'Карта';
+      const pill = el('span','notif-match-res ' + (win ? 'win' : 'lose')); pill.textContent = win ? 'ВЫИГРАЛИ' : 'ПРОИГРАЛИ';
+      top.appendChild(mapEl); top.appendChild(pill);
+      const det = el('div','notif-match-detail');
+      det.textContent = [n.body || '', when].filter(Boolean).join(' · ');
+      card.appendChild(top); card.appendChild(det);
+    } else {
+      if (n.type === 'match_cancelled') card.style.borderLeft = '4px solid var(--red)';
+      if (n.type === 'match_started') card.style.borderLeft = '4px solid var(--accent)';
       const nt = el('div',''); nt.style.cssText = 'font-weight:800;font-size:14px'; nt.textContent = n.title || 'Уведомление';
       const nb = el('div',''); nb.style.cssText = 'font-size:13px;color:var(--muted)'; nb.textContent = (n.body || '') + (when ? ' · ' + when : '');
       card.appendChild(nt); card.appendChild(nb);
@@ -4813,6 +4927,13 @@ function patchStageScreen(screenName, m) {
     return ok;
   }
   if (screenName === 'match') {
+    // Открытая форма результата не должна сбрасываться фоновым опросом (раньше форма моргала и закрывалась)
+    if (String(state._resFormOpen) === String(m.id) && m.status === 'running' && !m.my_submitted) {
+      setText('res-count-text', 'Итоги подтвердили ' + (m.submitted_count || 0) + '/10');
+      const _sf0 = $('res-progress-fill'); if (_sf0) _sf0.style.width = Math.min(100, (m.submitted_count || 0) * 10) + '%';
+      setText('match-code-val', m.room_code || '—');
+      return true;
+    }
     // Структурные переходы требуют полного рендера (иначе спиннер «ждём код» висит после ввода кода):
     const hasCodeCard = !!document.getElementById('match-code-val');
     if (Boolean(m.room_code) !== hasCodeCard) return false;
@@ -4874,6 +4995,7 @@ function startStagePoll(screenName) {
       }
       const nxt = matchNextScreen(m);
         if (nxt && nxt !== screenName) { showScreen(nxt); _stagePoll = setTimeout(tick, 2500); return; }
+        if (state._resMatchId !== m.id) { state._resMatchId = m.id; state._resFormOpen = false; }
         const sig = stageSig(m);
         if (state._stageSig === null) { state._stageSig = sig; _stagePoll = setTimeout(tick, 2500); return; }
         if (sig !== state._stageSig) {
@@ -4905,6 +5027,7 @@ function playerCard(p) {
   aw.appendChild(avatarEl(p, 48));
   const lv = el('img', 'level-icon', ''); lv.src = levelIcon(p.level || 1); lv.alt = '';
   aw.appendChild(lv); pc.appendChild(aw);
+  applyPlayerBg(pc, p.equipped_bg || '');
   const mid = el('div', ''); mid.style.cssText = 'flex:1;min-width:0';
   const nm = el('div', 'name', ''); nm.textContent = p.nick || p.name || '—';
   const el2 = el('div', 'elo', ''); el2.textContent = (p.elo || 0) + ' ELO';
@@ -4935,6 +5058,7 @@ function teamListEl(players, title, hostId, confirmedIds) {
     const isHost = hostId != null && String(p.telegram_id) === String(hostId);
     const pc = el('div', 'player-card', '');
     if (isHost) pc.style.borderColor = 'var(--amber)';
+    applyPlayerBg(pc, p.equipped_bg || '');
     const aw = el('div', 'avatar-wrap', '');
     aw.appendChild(avatarEl(p, 48));
     const lv = el('img', 'level-icon', ''); lv.src = levelIcon(p.level || 1); lv.alt = '';
@@ -5025,7 +5149,7 @@ SCREEN_RENDERERS.matchfound = async function () {
       (mine || []).forEach(p => {
         const confP = (m.confirmed || []).some(id => String(id) === String(p.telegram_id));
         const pc = el('div', 'player-card', '');
-        pc.style.backgroundImage = 'url(assets/avatar/flare-faceit-avatar.png)';
+        applyPlayerBg(pc, p.equipped_bg || '');
         if (confP) pc.style.borderColor = 'var(--green)';
         const aw = el('div', 'avatar-wrap', '');
         if (confP) {
@@ -5303,7 +5427,7 @@ SCREEN_RENDERERS.match = async function () {
       const _sc = document.querySelector('#res-count-text'); if (_sc) _sc.textContent = 'Итоги подтвердили ' + (m.submitted_count || 0) + '/10';
       const _sf = document.querySelector('#res-progress-fill'); if (_sf) _sf.style.width = Math.min(100, (m.submitted_count || 0) * 10) + '%';
       const _wn = document.querySelector('#res-wait-note'); if (_wn) { const _vl = m.verify_at ? Math.max(0, m.verify_at - now) : 0; _wn.textContent = _vl > 0 ? ('Ждём, пока все подтвердят итоги. Через ' + Math.floor(_vl / 60) + ':' + String(_vl % 60).padStart(2, '0') + ' бот автоматически отправит матч на проверку хелперам.') : 'Бот передаёт матч на проверку хелперам…'; }
-      const _ab = document.querySelector('#res-attach-btn'); if (_ab && !state._resFormOpen) { const _al = m.results_open_at ? Math.max(0, Math.floor((now) ) - m.results_open_at) : 0; const _left = m.results_open_at ? Math.max(0, m.results_open_at - now) : 0; _ab.disabled = _left > 0; _ab.textContent = _left > 0 ? ('Прикрепить результаты · откроется через ' + Math.floor(_left / 60) + ':' + String(_left % 60).padStart(2, '0')) : 'ПРИКРЕПИТЬ РЕЗУЛЬТАТЫ'; _ab.style.opacity = _left > 0 ? '0.55' : ''; }
+      const _ab = document.querySelector('#res-attach-btn'); if (_ab && String(state._resFormOpen) !== String(m.id)) { const _left = m.results_open_at ? Math.max(0, m.results_open_at - now) : 0; _ab.disabled = _left > 0; _ab.textContent = _left > 0 ? ('Прикрепить результаты · откроется через ' + Math.floor(_left / 60) + ':' + String(_left % 60).padStart(2, '0')) : 'ПРИКРЕПИТЬ РЕЗУЛЬТАТЫ'; _ab.style.opacity = _left > 0 ? '0.55' : ''; }
       return rl;
     };
     tickDur();
@@ -5317,7 +5441,14 @@ SCREEN_RENDERERS.match = async function () {
       const attachBtn = el('button', 'btn primary', resultsOpen ? 'ПРИКРЕПИТЬ РЕЗУЛЬТАТЫ' : 'Прикрепить результаты');
       attachBtn.id = 'res-attach-btn'; if (m.results_open_at) { attachBtn.dataset.cd = m.results_open_at; attachBtn.dataset.off = _srvOff; attachBtn.dataset.kind = 'attach'; } attachBtn.style.marginTop = '10px';
       if (!resultsOpen) { attachBtn.disabled = true; attachBtn.style.opacity = '0.55'; attachBtn.classList.remove('primary'); attachBtn.classList.add('glass'); }
-      attachBtn.addEventListener('click', () => { state._resFormOpen = true; const fw = document.getElementById('res-form-wrap'); if (fw) fw.style.display = 'flex'; attachBtn.style.display = 'none'; const k = document.getElementById('res-kills'); if (k) k.focus(); });
+      const openResForm = () => {
+        state._resFormOpen = m.id;
+        const fw = document.getElementById('res-form-wrap'); if (fw) fw.style.display = 'flex';
+        const ab = document.getElementById('res-attach-btn'); if (ab) ab.style.display = 'none';
+        const k = document.getElementById('res-kills'); if (k) k.focus();
+      };
+      attachBtn.addEventListener('click', openResForm);
+      if (String(state._resFormOpen) === String(m.id)) attachBtn.style.display = 'none';
       root.appendChild(attachBtn);
     }
     if (resultsOpen && m.my_submitted) {
@@ -5342,13 +5473,13 @@ SCREEN_RENDERERS.match = async function () {
     } else if (resultsOpen) {
       root.appendChild(makeSection('Итог матча'));
       const formWrap = el('div',''); formWrap.id = 'res-form-wrap'; formWrap.style.cssText = 'display:flex;flex-direction:column';
-      if (!state._resFormOpen) formWrap.style.display = 'none';
+      if (String(state._resFormOpen) !== String(m.id)) formWrap.style.display = 'none';
       const attachBtn2 = document.getElementById('res-attach-btn');
-      if (attachBtn2) attachBtn2.addEventListener('click', () => { state._resFormOpen = true; formWrap.style.display = 'flex'; attachBtn2.style.display = 'none'; });
+      if (attachBtn2) { attachBtn2.style.display = String(state._resFormOpen) === String(m.id) ? 'none' : ''; }
       let picked = null;
       const row = el('div', 'row', '');
-      const winBtn = el('button', 'btn glass', 'МЫ ВЫИГРАЛИ');
-      const loseBtn = el('button', 'btn glass', 'МЫ ПРОИГРАЛИ');
+      const winBtn = el('button', 'btn glass res-pick', icon('trophy',18) + ' МЫ ВЫИГРАЛИ');
+      const loseBtn = el('button', 'btn glass res-pick', icon('close',18) + ' МЫ ПРОИГРАЛИ');
       const pick = (v, btn) => { picked = v; winBtn.classList.toggle('primary', v === 'win'); loseBtn.classList.toggle('primary', v === 'lose'); };
       winBtn.addEventListener('click', () => pick('win', winBtn));
       loseBtn.addEventListener('click', () => pick('lose', loseBtn));
@@ -5360,8 +5491,32 @@ SCREEN_RENDERERS.match = async function () {
       const deathsInp = el('input', 'input', ''); deathsInp.id = 'res-deaths'; deathsInp.placeholder = 'D'; deathsInp.inputMode = 'numeric'; deathsInp.style.cssText = 'flex:0 0 72px;text-align:center;font-size:20px;font-weight:800';
       kdRow.appendChild(nickCell); kdRow.appendChild(killsInp); kdRow.appendChild(deathsInp);
       formWrap.appendChild(kdRow);
+      // Поле статистики: можно вставить таблицу матча — K/D считаются автоматически
+      const statsInp = el('textarea', 'input', ''); statsInp.id = 'res-stats'; statsInp.placeholder = 'Вставьте статистику из таблицы матча (K / D определятся сами)'; statsInp.style.cssText = 'margin-top:8px;min-height:74px;resize:vertical;font-size:13px;line-height:1.45';
+      const parseStatsText = (txt) => {
+        const s = String(txt || '').replace(/,/g, '.');
+        const out = { k: null, d: null };
+        const km = s.match(/(?:убийств\w*|kills?|фраги?|\bk\b)\s*[:=\-]?\s*(\d{1,3})/i);
+        const dm = s.match(/(?:смерт\w*|deaths?|смерти?|\bd\b)\s*[:=\-]?\s*(\d{1,3})/i);
+        if (km) out.k = parseInt(km[1], 10);
+        if (dm) out.d = parseInt(dm[1], 10);
+        if (out.k == null || out.d == null) {
+          const pair = s.match(/\b(\d{1,3})\s*[\/:;\-]\s*(\d{1,3})\b/);
+          if (pair) { if (out.k == null) out.k = parseInt(pair[1], 10); if (out.d == null) out.d = parseInt(pair[2], 10); }
+        }
+        return out;
+      };
+      statsInp.addEventListener('input', () => {
+        const p = parseStatsText(statsInp.value);
+        if (p.k != null && p.d != null) {
+          if (!killsInp.value.trim()) killsInp.value = String(p.k);
+          if (!deathsInp.value.trim()) deathsInp.value = String(p.d);
+          statsInp.style.borderColor = 'rgba(46,229,157,.45)';
+        } else { statsInp.style.borderColor = ''; }
+      });
+      formWrap.appendChild(statsInp);
       const kdHelp = el('div',''); kdHelp.style.cssText = 'font-size:12px;color:var(--muted);line-height:1.45;margin-top:6px';
-      kdHelp.textContent = 'Убийства (K) — сколько противников вы убили. Смерти (D) — сколько раз вы погибли. Возьмите значения из таблицы по клавише Tab в конце матча. Они сверяются со скриншотом.';
+      kdHelp.textContent = 'Убийства (K) и смерти (D) можно вставить текстом статистики — они определятся сами. Сервер сверит их со скриншотом и проверит на антифрод.';
       formWrap.appendChild(kdHelp);
       const shotAttach = attachFileEl({accept:'image/*', label:'Прикрепить скриншот', maxMB:10, id:'res-shot'}); shotAttach.root.style.marginTop = '8px';
       const shotLab = el('div',''); shotLab.style.cssText = 'font-size:12px;color:var(--muted);margin-top:4px'; shotLab.textContent = m.is_test ? 'Скриншот (необязательно в тестовом матче)' : 'Скриншот таблицы матча (обязательно)';
@@ -5370,6 +5525,9 @@ SCREEN_RENDERERS.match = async function () {
       sendRes.style.marginTop = '8px';
       sendRes.addEventListener('click', async () => {
         if (!picked) { toast('Выберите итог матча'); return; }
+        const parsed = parseStatsText(statsInp.value);
+        if (!killsInp.value.trim() && parsed.k != null) killsInp.value = String(parsed.k);
+        if (!deathsInp.value.trim() && parsed.d != null) deathsInp.value = String(parsed.d);
         const kv = killsInp.value.trim(), dv = deathsInp.value.trim();
         if (!/^\d{1,2}$/.test(kv) || !/^\d{1,2}$/.test(dv)) { toast('Укажите K и D целыми числами от 0 до 99'); return; }
         const shotFile = shotAttach.getFile();
@@ -5382,8 +5540,9 @@ SCREEN_RENDERERS.match = async function () {
             if (up.status === 200 && up.body.ok) shotUrl = up.body.url;
             else { toastError(up.body); sendRes.disabled = false; return; }
           }
-          const r = await api('POST', '/api/match/results', {match_id: m.id, result: picked, kills: parseInt(kv, 10), deaths: parseInt(dv, 10), screenshot: shotUrl});
-          if (r.status === 200 && r.body.ok) { toast('Итоги отправлены', 'success'); const _sv = captureViewState(); await SCREEN_RENDERERS.match(); restoreViewState(_sv); } else { toastError(r.body); sendRes.disabled = false; }
+          const statsText = statsInp.value.trim();
+          const r = await api('POST', '/api/match/results', {match_id: m.id, result: picked, kills: parseInt(kv, 10), deaths: parseInt(dv, 10), screenshot: shotUrl, stats_text: statsText});
+          if (r.status === 200 && r.body.ok) { state._resFormOpen = false; toast('Итоги отправлены', 'success'); const _sv = captureViewState(); await SCREEN_RENDERERS.match(); restoreViewState(_sv); } else { toastError(r.body); sendRes.disabled = false; }
         } catch(e){ toast('Ошибка соединения'); sendRes.disabled = false; }
       });
       formWrap.appendChild(sendRes);

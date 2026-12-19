@@ -141,6 +141,12 @@ def init_db():
         conn.commit()
     except Exception:
         pass
+    for _tbl, _col, _typ in (("match_players", "stats_text", "TEXT"), ("match_players", "flagged", "INTEGER DEFAULT 0"), ("audit_log", "device", "TEXT")):
+        try:
+            conn.execute(f"ALTER TABLE {_tbl} ADD COLUMN {_col} {_typ}")
+            conn.commit()
+        except Exception:
+            pass
     try:
         conn.execute("ALTER TABLE users ADD COLUMN is_test INTEGER DEFAULT 0")
         conn.commit()
@@ -596,6 +602,10 @@ def get_current_user():
         db.execute("INSERT OR IGNORE INTO user_stats(user_id) VALUES(?)", (tid,))
         db.commit()
         row = db.execute("SELECT * FROM users WHERE telegram_id=?", (tid,)).fetchone()
+        try:
+            audit(tid, "register", tid, None, {"nick": nick, "short_id": short_id})
+        except Exception:
+            pass
     # ban/mute expiry check
     _expire_bans_mutes(db, tid)
     return tid, row["role"], row
@@ -687,11 +697,27 @@ def get_map_pool():
     return list(DEFAULT_MAP_POOL)
 
 
-def audit(actor_id, action, target_id=None, old=None, new=None):
+def _detect_device(ua):
+    ua = (ua or "").lower()
+    if not ua:
+        return "unknown"
+    if "ipad" in ua or "tablet" in ua or ("android" in ua and "mobile" not in ua):
+        return "tablet"
+    if "mobi" in ua or "iphone" in ua or "android" in ua:
+        return "phone"
+    return "computer"
+
+
+def audit(actor_id, action, target_id=None, old=None, new=None, device=None):
     db = get_db()
+    if device is None:
+        try:
+            device = _detect_device(request.headers.get("User-Agent", ""))
+        except Exception:
+            device = "unknown"
     db.execute(
-        "INSERT INTO audit_log(actor_id,action,target_id,old_value,new_value,ts) VALUES(?,?,?,?,?,?)",
-        (actor_id, action, target_id, json.dumps(old) if old is not None else None, json.dumps(new) if new is not None else None, int(time.time())),
+        "INSERT INTO audit_log(actor_id,action,target_id,old_value,new_value,ts,device) VALUES(?,?,?,?,?,?,?)",
+        (actor_id, action, target_id, json.dumps(old) if old is not None else None, json.dumps(new) if new is not None else None, int(time.time()), device),
     )
     db.commit()
 
@@ -1617,6 +1643,10 @@ def match_join():
     if len(t1) + len(t2) >= cfg_int("queue_size", 10):
         db.execute("UPDATE matches SET status='found', found_at=? WHERE id=?", (now, m["id"]))
     db.commit()
+    try:
+        audit(tid, "match_join", m["id"], None, {"mode": mode, "team": 1 if tid in t1 else 2})
+    except Exception:
+        pass
     m = db.execute("SELECT * FROM matches WHERE id=?", (m["id"],)).fetchone()
     return _json(True, match=_match_to_dict(m, db, tid))
 
@@ -2012,7 +2042,27 @@ def match_results():
         except (TypeError, ValueError):
             return None
         return iv if 0 <= iv <= 99 else None
+    stats_text = str(data.get("stats_text") or "").strip()[:2000]
     kills = _kd(data.get("kills")); deaths = _kd(data.get("deaths"))
+    # Авторазбор вставленной статистики: K/D можно не вводить вручную
+    if stats_text:
+        try:
+            import re as _re
+            _s = stats_text.replace(",", ".")
+            _km = _re.search(r"(?:убийств\w*|kills?|фраги?|\bk\b)\s*[:=\-]?\s*(\d{1,3})", _s, _re.I)
+            _dm = _re.search(r"(?:смерт\w*|deaths?|смерти?|\bd\b)\s*[:=\-]?\s*(\d{1,3})", _s, _re.I)
+            _pk = _pd = None
+            if _km: _pk = int(_km.group(1))
+            if _dm: _pd = int(_dm.group(1))
+            if _pk is None or _pd is None:
+                _pair = _re.search(r"\b(\d{1,3})\s*[/:;\-]\s*(\d{1,3})\b", _s)
+                if _pair:
+                    if _pk is None: _pk = int(_pair.group(1))
+                    if _pd is None: _pd = int(_pair.group(2))
+            if kills is None and _pk is not None and 0 <= _pk <= 99: kills = _pk
+            if deaths is None and _pd is not None and 0 <= _pd <= 99: deaths = _pd
+        except Exception:
+            pass
     if kills is None or deaths is None:
         return _json(False, error="invalid_kd"), 400
     screenshot = data.get("screenshot")
@@ -2022,13 +2072,35 @@ def match_results():
             return _json(False, error="screenshot_required"), 400
         if not str(screenshot).startswith("/uploads/"):
             return _json(False, error="invalid_screenshot"), 400
-    # save player submission
-    db.execute("""INSERT INTO match_players(match_id,user_id,team,kills,deaths,submitted_result,screenshot_path,submitted_at)
-                  VALUES(?,?,?,?,?,?,?,?)
-                  ON CONFLICT(match_id,user_id) DO UPDATE SET kills=excluded.kills, deaths=excluded.deaths, submitted_result=excluded.submitted_result, screenshot_path=excluded.screenshot_path, submitted_at=excluded.submitted_at""",
-              (mid, tid, 1 if tid in json.loads(m["team1_ids"]) else 2, kills, deaths, 1 if data.get("result") == "win" else 0, screenshot, int(time.time())))
+    # Антифрод: невозможная/подозрительная статистика или расхождение с текстом → ручная проверка хелпером
+    flagged = 0
+    _reasons = []
+    if stats_text:
+        try:
+            _st_parsed = None
+            import re as _re2
+            _km2 = _re2.search(r"(?:убийств\w*|kills?|фраги?|\bk\b)\s*[:=\-]?\s*(\d{1,3})", stats_text, _re.I)
+            _dm2 = _re2.search(r"(?:смерт\w*|deaths?|смерти?|\bd\b)\s*[:=\-]?\s*(\d{1,3})", stats_text, _re.I)
+            if _km2 and _dm2:
+                if int(_km2.group(1)) != kills or int(_dm2.group(1)) != deaths:
+                    flagged = 1; _reasons.append("kd_mismatch_text")
+        except Exception:
+            pass
+    if kills + deaths > 150: flagged = 1; _reasons.append("too_many_rounds")
+    if deaths == 0 and kills >= 30: flagged = 1; _reasons.append("zero_deaths_high_kills")
+    if deaths > 0 and (kills / deaths) > 8: flagged = 1; _reasons.append("extreme_kd")
+    if is_test_m: flagged = 0
+    db.execute("""INSERT INTO match_players(match_id,user_id,team,kills,deaths,submitted_result,screenshot_path,submitted_at,stats_text,flagged)
+                  VALUES(?,?,?,?,?,?,?,?,?,?)
+                  ON CONFLICT(match_id,user_id) DO UPDATE SET kills=excluded.kills, deaths=excluded.deaths, submitted_result=excluded.submitted_result, screenshot_path=excluded.screenshot_path, submitted_at=excluded.submitted_at, stats_text=excluded.stats_text, flagged=excluded.flagged""",
+              (mid, tid, 1 if tid in json.loads(m["team1_ids"]) else 2, kills, deaths, 1 if data.get("result") == "win" else 0, screenshot, int(time.time()), stats_text, flagged))
     db.commit()
-    return _json(True)
+    if flagged:
+        try:
+            audit(tid, "match_result_antifraud", mid, None, {"reasons": _reasons, "kills": kills, "deaths": deaths})
+        except Exception:
+            pass
+    return _json(True, flagged=bool(flagged))
 
 
 @bp.route("/api/match/<int:mid>/helper", methods=["POST"])
@@ -2059,7 +2131,8 @@ def match_helper_resolve(mid):
         except Exception:
             _d2 = 0
         _win2 = (winner == 1 and uid in json.loads(m["team1_ids"] or "[]")) or (winner == 2 and uid in json.loads(m["team2_ids"] or "[]"))
-        notify(uid, "match_result", "Итог матча", "Матч #%d · %s · Вы %s · ELO %+d · Хелпер вынес вердикт%s" % (mid, m["map"] or "—", "выиграли" if _win2 else "проиграли", int(_d2 or 0), (" · " + comment) if comment else ""), {"match_id": mid, "win": _win2, "elo_delta": int(_d2 or 0), "map": m["map"]}, 1)
+        _map2 = m["map"] or "—"
+        notify(uid, "match_result", ("Выиграли" if _win2 else "Проиграли") + " · " + _map2, "Матч #%d · ELO %+d%s" % (mid, int(_d2 or 0), (" · Хелпер: " + comment) if comment else " · Вердикт хелпера"), {"match_id": mid, "win": _win2, "elo_delta": int(_d2 or 0), "map": m["map"]}, 1)
     return _json(True)
 
 
@@ -2409,7 +2482,13 @@ def match_change_result(mid):
     db.commit()
     audit(tid, "match_result_change", mid, {"winner_team": old_winner}, {"winner_team": winner})
     for uid in t1 + t2:
-        notify(uid, "match_result", "Результат матча изменён хелпером", "", {"match_id": mid}, 1)
+        try:
+            _winm = (winner == 1 and uid in t1) or (winner == 2 and uid in t2)
+            _dm = db.execute("SELECT COALESCE(SUM(delta),0) s FROM elo_log WHERE match_id=? AND user_id=?", (mid, uid)).fetchone()["s"]
+        except Exception:
+            _winm = False; _dm = 0
+        _mapm = m["map"] or "—"
+        notify(uid, "match_result", ("Выиграли" if _winm else "Проиграли") + " · " + _mapm, "Матч #%d · ELO %+d · Вердикт хелпера" % (mid, int(_dm or 0)), {"match_id": mid, "win": _winm, "elo_delta": int(_dm or 0), "map": m["map"]}, 1)
     return _json(True)
 
 
@@ -3456,9 +3535,9 @@ def users_search():
         return _json(True, items=[])
     db = get_db()
     rows = db.execute(
-        "SELECT telegram_id,short_id,nick,avatar,level,role,is_banned,equipped_frame_color FROM users WHERE telegram_id!=? AND (nick LIKE ? OR CAST(short_id AS TEXT)=? OR CAST(telegram_id AS TEXT)=?) ORDER BY elo DESC LIMIT 10",
+        "SELECT telegram_id,short_id,nick,avatar,level,role,elo,is_banned,is_muted,equipped_frame_color,equipped_bg,equipped_deco FROM users WHERE telegram_id!=? AND (nick LIKE ? OR CAST(short_id AS TEXT)=? OR CAST(telegram_id AS TEXT)=?) ORDER BY elo DESC LIMIT 10",
         (tid, f"%{q}%", q, q)).fetchall()
-    items = [{"telegram_id": r["telegram_id"], "short_id": r["short_id"], "nick": r["nick"], "avatar": r["avatar"] or "", "level": r["level"], "role": r["role"], "is_banned": bool(r["is_banned"]), "equipped_frame_color": r["equipped_frame_color"] or ""} for r in rows]
+    items = [{"telegram_id": r["telegram_id"], "short_id": r["short_id"], "nick": r["nick"], "avatar": r["avatar"] or "", "level": r["level"], "role": r["role"], "elo": r["elo"] or 0, "is_banned": bool(r["is_banned"]), "is_muted": bool(r["is_muted"]) if "is_muted" in r.keys() else False, "equipped_frame_color": r["equipped_frame_color"] or "", "equipped_bg": r["equipped_bg"] or "", "equipped_deco": r["equipped_deco"] or ""} for r in rows]
     return _json(True, items=items)
 
 
@@ -3946,16 +4025,58 @@ def admin_config():
 
 @bp.route("/api/admin/audit")
 def admin_audit():
-    auth = _require_role("admin")
+    auth = _require_role("helper")
     if isinstance(auth[1], tuple):
         return auth[1]
     tid, role, row = auth[0]
     if tid == "demo":
         return _json(True, items=[])
     db = get_db()
-    rows = db.execute("SELECT * FROM audit_log ORDER BY ts DESC LIMIT 200").fetchall()
-    items = [{"id": r["id"], "actor_id": r["actor_id"], "action": r["action"], "target_id": r["target_id"], "old_value": r["old_value"], "new_value": r["new_value"], "ts": r["ts"]} for r in rows]
+    try:
+        rows = db.execute(
+            "SELECT a.*, ua.nick AS actor_nick, ut.nick AS target_nick FROM audit_log a "
+            "LEFT JOIN users ua ON ua.telegram_id=a.actor_id LEFT JOIN users ut ON ut.telegram_id=a.target_id "
+            "ORDER BY a.ts DESC LIMIT 200"
+        ).fetchall()
+    except Exception:
+        rows = db.execute("SELECT * FROM audit_log ORDER BY ts DESC LIMIT 200").fetchall()
+    items = []
+    for r in rows:
+        keys = r.keys()
+        items.append({
+            "id": r["id"], "actor_id": r["actor_id"], "action": r["action"], "target_id": r["target_id"],
+            "old_value": r["old_value"], "new_value": r["new_value"], "ts": r["ts"],
+            "device": (r["device"] if "device" in keys else "") or "",
+            "actor_nick": (r["actor_nick"] if "actor_nick" in keys else "") or "",
+            "target_nick": (r["target_nick"] if "target_nick" in keys else "") or "",
+        })
     return _json(True, items=items)
+
+
+@bp.route("/api/helper/chsp_request", methods=["POST"])
+def helper_chsp_request():
+    """Хелпер формирует заявку на ЧСП и отправляет её менеджеру (фиксируем в журнале)."""
+    auth = _require_role("helper")
+    if isinstance(auth[1], tuple):
+        return auth[1]
+    tid, role, row = auth[0]
+    if tid == "demo":
+        return _json(True)
+    data = request.get_json(silent=True) or {}
+    target = data.get("target_id")
+    nick = (data.get("nick") or "").strip()[:80]
+    reason = (data.get("reason") or "").strip()[:1000]
+    rule = (data.get("rule") or "").strip()[:500]
+    if not target or not reason:
+        return _json(False, error="reason_required"), 400
+    audit(tid, "chsp_request", target, None, {"nick": nick, "reason": reason, "rule": rule})
+    try:
+        db = get_db()
+        for adm in db.execute("SELECT telegram_id FROM users WHERE role IN ('admin','developer')").fetchall():
+            notify(adm["telegram_id"], "chsp_request", "Заявка на ЧСП", (nick or "Игрок") + " · " + reason, {"chsp": 1}, 1)
+    except Exception:
+        pass
+    return _json(True)
 
 
 @bp.route("/api/admin/promo", methods=["POST"])
@@ -4326,7 +4447,12 @@ def _process_matches():
                         t1wins = sum(1 for s in subs if s["user_id"] in t1 and s["submitted_result"] == 1)
                         t2wins = sum(1 for s in subs if s["user_id"] in t2 and s["submitted_result"] == 1)
                         winner = None
-                        if len(subs) >= len(t1) + len(t2) and len(t1) + len(t2) > 0:
+                        _flagged_n = 0
+                        try:
+                            _flagged_n = conn.execute("SELECT COUNT(*) c FROM match_players WHERE match_id=? AND COALESCE(flagged,0)=1", (mid,)).fetchone()["c"]
+                        except Exception:
+                            _flagged_n = 0
+                        if len(subs) >= len(t1) + len(t2) and len(t1) + len(t2) > 0 and _flagged_n == 0:
                             if t1wins == len(t1) and t2wins == 0:
                                 winner = 1
                             elif t2wins == len(t2) and t1wins == 0:
@@ -4342,7 +4468,8 @@ def _process_matches():
                                 try:
                                     _d = conn.execute("SELECT COALESCE(SUM(delta),0) s FROM elo_log WHERE match_id=? AND user_id=?", (mid, u)).fetchone()["s"]
                                     _win = (u in t1 and winner == 1) or (u in t2 and winner == 2)
-                                    notify(u, "match_result", "Итог матча", "Матч #%d · %s · Вы %s · ELO %+d" % (mid, m["map"] or "—", "выиграли" if _win else "проиграли", int(_d or 0)), {"match_id": mid, "win": _win, "elo_delta": int(_d or 0), "map": m["map"]}, 1)
+                                    _mapa = m["map"] or "—"
+                                    notify(u, "match_result", ("Выиграли" if _win else "Проиграли") + " · " + _mapa, "Матч #%d · ELO %+d · Автоподтверждение" % (mid, int(_d or 0)), {"match_id": mid, "win": _win, "elo_delta": int(_d or 0), "map": m["map"]}, 1)
                                 except Exception:
                                     pass
                             continue
