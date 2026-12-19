@@ -464,7 +464,7 @@ function updateTopbar() {
     // баланс — широкая прозрачная стеклянная пилюля
     if (u.balanceF !== undefined) {
       const bal = document.getElementById('tb-balance');
-      if (!bal) { const b = el('div',''); b.id = 'tb-balance'; b.style.cssText = 'font-weight:900;font-size:15px;color:var(--amber);display:flex;align-items:center;gap:5px;margin-left:8px;padding:6px 12px;border-radius:999px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.10);backdrop-filter:blur(8px)'; b.innerHTML = '<span class="f-coin">F</span><span data-balance-f></span>'; b.querySelector('span[data-balance-f]').textContent = u.balanceF || 0; $('topbar .actions').prepend(b); }
+      if (!bal) { const b = el('div',''); b.id = 'tb-balance'; b.style.cssText = 'font-weight:900;font-size:15px;color:var(--amber);display:flex;align-items:center;gap:5px;margin-left:8px;padding:6px 12px;border-radius:999px;background:rgba(30,26,30,.9);border:1px solid rgba(255,255,255,.12)'; b.innerHTML = '<span class="f-coin">F</span><span data-balance-f></span>'; b.querySelector('span[data-balance-f]').textContent = u.balanceF || 0; $('topbar .actions').prepend(b); }
       else { bal.querySelector('span[data-balance-f]').textContent = u.balanceF || 0; }
     }
   }
@@ -506,19 +506,25 @@ function updateSummaryDom() {
     set('sum-online-val', String((su.online != null ? su.online : 0) + (DEMO ? 12 : 0)));
     const calibrating = !isCalibrated();
     const done = calibDone();
-    const center = document.getElementById('sum-ring-center');
     const lv = Math.min(10, Math.max(1, su.level || 1));
-    const rc = ({1:'#E8E4DC',2:'#D8D4CB',3:'#7BD88F',4:'#C9D659',5:'#E0C94B',6:'#EAB840',7:'#F0A62F',8:'#F98F22',9:'#FF9A1F',10:'#FF3B1F'}[lv] || '#FF9A1F');
-    if (center) {
+    const lvl = document.getElementById('sum-level');
+    if (lvl) {
       if (calibrating) {
-        if (center.dataset.lock !== '1') { center.dataset.lock = '1'; center.innerHTML = '<span style="color:var(--muted);display:inline-flex">' + icon('lock',22) + '</span><span class="tile-label" style="font-size:9px;margin-top:2px">' + done + '/10</span>'; }
-        const lbl = center.querySelector('.tile-label'); if (lbl) lbl.textContent = done + '/10';
-      } else if (center.dataset.lock === '1' || !center.querySelector('img')) {
-        delete center.dataset.lock;
-        center.innerHTML = '<img id="sum-ring-img" src="' + levelIcon(lv) + '" style="width:34px;height:34px;filter:drop-shadow(0 0 8px rgba(255,154,31,.4))">';
+        if (lvl.dataset.mode !== 'lock') {
+          lvl.dataset.mode = 'lock';
+          lvl.innerHTML = '<span class="fx-level-lock">' + icon('lock',26) + '<b>' + done + '/10</b></span>';
+        } else {
+          const b = lvl.querySelector('b'); if (b) b.textContent = done + '/10';
+        }
+      } else {
+        if (lvl.dataset.mode !== 'level') {
+          lvl.dataset.mode = 'level';
+          const img = el('img','fx-level-img'); img.id = 'sum-level-img'; img.alt = '';
+          lvl.innerHTML = ''; lvl.appendChild(img);
+        }
+        const img = document.getElementById('sum-level-img');
+        if (img) { const want = levelIcon(lv); if (img.getAttribute('src') !== want) img.src = want; }
       }
-      const img = document.getElementById('sum-ring-img');
-      if (img) { const want = levelIcon(lv); if (!img.getAttribute('src') || !img.src.endsWith(want)) img.src = want; img.style.filter = 'drop-shadow(0 0 8px ' + rc + '66)'; }
     }
     if (calibrating) set('sum-sub', 'Игр до калибровки: ' + (10 - done));
     else {
@@ -848,16 +854,8 @@ function openPeakEloPanel(mount) {
 
       // Заголовок: уровень + пик + статус
       const lv = Math.max(1, Math.min(10, su.level || 1));
-      const ringColorByLevel = function(l) { return ({1:'#E8E4DC',2:'#D8D4CB',3:'#7BD88F',4:'#C9D659',5:'#E0C94B',6:'#EAB840',7:'#F0A62F',8:'#F98F22',9:'#FF9A1F',10:'#FF3B1F'}[l] || '#FF9A1F'); };
-      const rc = ringColorByLevel(lv);
       const lvlRing = el('div','fx-ico');
-      lvlRing.innerHTML =
-        '<svg viewBox="0 0 100 100" width="84" height="84">' +
-        '<circle cx="50" cy="50" r="48" fill="#121117"/>' +
-        '<circle cx="50" cy="50" r="36" fill="none" stroke="rgba(255,255,255,.10)" stroke-width="9" stroke-linecap="round"/>' +
-        '<circle cx="50" cy="50" r="36" fill="none" stroke="' + rc + '" stroke-width="9" stroke-linecap="round" stroke-dasharray="' + (2 * Math.PI * 36 * 0.75) + ' ' + (2 * Math.PI * 36) + '" stroke-dashoffset="' + (2 * Math.PI * 36 / 4) + '"/>' +
-        '<text x="50" y="53" text-anchor="middle" fill="#fff" font-weight="900" font-size="20" font-family="Unbounded, Onest, sans-serif">' + lv + '</text>' +
-        '</svg>';
+      { const li = el('img','fx-ico-img'); li.src = levelIcon(lv); li.alt = ''; lvlRing.appendChild(li); }
 
       const hero = el('div','fx-elo-hero');
       hero.appendChild(lvlRing);
@@ -963,7 +961,7 @@ function openPeakEloPanel(mount) {
       // сегменты: зелёный рост / красный спад
       for (let i = 1; i <= lastIndex; i++) {
         const d = pts[i].eloDelta || 0;
-        const color = d > 0 ? '#2EE59D' : (d < 0 ? '#FF4D5A' : '#6E6673');
+        const color = d > 0 ? '#E0A62F' : (d < 0 ? '#C0464B' : '#6E6673');
         const seg = mkSvg('line', {
           x1: xFor(i - 1).toFixed(2), y1: yFor(pts[i - 1].afterElo).toFixed(2),
           x2: xFor(i).toFixed(2), y2: yFor(pts[i].afterElo).toFixed(2),
@@ -976,7 +974,7 @@ function openPeakEloPanel(mount) {
       const dotRadius = pts.length > 44 ? '1.3' : '2';
       pts.forEach(function(p, i) {
         const d = p.eloDelta || 0;
-        const color = d > 0 ? '#2EE59D' : (d < 0 ? '#FF4D5A' : '#8A828E');
+        const color = d > 0 ? '#E0A62F' : (d < 0 ? '#C0464B' : '#8A828E');
         svg.appendChild(mkSvg('circle', {
           cx: xFor(i).toFixed(2), cy: yFor(p.afterElo).toFixed(2), r: dotRadius,
           fill: color, stroke: '#0B0B0F', 'stroke-width': '.7', opacity: '.9'
@@ -1001,7 +999,7 @@ function openPeakEloPanel(mount) {
         const fl = pts[firstLossIndex];
         const flX = xFor(firstLossIndex), flY = yFor(fl.afterElo);
         svg.appendChild(mkSvg('line', { x1: flX, x2: flX, y1: padT, y2: baseY, stroke: 'rgba(255,77,90,.5)', 'stroke-width': '1', 'stroke-dasharray': '3 4' }));
-        svg.appendChild(mkSvg('circle', { cx: flX, cy: flY, r: '3.8', fill: '#FF4D5A', stroke: '#0B0B0F', 'stroke-width': '1.4' }));
+        svg.appendChild(mkSvg('circle', { cx: flX, cy: flY, r: '3.8', fill: '#C0464B', stroke: '#0B0B0F', 'stroke-width': '1.4' }));
         const lossLbl = mkSvg('text', {
           x: Math.max(padL, Math.min(W - padR - 2, flX)),
           y: H - 4,
@@ -1187,7 +1185,7 @@ function openPeakEloPanel(mount) {
         while (dyn.firstChild) dyn.removeChild(dyn.firstChild);
         const p = pts[selectedIdx];
         const sx = xFor(selectedIdx), sy = yFor(p.afterElo);
-        const color = (p.eloDelta || 0) < 0 ? '#FF4D5A' : '#FFB547';
+        const color = (p.eloDelta || 0) < 0 ? '#C0464B' : '#FFB547';
         dyn.appendChild(mkSvg('line', { x1: sx, x2: sx, y1: padT, y2: baseY, stroke: color, 'stroke-width': '1', 'stroke-dasharray': '4 4', opacity: '.85' }));
         dyn.appendChild(mkSvg('circle', { cx: sx, cy: sy, r: '8', fill: 'none', stroke: color, 'stroke-width': '1.2', opacity: '.4' }));
         dyn.appendChild(mkSvg('circle', { cx: sx, cy: sy, r: '4.6', fill: color, stroke: '#0B0B0F', 'stroke-width': '2' }));
@@ -1237,12 +1235,12 @@ function openPeakEloPanel(mount) {
   }
 }
 function kdColor(kd) {
-  if (kd < 0.95) return '#E5484D';
-  if (kd < 1.05) return '#D9772F';
-  if (kd < 1.15) return '#E9A23B';
-  if (kd < 1.25) return '#FF8A2A';
-  if (kd < 1.35) return '#FF6A1A';
-  return '#FF3B1A';
+  if (kd < 0.95) return '#8A5A5C';
+  if (kd < 1.05) return '#9A7A4E';
+  if (kd < 1.15) return '#B58A3E';
+  if (kd < 1.25) return '#C99A35';
+  if (kd < 1.35) return '#D9A52E';
+  return '#E0A62F';
 }
 function openKdPanel(mount) {
   try {
@@ -1255,12 +1253,12 @@ function openKdPanel(mount) {
 
     const kd = Math.round((su.peakKd != null ? su.peakKd : 0) * 100) / 100;
     const zones = [
-      { label: '0.9', color: '#ff4d4d' },
-      { label: '1.0', color: '#ff8a3a' },
-      { label: '1.1', color: '#ffc34a' },
-      { label: '1.2', color: '#ff9a1f' },
-      { label: '1.3', color: '#ff6a3a' },
-      { label: '1.4+', color: '#ff2a1f' }
+      { label: '0.9', color: '#6B5B58' },
+      { label: '1.0', color: '#8C6A4A' },
+      { label: '1.1', color: '#A97C36' },
+      { label: '1.2', color: '#C08A2E' },
+      { label: '1.3', color: '#D79A24' },
+      { label: '1.4+', color: '#E0A62F' }
     ];
     const zoneLabels = ['Ниже нормы', 'Норма', 'Хорошо', 'Сильно', 'Топ', 'Легенда'];
 
@@ -1273,7 +1271,7 @@ function openKdPanel(mount) {
     let idx = zones.findIndex(function(z) { return kd < parseFloat(z.label) + (zones.indexOf(z) === zones.length - 1 ? 1 : 0); });
     idx = Math.max(0, idx);
     const zoneName = zoneLabels[idx] || zoneLabels[zoneLabels.length - 1];
-    const zoneColor = zones[idx].color || '#ff4d4d';
+    const zoneColor = zones[idx].color || '#6B5B58';
 
     // Hero: крупное значение K/D + бейдж зоны
     const hero = el('div','fx-kd-hero');
@@ -1307,12 +1305,12 @@ function openKdPanel(mount) {
     kdSvg.setAttribute('aria-label', 'Шкала K/D: значение ' + kd.toFixed(2));
 
     const kdZones = [
-      { lo: 0.8, hi: 0.9, color: '#ff4d4d', label: '0.9' },
-      { lo: 0.9, hi: 1.0, color: '#ff8a3a', label: '1.0' },
-      { lo: 1.0, hi: 1.1, color: '#ffc34a', label: '1.1' },
-      { lo: 1.1, hi: 1.2, color: '#ff9a1f', label: '1.2' },
-      { lo: 1.2, hi: 1.3, color: '#ff6a3a', label: '1.3' },
-      { lo: 1.3, hi: 1.5, color: '#ff2a1f', label: '1.4+' }
+      { lo: 0.8, hi: 0.9, color: '#6B5B58', label: '0.9' },
+      { lo: 0.9, hi: 1.0, color: '#8C6A4A', label: '1.0' },
+      { lo: 1.0, hi: 1.1, color: '#A97C36', label: '1.1' },
+      { lo: 1.1, hi: 1.2, color: '#C08A2E', label: '1.2' },
+      { lo: 1.2, hi: 1.3, color: '#D79A24', label: '1.3' },
+      { lo: 1.3, hi: 1.5, color: '#E0A62F', label: '1.4+' }
     ];
     const zoneWidth = 300 / kdZones.length;
     kdZones.forEach(function(z, i) {
@@ -1339,7 +1337,7 @@ function openKdPanel(mount) {
     const kdMarker = document.createElementNS(kdSvgNS, 'line');
     kdMarker.setAttribute('x1', kdX.toFixed(2)); kdMarker.setAttribute('y1', '4');
     kdMarker.setAttribute('x2', kdX.toFixed(2)); kdMarker.setAttribute('y2', '58');
-    kdMarker.setAttribute('stroke', '#fff');
+    kdMarker.setAttribute('stroke', '#FFD27A');
     kdMarker.setAttribute('stroke-width', '1.5');
     kdMarker.setAttribute('stroke-dasharray', '4 4');
     kdSvg.appendChild(kdMarker);
@@ -1350,7 +1348,6 @@ function openKdPanel(mount) {
     kdMarkerDot.setAttribute('fill', zoneColor);
     kdMarkerDot.setAttribute('stroke', '#0B0B0F');
     kdMarkerDot.setAttribute('stroke-width', '1.5');
-    kdMarkerDot.style.animation = 'fxPulseDot 2s ease-in-out infinite';
     kdSvg.appendChild(kdMarkerDot);
 
     kdScaleWrap.appendChild(kdSvg);
@@ -1363,7 +1360,8 @@ function openKdPanel(mount) {
     if (lk != null && ld != null && ld > 0) {
       matchKdVal = (lk / ld).toFixed(2);
     } else if (lk != null && ld === 0) {
-      matchKdVal = Number(lk).toFixed(2);
+      // deaths=0 — K/D математически не определён, не показываем фейковое «10.00»
+      matchKdVal = '—';
     }
 
     const lastBox = el('div','fx-kd-last');
@@ -1454,7 +1452,7 @@ async function loadMe() {
       const u = body.user;
       state.user = {
         name: u.nick, id: u.short_id, tgId: u.telegram_id, elo: u.elo, level: u.level,
-        kd: u.stats ? u.stats.kills / Math.max(u.stats.deaths || 1, 1) : null,
+        kd: u.stats ? (u.stats.deaths > 0 ? u.stats.kills / u.stats.deaths : (u.stats.kills > 0 ? null : 0)) : null,
         wins: u.stats ? u.stats.wins : null,
         matches: u.stats ? u.stats.matches : null,
         avatar: u.avatar, banner: u.banner,
@@ -1569,20 +1567,17 @@ function startSnow(canvas) {
 SCREEN_RENDERERS.home = function () {
   const root = $('screen-home');
   root.innerHTML = '';
-  // баннер сообщества: кликабельный, снег на canvas, 3D-наклон по касанию
-  const sliderWrap = el('div', '');
-  sliderWrap.style.cssText = 'perspective:700px';
+  // баннер сообщества: строгий, без наклонов и canvas-снега (они дёргали прокрутку)
   const slider = el('div', 'glass fx-community', '');
-  slider.style.transformStyle = 'preserve-3d';
   slider.setAttribute('role', 'button');
   slider.setAttribute('aria-label', 'Перейти в наш Telegram-канал');
-  slider.innerHTML = '<canvas class="snow-canvas" aria-hidden="true"></canvas>' +
+  slider.innerHTML =
     '<div class="fx-community-glow" aria-hidden="true"></div>' +
     '<div class="fx-community-inner">' +
-    '<div class="fx-eyebrow"><span class="fx-live-dot"></span> FLARE COMMUNITY</div>' +
+    '<div class="fx-eyebrow"><span class="fx-spark"></span> FLARE FACEIT · COMMUNITY</div>' +
     '<div class="fx-community-title">Сообщество Flare Faceit</div>' +
-    '<div class="fx-community-sub" id="slide-text">Новости, ивенты, розыгрыши — в нашем Telegram</div>' +
-    '<div class="fx-community-foot"><div class="fx-dots" id="slide-dots"></div>' +
+    '<div class="fx-community-sub">Новости, ивенты и розыгрыши — в нашем Telegram</div>' +
+    '<div class="fx-community-foot">' +
     '<button class="btn primary inline compact fx-tgc" id="tgc-btn">ПЕРЕЙТИ В НАШ ТГК</button></div></div>';
   const openChannel = () => {
     const url = (state._config && state._config.tg_channel_url) || 'https://t.me/flarefaceit';
@@ -1590,23 +1585,9 @@ SCREEN_RENDERERS.home = function () {
     window.open(url, '_blank');
   };
   slider.addEventListener('click', openChannel);
-  slider.addEventListener('pointermove', (e) => {
-    const r = slider.getBoundingClientRect();
-    if (!r.width) return;
-    const rx = ((e.clientY - r.top) / r.height - 0.5) * -12;
-    const ry = ((e.clientX - r.left) / r.width - 0.5) * 12;
-    slider.style.transform = 'rotateX(' + rx.toFixed(2) + 'deg) rotateY(' + ry.toFixed(2) + 'deg)';
-  });
-  slider.addEventListener('pointerleave', () => { slider.style.transform = 'rotateX(0deg) rotateY(0deg)'; });
-  sliderWrap.appendChild(slider);
-  root.appendChild(sliderWrap);
-  startSnow(slider.querySelector('.snow-canvas'));
+  root.appendChild(slider);
 
   // Режим чипами
-  const secMode = el('div', '', '');
-  secMode.appendChild(el('div', 'section-title', 'Режим'));
-  // section-title is ::before, need element with class
-  // rebuild properly:
   root.appendChild(makeSection('Режим'));
   const chips = el('div', 'chips', '');
   ['Обычная','Квалификация','Премьер-лига'].forEach(m => {
@@ -1616,46 +1597,15 @@ SCREEN_RENDERERS.home = function () {
   });
   root.appendChild(chips);
 
-  // СВОДКА: одна широкая карточка — слева кольцо уровня/калибровки, справа мини-показатели
+  // СВОДКА: настоящий значок уровня слева, крупные показатели справа
   root.appendChild(makeSection('Сводка'));
   {
-    const calV = state.user.statsCalibrated;
-    const calibrating = calV === false || (typeof calV === 'number' && calV < 10);
-    const done = Math.max(0, Math.min(10, typeof calV === 'number' ? calV : 0));
-    const lv = calibrating ? 0 : Math.min(10, Math.max(1, state.user.level || 1));
-    const ringPct = calibrating ? 0 : lv / 10;
     const sum = el('div','glass fx-summary-card','');
-    // кольцо
-    const R = 30, CC = 2 * Math.PI * R, arcL = CC * 0.75;
-    // цвет кольца по уровню: 1–2 почти белый → зелёный → жёлтый → оранжевый → 10 красный
-    const ringColorByLevel = (l) => ({1:'#E8E4DC',2:'#D8D4CB',3:'#7BD88F',4:'#C9D659',5:'#E0C94B',6:'#EAB840',7:'#F0A62F',8:'#F98F22',9:'#FF9A1F',10:'#FF3B1F'}[l] || '#FF9A1F');
-    const rc = ringColorByLevel(calibrating ? 1 : lv);
-    const ring = el('div','fx-summary-ring');
-    ring.innerHTML =
-      '<svg viewBox="0 0 84 84" style="transform:rotate(135deg)">' +
-      '<circle cx="42" cy="42" r="' + R + '" fill="none" stroke="rgba(255,255,255,.10)" stroke-width="8" stroke-linecap="round" stroke-dasharray="' + arcL + ' ' + CC + '"/>' +
-      '<circle cx="42" cy="42" r="' + R + '" fill="none" stroke="' + rc + '" stroke-width="8" stroke-linecap="round" stroke-dasharray="' + (arcL * ringPct) + ' ' + CC + '" style="filter:drop-shadow(0 0 6px ' + rc + '66)"/>' +
-      '</svg>' +
-      '<div id="sum-ring-center" class="fx-summary-ring-center">' +
-      (calibrating
-        ? '<span style="color:var(--muted);display:inline-flex">' + icon('lock',22) + '</span><span class="tile-label" style="font-size:9px;margin-top:2px">' + done + '/10</span>'
-        : '<img src="' + levelIcon(state.user.level) + '" style="width:34px;height:34px;filter:drop-shadow(0 0 8px rgba(255,154,31,.4))">') +
-      '</div>';
-    if (!calibrating) {
-      for (let p = 0; p < 4; p++) {
-        const emb = el('span','ember');
-        emb.style.left = (14 + p*18) + '%';
-        emb.style.bottom = '4px';
-        emb.style.background = rc;
-        emb.style.animationDelay = (p*0.45) + 's';
-        ring.appendChild(emb);
-      }
-    }
-    sum.appendChild(ring);
-    // мини-показатели
+    const lvlWrap = el('div','fx-summary-level');
+    lvlWrap.id = 'sum-level';
+    sum.appendChild(lvlWrap);
     const col = el('div','fx-summary-col');
-    // мигающий значок F в углу карточки
-    const fBadge = el('span','f-coin','F'); fBadge.style.cssText = 'animation:fBlink 1.8s ease-in-out infinite';
+    const spark = () => el('span','fx-spark');
     const mini = (label, val, extra, big, id) => {
       const r = el('div','fx-summary-row' + (big ? ' big' : ''));
       const a = el('span','sum-label'); a.textContent = label;
@@ -1668,32 +1618,15 @@ SCREEN_RENDERERS.home = function () {
       r.appendChild(a); r.appendChild(valWrap);
       return r;
     };
-    const dot = el('span',''); dot.style.cssText = 'width:8px;height:8px;border-radius:50%;background:var(--green);display:inline-block;margin-left:6px;animation:pulseDot 1.6s ease-in-out infinite';
-    // спиннер поиска: маленький кружок рядом с цифрой
-    const spinner = el('span',''); spinner.style.cssText = 'width:12px;height:12px;border-radius:50%;border:2px solid rgba(255,154,31,.25);border-top-color:var(--accent);display:inline-block;margin-left:6px;animation:calibSpin .9s linear infinite';
-    col.appendChild(mini('Эло', state.user.elo || 0, fBadge, true, 'sum-elo-val'));
-    col.appendChild(mini('В поиске', state.searchCount || 0, spinner, false, 'sum-search-val'));
-    col.appendChild(mini('Онлайн', (state.user.online != null ? state.user.online : 0) + (DEMO ? 12 : 0), dot, true, 'sum-online-val'));
-    // динамика калибровки/уровня
-    if (calibrating) {
-      const sub = el('div','fx-summary-sub');
-      sub.id = 'sum-sub';
-      sub.textContent = 'Игр до калибровки: ' + (10 - done);
-      col.appendChild(sub);
-    } else {
-      const thr = [0, 500, 700, 900, 1100, 1300, 1500, 1700, 1900, 2100];
-      const elo = state.user.elo || 0;
-      if (lv < 10) {
-        const lo = thr[lv - 1] != null ? thr[lv - 1] : 0, hi = thr[lv] != null ? thr[lv] : lo + 200;
-        const pct = Math.max(0, Math.min(100, Math.round((elo - lo) / Math.max(hi - lo, 1) * 100)));
-        const sub = el('div','fx-summary-sub');
-        sub.id = 'sum-sub';
-        sub.textContent = pct + '% до уровня ' + (lv + 1);
-        col.appendChild(sub);
-      }
-    }
+    col.appendChild(mini('Эло', state.user.elo || 0, spark(), true, 'sum-elo-val'));
+    col.appendChild(mini('В поиске', state.searchCount || 0, spark(), false, 'sum-search-val'));
+    col.appendChild(mini('Онлайн', (state.user.online != null ? state.user.online : 0) + (DEMO ? 12 : 0), spark(), true, 'sum-online-val'));
+    const sub = el('div','fx-summary-sub');
+    sub.id = 'sum-sub';
+    col.appendChild(sub);
     sum.appendChild(col);
     root.appendChild(sum);
+    updateSummaryDom();
   }
 
   // Баннер активной проверки читов на главном: тап ведёт в окно проверки
@@ -5794,13 +5727,6 @@ async function init() {
     });
   }
   initTelegram();
-  // Scroll listener: pause background animations during scroll
-  let scrollTimer = 0;
-  window.addEventListener('scroll', () => {
-    document.body.classList.add('is-scrolling');
-    clearTimeout(scrollTimer);
-    scrollTimer = setTimeout(() => document.body.classList.remove('is-scrolling'), 150);
-  }, { passive: true });
   await new Promise(r => setTimeout(r, 50));
   fillNavIcons();
   updateTopbar();
