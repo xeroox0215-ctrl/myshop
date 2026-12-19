@@ -770,7 +770,7 @@ def rate_limit(key, window_sec, max_count):
 # ---- blueprint ----
 bp = Blueprint("flare", __name__)
 
-CODE_VERSION = "v36"
+CODE_VERSION = "v37"
 
 
 @bp.route("/api/version")
@@ -4488,30 +4488,41 @@ def _process_matches():
 
 
 def _apply_match_elo_db(conn, m, winner_team, changed_by, reason):
-    # duplicate of _apply_match_elo but using conn directly
-    if "is_test" in m.keys() and m["is_test"]:
-        conn.execute("UPDATE matches SET elo_applied=1 WHERE id=?", (m["id"],))
-        conn.commit()
-        return
-    import json as _j
-    t1 = _j.loads(m["team1_ids"] or "[]")
-    t2 = _j.loads(m["team2_ids"] or "[]")
+    """То же, что _apply_match_elo, но на отдельном соединении из фонового потока."""
+    t1 = json.loads(m["team1_ids"] or "[]")
+    t2 = json.loads(m["team2_ids"] or "[]")
+
+    def _apply(uid, team):
+        row = conn.execute("SELECT elo FROM users WHERE telegram_id=?", (uid,)).fetchone()
+        if not row:
+            return
+        before = row["elo"]
+        in_calib = _in_calib(conn, uid)
+        won = (team == winner_team)
+        delta = 0 if in_calib else _elo_delta(before, won)
+        after = max(100, before + delta)
+        if not in_calib:
+            conn.execute("UPDATE users SET elo=?, level=? WHERE telegram_id=?", (after, elo_to_level(after), uid))
+        conn.execute(
+            "INSERT INTO elo_log(match_id,user_id,before_elo,after_elo,delta,reason,changed_by,ts) VALUES(?,?,?,?,?,?,?,?)",
+            (m["id"], uid, before, after, delta, reason, changed_by, int(time.time())),
+        )
+        conn.execute("INSERT OR IGNORE INTO user_stats(user_id) VALUES(?)", (uid,))
+        if _in_calib(conn, uid):
+            conn.execute("UPDATE user_stats SET matches=matches+1, wins=wins+?, calibrated_matches=MIN(calibrated_matches+1,10) WHERE user_id=?", (1 if won else 0, uid))
+        else:
+            conn.execute("UPDATE user_stats SET matches=matches+1, wins=wins+? WHERE user_id=?", (1 if won else 0, uid))
+        mp = conn.execute("SELECT kills,deaths FROM match_players WHERE match_id=? AND user_id=?", (m["id"], uid)).fetchone()
+        if mp:
+            conn.execute("UPDATE user_stats SET kills=kills+?, deaths=deaths+? WHERE user_id=?", (mp["kills"] or 0, mp["deaths"] or 0, uid))
+        if m["map"]:
+            conn.execute("INSERT OR IGNORE INTO map_stats(user_id,map,matches,wins) VALUES(?,?,0,0)", (uid, m["map"]))
+            conn.execute("UPDATE map_stats SET matches=matches+1, wins=wins+? WHERE user_id=? AND map=?", (1 if won else 0, uid, m["map"]))
+
     for uid in t1:
-        before = conn.execute("SELECT elo FROM users WHERE telegram_id=?", (uid,)).fetchone()["elo"]
-        delta = _elo_delta(before, winner_team == 1)
-        after = before + delta
-        conn.execute("UPDATE users SET elo=?, level=? WHERE telegram_id=?", (after, elo_to_level(after), uid))
-        conn.execute("INSERT INTO elo_log(match_id,user_id,before_elo,after_elo,delta,reason,changed_by,ts) VALUES(?,?,?,?,?,?,?,?)", (m["id"], uid, before, after, delta, reason, changed_by, int(time.time())))
-        conn.execute("INSERT OR IGNORE INTO user_stats(user_id) VALUES(?)", (uid,))
-        conn.execute("UPDATE user_stats SET matches=matches+1, wins=wins+? WHERE user_id=?", (1 if winner_team==1 else 0, uid))
+        _apply(uid, 1)
     for uid in t2:
-        before = conn.execute("SELECT elo FROM users WHERE telegram_id=?", (uid,)).fetchone()["elo"]
-        delta = _elo_delta(before, winner_team == 2)
-        after = before + delta
-        conn.execute("UPDATE users SET elo=?, level=? WHERE telegram_id=?", (after, elo_to_level(after), uid))
-        conn.execute("INSERT INTO elo_log(match_id,user_id,before_elo,after_elo,delta,reason,changed_by,ts) VALUES(?,?,?,?,?,?,?,?)", (m["id"], uid, before, after, delta, reason, changed_by, int(time.time())))
-        conn.execute("INSERT OR IGNORE INTO user_stats(user_id) VALUES(?)", (uid,))
-        conn.execute("UPDATE user_stats SET matches=matches+1, wins=wins+? WHERE user_id=?", (1 if winner_team==2 else 0, uid))
+        _apply(uid, 2)
     conn.execute("UPDATE matches SET elo_applied=1 WHERE id=?", (m["id"],))
     conn.commit()
 

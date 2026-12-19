@@ -578,6 +578,86 @@ function mergeUserData(u) {
   const level = (u.level || 0) > 0 ? u.level : (prev.level || 1);
   return { elo: elo, level: level };
 }
+
+// ---------- универсальные модальные окна ----------
+function showSheet(opts) {
+  const old = $('app-sheet'); if (old) old.remove();
+  const wrap = el('div', ''); wrap.id = 'app-sheet';
+  wrap.style.cssText = 'position:fixed;inset:0;z-index:400;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(0,0,0,.62)';
+  const card = el('div', 'glass app-sheet-card', '');
+  const head = el('div', 'app-sheet-head');
+  const ttl = el('div', 'app-sheet-title', opts.title || '');
+  const x = el('button', 'screen-close-x static-x', icon('close', 18)); x.setAttribute('aria-label', 'Закрыть');
+  x.addEventListener('click', () => wrap.remove());
+  head.appendChild(ttl); head.appendChild(x);
+  card.appendChild(head);
+  if (opts.text) {
+    const tx = el('div', 'app-sheet-text', '');
+    tx.textContent = opts.text;
+    card.appendChild(tx);
+  }
+  if (opts.bodyEl) card.appendChild(opts.bodyEl);
+  const row = el('div', 'app-sheet-actions');
+  if (opts.cancelLabel !== null) {
+    const cb = el('button', 'btn glass', opts.cancelLabel || 'ОТМЕНА');
+    cb.style.flex = '1';
+    cb.addEventListener('click', () => wrap.remove());
+    row.appendChild(cb);
+  }
+  if (opts.confirmLabel) {
+    const ok = el('button', 'btn ' + (opts.danger ? 'danger' : 'primary'), opts.confirmLabel);
+    ok.style.flex = '1';
+    ok.addEventListener('click', async () => {
+      ok.disabled = true;
+      try { await opts.onConfirm(() => wrap.remove(), ok); } catch (e) { ok.disabled = false; }
+    });
+    row.appendChild(ok);
+  }
+  if (row.childNodes.length) card.appendChild(row);
+  wrap.appendChild(card);
+  wrap.addEventListener('click', (e) => { if (e.target === wrap && !opts.modal) wrap.remove(); });
+  document.body.appendChild(wrap);
+  return wrap;
+}
+function formSheet(opts) {
+  const body = el('div', ''); body.style.cssText = 'display:flex;flex-direction:column;gap:8px';
+  const refs = {};
+  (opts.fields || []).forEach(f => {
+    if (f.label) { const lb = el('div', 'form-lbl', ''); lb.textContent = f.label; body.appendChild(lb); }
+    const inp = f.multiline ? el('textarea', 'input', '') : el('input', 'input', '');
+    inp.placeholder = f.placeholder || '';
+    if (f.multiline) inp.style.cssText = 'min-height:64px;resize:none';
+    if (f.value) inp.value = f.value;
+    refs[f.key] = inp;
+    body.appendChild(inp);
+  });
+  if (opts.extraEl) body.appendChild(opts.extraEl);
+  let armed = false;
+  showSheet({ title: opts.title, bodyEl: body, confirmLabel: opts.confirmLabel || 'ОТПРАВИТЬ', danger: opts.danger, cancelLabel: opts.cancelLabel, onConfirm: async (close, okBtn) => {
+    if (opts.armConfirm && !armed) {
+      armed = true; okBtn.textContent = 'ВЫ УВЕРЕНЫ?';
+      setTimeout(() => { armed = false; okBtn.textContent = opts.confirmLabel || 'ОТПРАВИТЬ'; }, 5000);
+      throw new Error('arm');
+    }
+    const vals = {};
+    Object.keys(refs).forEach(k => { vals[k] = refs[k].value; });
+    if (opts.chips && opts.chips.get) vals._chip = opts.chips.get();
+    await opts.onSubmit(vals);
+    close();
+  }});
+}
+function chipRow(options, initial) {
+  const row = el('div', 'row', '');
+  let cur = initial;
+  const btns = {};
+  options.forEach(([v, label]) => {
+    const b = el('button', 'btn ' + (v === cur ? 'primary' : 'glass') + ' inline compact', label.toUpperCase());
+    b.style.flex = '1';
+    b.addEventListener('click', () => { cur = v; Object.entries(btns).forEach(([k, bb]) => { bb.classList.toggle('primary', k === v); bb.classList.toggle('glass', k !== v); }); });
+    btns[v] = b; row.appendChild(b);
+  });
+  return { el: row, get: () => cur };
+}
 // ---------- панели сводки профиля ----------
 function openPanelSheet(title) {
   // аккордеон: панель строится в контейнер под строкой сводки (inline, без модалки)
@@ -1411,7 +1491,7 @@ function showCalibrationResultModal(finalElo, level) {
   const wrap = el('div',''); wrap.id = 'calib-modal';
   wrap.style.cssText = 'position:fixed;inset:0;z-index:320;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(0,0,0,.6)';
   const sheet = el('div','glass','');
-  sheet.style.cssText = 'width:100%;max-width:380px;padding:24px;display:flex;flex-direction:column;align-items:center;gap:14px;text-align:center;border-color:rgba(255,179,71,.5);animation:floaty .5s ease-in-out';
+  sheet.style.cssText = 'width:100%;max-width:380px;padding:24px;display:flex;flex-direction:column;align-items:center;gap:14px;text-align:center;border-color:rgba(255,179,71,.5)';
   const t = el('div',''); t.style.cssText = 'font-weight:900;font-size:19px'; t.textContent = 'Вы прошли калибровку!';
   sheet.appendChild(t);
   const spinWrap = el('div',''); spinWrap.style.cssText = 'display:flex;flex-direction:column;align-items:center;gap:10px';
@@ -2980,7 +3060,7 @@ function openInfoSheet(title, blocks) {
   wrap.style.cssText = 'position:fixed;inset:0;z-index:300;display:flex;align-items:flex-end;justify-content:center;padding:12px 12px calc(84px + var(--safe-bottom));background:rgba(0,0,0,.55)';
   wrap.addEventListener('click', (e) => { if (e.target === wrap) wrap.remove(); });
   const sheet = el('div','glass','');
-  sheet.style.cssText = 'width:100%;max-width:446px;max-height:70vh;overflow-y:auto;padding:18px;display:flex;flex-direction:column;gap:10px;border-color:rgba(255,179,71,.35);animation:floaty .5s ease-in-out';
+  sheet.style.cssText = 'width:100%;max-width:446px;max-height:70vh;overflow-y:auto;padding:18px;display:flex;flex-direction:column;gap:10px;border-color:rgba(255,179,71,.35)';
   const hRow = el('div',''); hRow.style.cssText = 'display:flex;align-items:flex-start;justify-content:space-between;gap:8px';
   const h = el('div',''); h.style.cssText = 'font-weight:800;font-size:17px'; h.textContent = title;
   const sheetX = el('button','screen-close-x static-x', icon('close', 18));
@@ -3111,10 +3191,10 @@ SCREEN_RENDERERS.helper = async function () {
     root.appendChild(emptyState(icon('tools',32), 'Демо-режим'));
     return;
   }
-  // Вкладки: Жалобы / Баны / Архив
+  // Вкладки: Жалобы / Баны / Матчи / Функции / ЧСП / Логи
   const tab = state.helperTab || 'complaints';
   const tabsRow = el('div', 'chips', '');
-  [['complaints','Жалобы'],['bans','Баны'],['archive','История матчей']].forEach(([v,t]) => {
+  [['complaints','Жалобы'],['bans','Баны'],['archive','Матчи'],['functions','Функции'],['chsp','ЧСП'],['logs','Логи']].forEach(([v,t]) => {
     const c = el('button', 'chip' + (v === tab ? ' active' : ''), t);
     c.addEventListener('click', () => { state.helperTab = v; state.helperMatchId = null; SCREEN_RENDERERS.helper(); });
     tabsRow.appendChild(c);
@@ -3123,6 +3203,9 @@ SCREEN_RENDERERS.helper = async function () {
   const complaintsBox = el('div', ''); complaintsBox.style.display = tab === 'complaints' ? '' : 'none'; root.appendChild(complaintsBox);
   const bansBox = el('div', ''); bansBox.style.display = tab === 'bans' ? '' : 'none'; root.appendChild(bansBox);
   const archiveBox = el('div', ''); archiveBox.style.display = tab === 'archive' ? '' : 'none'; root.appendChild(archiveBox);
+  const funcBox = el('div', ''); funcBox.style.display = tab === 'functions' ? '' : 'none'; root.appendChild(funcBox);
+  const chspBox = el('div', ''); chspBox.style.display = tab === 'chsp' ? '' : 'none'; root.appendChild(chspBox);
+  const logsBox = el('div', ''); logsBox.style.display = tab === 'logs' ? '' : 'none'; root.appendChild(logsBox);
   // Жалобы
   complaintsBox.appendChild(makeSection('Жалобы'));
   let complaints = [];
@@ -3388,6 +3471,301 @@ SCREEN_RENDERERS.helper = async function () {
       finH.forEach(mkRow);
     } catch(e){}
   }
+
+  // ===== Вкладка «Функции»: поиск игрока + действия =====
+  {
+    funcBox.appendChild(makeSection('Функции'));
+    const fc = el('div','glass admin-card','');
+    const frow = el('div','admin-row','');
+    const finp = el('input','input compact','');
+    finp.placeholder = 'Ник или Telegram ID';
+    finp.style.cssText = 'flex:1;min-width:140px';
+    if (state.helperUserQuery) finp.value = state.helperUserQuery;
+    const fbtn = el('button','btn primary inline compact','НАЙТИ');
+    frow.appendChild(finp); frow.appendChild(fbtn);
+    fc.appendChild(frow);
+    funcBox.appendChild(fc);
+    const fres = el('div','','');
+    funcBox.appendChild(fres);
+    const renderUsers = () => {
+      fres.innerHTML = '';
+      const items = state.helperUserResults || [];
+      if (!items.length) { fres.appendChild(emptyState(icon('user',32), 'Введите ник или ID и нажмите «Найти»')); return; }
+      items.forEach(u => {
+        const card = el('div','glass admin-card func-user','');
+        const top = el('div','func-user-top');
+        const av = el('div','func-user-av'); av.appendChild(avatarEl(u, 44));
+        const info = el('div','func-user-info');
+        const nm = el('div','func-user-nick'); nm.textContent = u.nick || '—';
+        const meta = el('div','func-user-meta');
+        meta.textContent = 'ID ' + (u.short_id != null ? u.short_id : '—') + ' · TG ' + u.telegram_id + ' · ELO ' + (u.elo || 0) + ' · ' + (u.role || 'player') + (u.is_banned ? ' · БАН' : '') + (u.is_muted ? ' · МУТ' : '');
+        info.appendChild(nm); info.appendChild(meta);
+        top.appendChild(av); top.appendChild(info);
+        card.appendChild(top);
+        const row = el('div','admin-row');
+        const mkBtn = (label, cls, fn) => { const b = el('button','btn ' + cls + ' inline compact', label); b.addEventListener('click', fn); row.appendChild(b); return b; };
+        mkBtn('ПРОФИЛЬ', 'glass', () => { state.profileViewId = u.telegram_id; state.prevScreen = 'helper'; showScreen('profile'); });
+        mkBtn('ЗАБАНИТЬ', 'danger', () => {
+          const dur = chipRow([['hour','1 час'],['day','1 день'],['7d','7 дней'],['30d','30 дней'],['permanent','Навсегда']], 'day');
+          formSheet({ title: 'Бан игрока', danger: true, armConfirm: true, confirmLabel: 'ЗАБАНИТЬ', chips: dur, extraEl: dur.el,
+            fields: [{key:'reason', label:'Причина бана *', placeholder:'Причина бана *', multiline:true}],
+            onSubmit: async (vals) => {
+              const reason = (vals.reason || '').trim();
+              if (!reason) { toast('Укажите причину бана'); throw new Error('no'); }
+              const r = await api('POST','/api/bans',{target_id:u.telegram_id, reason, duration:vals._chip});
+              if (r.status === 200 && r.body.ok) { toast('Игрок забанен', 'success'); SCREEN_RENDERERS.helper(); }
+              else { toastError(r.body); throw new Error('no'); }
+            }});
+        });
+        mkBtn('ЗАМУТИТЬ', 'glass', () => {
+          const dur = chipRow([['hour','1 час'],['day','1 день'],['7d','7 дней'],['30d','30 дней'],['permanent','Навсегда']], 'day');
+          formSheet({ title: 'Мут игрока', armConfirm: true, confirmLabel: 'ЗАМУТИТЬ', chips: dur, extraEl: dur.el,
+            fields: [{key:'reason', label:'Причина мута *', placeholder:'Причина мута *', multiline:true}],
+            onSubmit: async (vals) => {
+              const reason = (vals.reason || '').trim();
+              if (!reason) { toast('Укажите причину мута'); throw new Error('no'); }
+              const r = await api('POST','/api/mutes',{target_id:u.telegram_id, reason, duration:vals._chip});
+              if (r.status === 200 && r.body.ok) { toast('Игрок замучен', 'success'); SCREEN_RENDERERS.helper(); }
+              else { toastError(r.body); throw new Error('no'); }
+            }});
+        });
+        mkBtn('ЧСП', 'danger', () => {
+          state.chspTarget = u; state.chspReason = ''; state.chspStep = 'form'; state.chspRulesPicked = [];
+          state.helperTab = 'chsp'; SCREEN_RENDERERS.helper();
+        });
+        card.appendChild(row);
+        fres.appendChild(card);
+      });
+    };
+    fbtn.addEventListener('click', async () => {
+      const q = finp.value.trim();
+      if (q.length < 2) { toast('Введите ник или ID (минимум 2 символа)'); return; }
+      state.helperUserQuery = q;
+      fbtn.disabled = true;
+      try {
+        const {status, body} = await api('GET', '/api/users/search?q=' + encodeURIComponent(q));
+        if (status === 200 && body && body.ok) { state.helperUserResults = body.items || []; renderUsers(); }
+        else toastError(body);
+      } catch(e){ toast('Ошибка соединения'); }
+      fbtn.disabled = false;
+    });
+    finp.addEventListener('keydown', (e) => { if (e.key === 'Enter') fbtn.click(); });
+    renderUsers();
+  }
+
+  // ===== Вкладка «ЧСП»: подтверждение → регламент → список для менеджера =====
+  {
+    chspBox.appendChild(makeSection('ЧСП'));
+    const step = state.chspStep || 'form';
+    const CHSP_RULES = [
+      'Постоянный обход банов — 4 и более банов',
+      'Использование читов после пробных банов',
+      'Игры с читами + продажа/запись в YouTube/TikTok во вред Flare Faceit и Counter-Flame',
+      'Сокрытие багов с постоянным использованием или продажей'
+    ];
+    const buildChspText = () => {
+      const u = state.chspTarget || {};
+      const picked = (state.chspRulesPicked || []).map(i => String(i + 1) + ') ' + CHSP_RULES[i]);
+      return 'ЧСП — заявка хелпера\n' +
+        'Ник: ' + (u.nick || '—') + '\n' +
+        'ID: ' + (u.short_id != null ? u.short_id : '—') + ' (Telegram ID ' + (u.telegram_id || '—') + ')\n' +
+        'Причина: ' + (state.chspReason || '').trim() + '\n' +
+        'Регламент:\n' + (picked.join('\n') || '—');
+    };
+    if (step === 'done') {
+      const card = el('div','glass admin-card chsp-summary','');
+      const listText = buildChspText();
+      const pre = el('div','chsp-list-text',''); pre.textContent = listText;
+      card.appendChild(pre);
+      chspBox.appendChild(card);
+      const row = el('div','admin-row');
+      const sendBtn = el('button','btn primary inline compact','НАПИСАТЬ МЕНЕДЖЕРУ');
+      sendBtn.style.flex = '1';
+      sendBtn.addEventListener('click', async () => {
+        sendBtn.disabled = true;
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) await navigator.clipboard.writeText(listText);
+          const u = state.chspTarget || {};
+          const r = await api('POST','/api/helper/chsp_request', {
+            target_id: u.telegram_id, nick: u.nick || '', reason: (state.chspReason || '').trim(),
+            rule: (state.chspRulesPicked || []).map(i => CHSP_RULES[i]).join('; ')
+          });
+          if (!(r.status === 200 && r.body && r.body.ok)) toastError(r.body);
+        } catch(e){}
+        openManagerChat();
+        toast('Список скопирован — вставьте его менеджеру', 'success');
+        sendBtn.disabled = false;
+      });
+      const copyBtn = el('button','btn glass inline compact','СКОПИРОВАТЬ');
+      copyBtn.addEventListener('click', async () => {
+        try { if (navigator.clipboard && navigator.clipboard.writeText) await navigator.clipboard.writeText(listText); toast('Скопировано', 'success'); }
+        catch(e){ toast('Не удалось скопировать'); }
+      });
+      const resetBtn = el('button','btn glass inline compact','НОВАЯ ЗАЯВКА');
+      resetBtn.addEventListener('click', () => { state.chspTarget = null; state.chspReason = ''; state.chspRulesPicked = []; state.chspStep = 'form'; SCREEN_RENDERERS.helper(); });
+      row.appendChild(sendBtn); row.appendChild(copyBtn); row.appendChild(resetBtn);
+      chspBox.appendChild(row);
+    } else if (step === 'rules') {
+      const u = state.chspTarget || {};
+      const top = el('div','glass admin-card','');
+      const tn = el('div',''); tn.style.cssText = 'font-weight:800;font-size:14px'; tn.textContent = (u.nick || '—') + ' · ID ' + (u.short_id != null ? u.short_id : '—');
+      const tr = el('div',''); tr.style.cssText = 'font-size:12px;color:var(--muted);overflow-wrap:anywhere'; tr.textContent = 'Причина: ' + (state.chspReason || '');
+      top.appendChild(tn); top.appendChild(tr);
+      chspBox.appendChild(top);
+      chspBox.appendChild(el('div','shop-sheet-sec','Выберите пункты регламента'));
+      const picked = new Set(state.chspRulesPicked || []);
+      CHSP_RULES.forEach((rule, i) => {
+        const r = el('div','glass chsp-rule' + (picked.has(i) ? ' active' : ''));
+        r.innerHTML = '<span class="chsp-rule-num">' + (i + 1) + '</span><span class="chsp-rule-txt"></span>';
+        r.querySelector('.chsp-rule-txt').textContent = rule;
+        r.addEventListener('click', () => {
+          if (picked.has(i)) picked.delete(i); else picked.add(i);
+          state.chspRulesPicked = Array.from(picked).sort((a,b) => a - b);
+          r.classList.toggle('active', picked.has(i));
+        });
+        chspBox.appendChild(r);
+      });
+      const row = el('div','admin-row');
+      const nextBtn = el('button','btn primary inline compact','СФОРМИРОВАТЬ СПИСОК');
+      nextBtn.style.flex = '1';
+      nextBtn.addEventListener('click', () => {
+        if (!picked.size) { toast('Отметьте хотя бы один пункт регламента'); return; }
+        state.chspRulesPicked = Array.from(picked).sort((a,b) => a - b);
+        state.chspStep = 'done'; SCREEN_RENDERERS.helper();
+      });
+      const backBtn = el('button','btn glass inline compact','НАЗАД');
+      backBtn.addEventListener('click', () => { state.chspStep = 'form'; SCREEN_RENDERERS.helper(); });
+      row.appendChild(nextBtn); row.appendChild(backBtn);
+      chspBox.appendChild(row);
+    } else {
+      if (!state.chspTarget) {
+        const fc = el('div','glass admin-card','');
+        const frow = el('div','admin-row');
+        const inp = el('input','input compact',''); inp.placeholder = 'Ник или Telegram ID игрока'; inp.style.cssText = 'flex:1;min-width:140px';
+        if (state.chspQuery) inp.value = state.chspQuery;
+        const b = el('button','btn primary inline compact','НАЙТИ');
+        frow.appendChild(inp); frow.appendChild(b);
+        fc.appendChild(frow);
+        chspBox.appendChild(fc);
+        const res = el('div','','');
+        chspBox.appendChild(res);
+        const renderChspUsers = () => {
+          res.innerHTML = '';
+          const items = state.chspSearchResults || [];
+          if (!items.length) return;
+          items.forEach(u => {
+            const card = el('div','glass admin-card chsp-pick','');
+            const info = el('div','func-user-info');
+            const nm = el('div','func-user-nick'); nm.textContent = u.nick || '—';
+            const mt = el('div','func-user-meta'); mt.textContent = 'ID ' + (u.short_id != null ? u.short_id : '—') + ' · TG ' + u.telegram_id + ' · ELO ' + (u.elo || 0) + (u.is_banned ? ' · БАН' : '');
+            info.appendChild(nm); info.appendChild(mt);
+            const sel = el('button','btn primary inline compact','ВЫБРАТЬ');
+            sel.addEventListener('click', () => { state.chspTarget = u; state.chspStep = 'form'; SCREEN_RENDERERS.helper(); });
+            card.appendChild(info); card.appendChild(sel);
+            res.appendChild(card);
+          });
+        };
+        b.addEventListener('click', async () => {
+          const q = inp.value.trim();
+          if (q.length < 2) { toast('Введите ник или ID (минимум 2 символа)'); return; }
+          state.chspQuery = q;
+          b.disabled = true;
+          try {
+            const {status, body} = await api('GET', '/api/users/search?q=' + encodeURIComponent(q));
+            if (status === 200 && body && body.ok) { state.chspSearchResults = body.items || []; renderChspUsers(); }
+            else toastError(body);
+          } catch(e){ toast('Ошибка соединения'); }
+          b.disabled = false;
+        });
+        renderChspUsers();
+      } else {
+        const u = state.chspTarget;
+        const card = el('div','glass admin-card','');
+        const top = el('div','func-user-top');
+        const av = el('div','func-user-av'); av.appendChild(avatarEl(u, 44));
+        const info = el('div','func-user-info');
+        const nm = el('div','func-user-nick'); nm.textContent = u.nick || '—';
+        const mt = el('div','func-user-meta'); mt.textContent = 'ID ' + (u.short_id != null ? u.short_id : '—') + ' · TG ' + u.telegram_id + ' · ELO ' + (u.elo || 0);
+        info.appendChild(nm); info.appendChild(mt);
+        top.appendChild(av); top.appendChild(info);
+        card.appendChild(top);
+        const changeBtn = el('button','btn glass inline compact','СМЕНИТЬ ИГРОКА');
+        changeBtn.style.alignSelf = 'flex-start';
+        changeBtn.addEventListener('click', () => { state.chspTarget = null; state.chspReason = ''; SCREEN_RENDERERS.helper(); });
+        card.appendChild(changeBtn);
+        chspBox.appendChild(card);
+        const ta = el('textarea','input',''); ta.placeholder = 'Причина ЧСП *'; ta.style.cssText = 'min-height:84px;resize:none';
+        ta.value = state.chspReason || '';
+        ta.addEventListener('input', () => { state.chspReason = ta.value; });
+        chspBox.appendChild(ta);
+        const goBtn = el('button','btn danger','ОТПРАВИТЬ НА ЧСП');
+        goBtn.addEventListener('click', () => {
+          const reason = ta.value.trim();
+          if (!reason) { toast('Укажите причину ЧСП'); ta.focus(); return; }
+          state.chspReason = reason;
+          showSheet({
+            title: 'ЧСП', danger: true,
+            text: 'Вы уверены, что игрок заслуживает чёрный список проекта?',
+            confirmLabel: 'ДА, ПРОВЕРИТЬ РЕГЛАМЕНТ',
+            onConfirm: (close) => { close(); state.chspStep = 'rules'; state.chspRulesPicked = []; SCREEN_RENDERERS.helper(); }
+          });
+        });
+        chspBox.appendChild(goBtn);
+      }
+    }
+  }
+
+  // ===== Вкладка «Логи» =====
+  {
+    logsBox.appendChild(makeSection('Логи действий'));
+    const ACTION_RU = {
+      register: 'Регистрация', ban: 'Бан', unban: 'Снятие бана', mute: 'Мут', unmute: 'Снятие мута',
+      match_join: 'Заход в матч', match_leave: 'Выход из матча', match_start: 'Старт матча',
+      match_take: 'Взятие матча хелпером', match_cancel: 'Отмена матча', match_delete: 'Удаление матча',
+      match_result_change: 'Изменение результата матча', match_result_antifraud: 'Антифрод результата',
+      chsp_issue: 'Выдача ЧСП', chsp_lift: 'Снятие ЧСП', chsp_request: 'Заявка на ЧСП',
+      complaint_take: 'Взятие жалобы', complaint_approve: 'Одобрение жалобы', complaint_reject: 'Отклонение жалобы', complaint_close: 'Закрытие жалобы',
+      role_change: 'Смена роли', elo_change: 'Изменение ELO', profile_update: 'Обновление профиля',
+      cheat_ban: 'Бан за читы', cheat_check: 'Проверка читов', testbot_login: 'Вход как бот',
+      promo_create: 'Промокод', ticket_archive: 'Архив заявки', ticket_delete: 'Удаление заявки', ticket_purge: 'Очистка заявки',
+      config_change: 'Изменение настроек', grant: 'Выдача наград', match_test_create: 'Создание тест-матча',
+      order_pay: 'Оплата заказа', shop_buy: 'Покупка в магазине', testbot_create: 'Создание бота',
+      unblock: 'Разблокировка', dm_hide: 'Скрытие сообщения', media_upload: 'Загрузка медиа'
+    };
+    const DEVICE_RU = {phone:'Телефон', tablet:'Планшет', computer:'Компьютер', unknown:'Не определено'};
+    let rows = [];
+    try { const {body} = await api('GET','/api/admin/audit'); if (body && body.ok) rows = body.items || []; } catch(e){}
+    if (!rows.length) logsBox.appendChild(emptyState(icon('clock',32), 'Журнал пуст'));
+    rows.forEach(r => {
+      const card = el('div','glass log-card','');
+      const top = el('div','log-top');
+      const who = el('div','log-who');
+      who.textContent = (r.actor_nick ? r.actor_nick : 'ID ' + (r.actor_id || '—'));
+      const act = el('div','log-action');
+      act.textContent = ACTION_RU[r.action] || r.action || '—';
+      top.appendChild(who); top.appendChild(act);
+      card.appendChild(top);
+      const meta = el('div','log-meta');
+      const parts = [];
+      parts.push('Telegram ID: ' + (r.actor_id || '—'));
+      if (r.target_id) parts.push('Цель: ' + (r.target_nick ? r.target_nick + ' (' + r.target_id + ')' : r.target_id));
+      parts.push('Устройство: ' + (DEVICE_RU[r.device] || r.device || 'Не определено'));
+      if (r.ts) parts.push(new Date(r.ts * 1000).toLocaleString('ru-RU'));
+      const line = el('div','log-device'); line.textContent = parts.join(' · ');
+      meta.appendChild(line);
+      let detail = '';
+      try {
+        const nv = r.new_value ? JSON.parse(r.new_value) : null;
+        if (nv && nv.reason) detail = 'Причина: ' + nv.reason;
+        else if (nv && nv.duration) detail = 'Срок: ' + nv.duration;
+        else if (nv && nv.winner_team) detail = 'Победитель: команда ' + nv.winner_team;
+        else if (nv && nv.rule) detail = 'Регламент: ' + nv.rule;
+      } catch(e){}
+      if (detail) { const d = el('div','log-detail'); d.textContent = detail; meta.appendChild(d); }
+      card.appendChild(meta);
+      logsBox.appendChild(card);
+    });
+  }
 };
 
 // ---------- экран: Админ ----------
@@ -3410,7 +3788,7 @@ SCREEN_RENDERERS.admin = async function () {
   {
     root.appendChild(makeSection('Выдача'));
     const gc = el('div','glass',''); gc.style.cssText = 'padding:12px;display:flex;flex-direction:column;gap:8px';
-    const mkIn = (ph, type) => { const i = el('input',''); i.type = type || 'text'; i.placeholder = ph; i.style.cssText = 'width:100%;box-sizing:border-box;padding:9px 12px;border-radius:12px;border:1px solid var(--border);background:var(--surface-2);color:var(--foreground);font-size:14px;outline:none'; return i; };
+    const mkIn = (ph, type) => { const i = el('input',''); i.type = type || 'text'; i.placeholder = ph; i.style.cssText = 'width:100%;box-sizing:border-box;padding:8px 11px;border-radius:10px;border:1px solid var(--glass-border);background:rgba(255,255,255,.04);color:var(--text);font-size:13px;outline:none'; return i; };
     const tgt = mkIn('Ник или Telegram ID');
     const coins = mkIn('Монеты F (например 100)', 'number');
     const days = mkIn('Премиум, дней (0 = не менять)', 'number');
@@ -3752,76 +4130,6 @@ SCREEN_RENDERERS.admin = async function () {
     });
   } catch(e){}
 
-  // Журнал действий (audit)
-  root.appendChild(makeSection('Журнал действий'));
-  const auditBox = el('div', '', '');
-  root.appendChild(auditBox);
-  try {
-    const {body} = await api('GET', '/api/admin/audit');
-    const rows = (body && body.ok) ? (body.items || body.audit || []) : [];
-    if (!rows.length) auditBox.appendChild(emptyState(icon('clock',32), 'Журнал пуст'));
-    rows.slice(0, 20).forEach(r => {
-      const card = el('div', 'glass', '');
-      card.style.cssText = 'padding:10px 12px;margin-bottom:6px;font-size:12px;color:var(--muted);overflow-wrap:anywhere';
-      const when = r.ts ? new Date(r.ts * 1000).toLocaleString('ru-RU') : '';
-      card.textContent = (r.action || '') + ' · актор ' + (r.actor_id || '—') + ' · цель ' + (r.target_id || '—') + (when ? ' · ' + when : '');
-      auditBox.appendChild(card);
-    });
-  } catch(e){}
-
-  // Матчи (live): открыть панель матча — голосование, хост с ключом, счёт до 13
-  root.appendChild(makeSection('Матчи live'));
-  const liveBox = el('div', '', '');
-  root.appendChild(liveBox);
-  try {
-    const {body} = await api('GET', '/api/matches/active');
-    const actives = (body && body.ok) ? (body.items || []) : [];
-    if (!actives.length) liveBox.appendChild(emptyState(icon('trophy',32), 'Активных матчей нет'));
-    actives.forEach(m => {
-      const card = el('div', 'glass admin-card', '');
-      const t1 = el('div',''); t1.style.cssText = 'font-weight:800;font-size:14px;overflow-wrap:anywhere';
-      const statusRu = {'searching':'Поиск игроков','found':'Матч найден','confirming':'Подтверждение','mapvote':'Голосование карты','side':'Выбор стороны','host':'Ждём код хоста','running':'Матч идёт','helper':'Проверка хелпером'}[m.status] || m.status;
-      t1.textContent = 'Матч #' + m.id + (m.is_test ? ' · Тест' : '') + ' · ' + statusRu + (m.map ? ' · ' + m.map : '');
-      const t2 = el('div',''); t2.style.cssText = 'font-size:12px;color:var(--muted);overflow-wrap:anywhere';
-      const c1 = (m.teams_detail && m.teams_detail.team1 || []).length, c2 = (m.teams_detail && m.teams_detail.team2 || []).length;
-      t2.textContent = (m.mode || '') + ' · команды ' + c1 + ' на ' + c2;
-      card.appendChild(t1); card.appendChild(t2);
-      const openBtn = el('button', 'btn primary inline compact', 'ОТКРЫТЬ ПАНЕЛЬ МАТЧА');
-      openBtn.style.alignSelf = 'flex-start';
-      openBtn.addEventListener('click', () => { state.adminMatchId = m.id; showScreen('matchadmin'); });
-      card.appendChild(openBtn);
-      liveBox.appendChild(card);
-    });
-  } catch(e){}
-
-  // Настройки (config): сервер — источник правды, значения пишутся через /api/admin/config
-  root.appendChild(makeSection('Настройки'));
-  const cfgCard = el('div', 'glass admin-card', '');
-  const cfgKeys = [['confirm_timeout','Подтверждение матча, сек'],['map_vote_timeout','Голосование карты, сек'],['results_open_delay','Открытие результатов, сек'],['helper_transfer_delay','Передача хелперу, сек'],['cheat_check_time','Проверка читов, сек'],['elo_k','K ELO'],['max_open_tickets','Макс. открытых заявок'],['premium_price_stars','Цена премиума, Stars']];
-  const cfgInputs = {};
-  cfgKeys.forEach(([k, label]) => {
-    const row = el('div', 'admin-row', '');
-    const inp = el('input', 'input compact', ''); inp.placeholder = label; inp.style.cssText = 'flex:1;min-width:0'; inp.dataset.key = k;
-    cfgInputs[k] = inp;
-    row.appendChild(inp);
-    cfgCard.appendChild(row);
-  });
-  const cfgSave = el('button', 'btn primary compact', 'СОХРАНИТЬ НАСТРОЙКИ');
-  cfgSave.addEventListener('click', async () => {
-    cfgSave.disabled = true;
-    try {
-      const values = {}; Object.keys(cfgInputs).forEach(k => { if (cfgInputs[k].value.trim() !== '') values[k] = cfgInputs[k].value.trim(); });
-      const r = await api('POST', '/api/admin/config', values);
-      if (r.status === 200 && r.body.ok) toast('Настройки сохранены', 'success'); else toastError(r.body);
-    } catch(e){ toast('Ошибка соединения'); }
-    cfgSave.disabled = false;
-  });
-  cfgCard.appendChild(cfgSave);
-  root.appendChild(cfgCard);
-  try {
-    const {body} = await api('GET', '/api/config');
-    if (body && body.ok && body.config) cfgKeys.forEach(([k]) => { if (cfgInputs[k] && body.config[k] != null) cfgInputs[k].value = String(body.config[k]); });
-  } catch(e){}
 };
 
 // ---------- экран: Поддержка ----------
@@ -5956,7 +6264,7 @@ async function init() {
 }
 
 // защита от устаревшего кеша: сверяем версию клиента с сервером, при расхождении один раз перезагружаемся
-const CLIENT_VERSION = 'v36';
+const CLIENT_VERSION = 'v37';
 async function versionGate() {
   if (DEMO) return;
   try {
