@@ -994,14 +994,26 @@ def me():
     uret = _user_to_dict(row, st, ms)
     uret["rating_rank"] = _rating_rank(db, tid)
     try:
-        peak_elo = db.execute("SELECT COALESCE(MAX(after_elo),0) p FROM elo_log WHERE user_id=?", (tid,)).fetchone()["p"]
+        peak_elo = db.execute(
+            "SELECT COALESCE(MAX(el.after_elo),0) p FROM elo_log el LEFT JOIN matches m ON m.id=el.match_id "
+            "WHERE el.user_id=? AND (m.id IS NULL OR COALESCE(m.is_test,0)=0)",
+            (tid,),
+        ).fetchone()["p"]
         uret["peak_elo"] = max(peak_elo, row["elo"])
-        pkd = db.execute("SELECT COALESCE(MAX(kills*1.0/MAX(deaths,1)),0) p FROM match_players WHERE user_id=?", (tid,)).fetchone()["p"]
+        # Пиковый K/D — только завершённые реальные матчи и только по сдачам с реальными смертями:
+        # матчи с deaths=0 (недоигранные/битые) больше не дают завышенный «10.00».
+        pkd = db.execute(
+            "SELECT COALESCE(MAX(mp.kills*1.0/mp.deaths),0) p FROM match_players mp "
+            "JOIN matches m ON m.id=mp.match_id "
+            "WHERE mp.user_id=? AND m.status='finished' AND COALESCE(m.is_test,0)=0 "
+            "AND mp.kills IS NOT NULL AND mp.deaths IS NOT NULL AND mp.deaths>0",
+            (tid,),
+        ).fetchone()["p"]
         uret["peak_kd"] = round(pkd, 2)
         if row["created_at"]:
             uret["play_days"] = max(0, int((int(time.time()) - row["created_at"]) / 86400))
         online = 0
-        for mrow in db.execute("SELECT team1_ids,team2_ids FROM matches WHERE status IN ('running','found','mapvote','side','host')").fetchall():
+        for mrow in db.execute("SELECT team1_ids,team2_ids FROM matches WHERE status IN ('running','found','mapvote','side','host') AND COALESCE(is_test,0)=0").fetchall():
             try:
                 online += len(json.loads(mrow["team1_ids"] or "[]")) + len(json.loads(mrow["team2_ids"] or "[]"))
             except Exception:
@@ -1030,7 +1042,11 @@ def me():
                 row = db.execute("SELECT * FROM users WHERE telegram_id=?", (tid,)).fetchone()
                 uret["balanceF"] = uret["balance_f"] = row["balance_f"]
             uret["time_milestones"] = tm
-        lp = db.execute("SELECT kills,deaths FROM match_players WHERE user_id=? ORDER BY rowid DESC LIMIT 1", (tid,)).fetchone()
+        lp = db.execute(
+            "SELECT mp.kills,mp.deaths FROM match_players mp JOIN matches m ON m.id=mp.match_id "
+            "WHERE mp.user_id=? AND m.status='finished' ORDER BY m.id DESC, mp.submitted_at DESC LIMIT 1",
+            (tid,),
+        ).fetchone()
         if lp:
             uret["last_match_kills"] = lp["kills"] or 0
             uret["last_match_deaths"] = lp["deaths"] or 0
@@ -1481,8 +1497,18 @@ def _match_to_dict(m, db, viewer_id=None):
     def detail(ids):
         out = []
         for uid in ids:
-            u = db.execute("SELECT nick,elo,level,avatar,is_bot FROM users WHERE telegram_id=?", (uid,)).fetchone()
-            out.append({"telegram_id": uid, "nick": u["nick"] if u else "?", "elo": u["elo"] if u else 0, "level": u["level"] if u else 1, "avatar": (u["avatar"] if u else "") or "", "is_bot": bool(u["is_bot"]) if "is_bot" in u.keys() else False})
+            u = db.execute("SELECT nick,elo,level,avatar,is_bot,equipped_bg,equipped_deco,equipped_frame_color FROM users WHERE telegram_id=?", (uid,)).fetchone()
+            out.append({
+                "telegram_id": uid,
+                "nick": u["nick"] if u else "?",
+                "elo": u["elo"] if u else 0,
+                "level": u["level"] if u else 1,
+                "avatar": (u["avatar"] if u else "") or "",
+                "is_bot": bool(u["is_bot"]) if u and "is_bot" in u.keys() else False,
+                "equipped_bg": (u["equipped_bg"] if u and "equipped_bg" in u.keys() else "") or "",
+                "equipped_deco": (u["equipped_deco"] if u and "equipped_deco" in u.keys() else "") or "",
+                "equipped_frame_color": (u["equipped_frame_color"] if u and "equipped_frame_color" in u.keys() else "") or "",
+            })
         return out
     _code_at = m["code_at"] if "code_at" in m.keys() else None
     queued_at_map = json.loads(m["queued_at"] or "{}")
