@@ -18,6 +18,12 @@ import time
 import urllib.error
 import urllib.request
 
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    pass
+
 TOKEN = os.environ.get("BOT_TOKEN", "")
 WEBAPP_URL = os.environ.get("WEBAPP_URL", "https://xeroox0215-ctrl.github.io/myshop/")
 API_BASE = os.environ.get("API_BASE", "https://myshop-o4pl.onrender.com")

@@ -12,6 +12,12 @@ import random
 import logging
 from flask import Blueprint, request, jsonify, send_file, g
 
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    pass
+
 log = logging.getLogger("flare")
 
 DATA_DIR = os.environ.get("FLARE_DATA_DIR") or os.path.join(
