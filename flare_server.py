@@ -770,7 +770,7 @@ def rate_limit(key, window_sec, max_count):
 # ---- blueprint ----
 bp = Blueprint("flare", __name__)
 
-CODE_VERSION = "v38"
+CODE_VERSION = "v39"
 
 
 @bp.route("/api/version")
@@ -3913,18 +3913,23 @@ def admin_grant():
             days = int(data["premium_days"])
         except (ValueError, TypeError):
             return _json(False, error="bad_premium"), 400
-        now = int(time.time())
-        cur = trow["premium_until"] or 0
-        base = max(cur, now)
-        premium_until = base + days * 86400 if days > 0 else max(0, base + days * 86400)
-        db.execute("UPDATE users SET premium_until=? WHERE telegram_id=?", (premium_until, uid))
+        if days != 0:
+            now = int(time.time())
+            cur = trow["premium_until"] or 0
+            base = max(cur, now)
+            premium_until = base + days * 86400 if days > 0 else max(0, base + days * 86400)
+            db.execute("UPDATE users SET premium_until=? WHERE telegram_id=?", (premium_until, uid))
     elo_delta = data.get("elo_delta")
+    elo_changed = False
+    granted_elo_delta = None
     if elo_delta not in (None, ""):
         try:
             ed = int(elo_delta)
         except (ValueError, TypeError):
             return _json(False, error="bad_elo"), 400
         if ed != 0:
+            elo_changed = True
+            granted_elo_delta = ed
             urow2 = db.execute("SELECT elo FROM users WHERE telegram_id=?", (uid,)).fetchone()
             new_elo = max(100, (urow2["elo"] if urow2 else 1000) + ed)
             db.execute("UPDATE users SET elo=?, level=? WHERE telegram_id=?", (new_elo, elo_to_level(new_elo), uid))
@@ -3937,13 +3942,15 @@ def admin_grant():
         db.execute("UPDATE user_stats SET matches=0, wins=0, losses=0, kills=0, deaths=0, calibrated_matches=0 WHERE user_id=?", (uid,))
         db.execute("DELETE FROM map_stats WHERE user_id=?", (uid,))
         db.execute("DELETE FROM elo_log WHERE user_id=?", (uid,))
+    granted_kd = None
     if data.get("kd") not in (None, ""):
         # выдать конкретный K/D: задаём kills/deaths из расчёта 100 смертей
         try:
-            kv = float(data["kd"])
+            kv = float(str(data["kd"]).replace(",", "."))
         except (ValueError, TypeError):
             return _json(False, error="bad_kd"), 400
         kv = max(0.0, min(10.0, kv))
+        granted_kd = round(kv, 2)
         db.execute("INSERT OR IGNORE INTO user_stats(user_id) VALUES(?)", (uid,))
         db.execute("UPDATE user_stats SET kills=?, deaths=100 WHERE user_id=?", (int(round(kv * 100)), uid))
     final_elo = None
@@ -3960,12 +3967,12 @@ def admin_grant():
         db.execute("INSERT INTO elo_log(match_id,user_id,before_elo,after_elo,delta,reason,changed_by,ts) VALUES(?,?,?,?,?,?,?,?)",
                    (None, uid, 1000, final_elo, final_elo - 1000, reason or "calibration_finished", tid, int(time.time())))
         notify(uid, "calibration_done", "Вы прошли калибровку!", "Ваша калибровка закончена. Ваш итоговый уровень: " + str(elo_to_level(final_elo)) + " · " + str(final_elo) + " ELO. Спасибо, что играете на нашем проекте!", {}, 1)
-    if added_coins == 0 and premium_until is None and elo_delta in (None, "") and not data.get("reset_elo") and not data.get("finish_calibration"):
+    if added_coins == 0 and premium_until is None and not elo_changed and not data.get("reset_elo") and not data.get("finish_calibration") and data.get("kd") in (None, ""):
         return _json(False, error="nothing_to_grant"), 400
     db.commit()
     after = db.execute("SELECT nick, balance_f, premium_until, elo, level FROM users WHERE telegram_id=?", (uid,)).fetchone()
-    audit(tid, "grant", uid, None, {"coins": added_coins, "premium_until": premium_until, "finish_calibration": bool(data.get("finish_calibration")), "reason": reason})
-    return _json(True, granted={"coins": added_coins, "premium_until": premium_until, "final_elo": final_elo, "level": after["level"]}, user={"id": uid, "nick": after["nick"], "balance_f": after["balance_f"], "premium_until": after["premium_until"]})
+    audit(tid, "grant", uid, None, {"coins": added_coins, "premium_until": premium_until, "elo_delta": granted_elo_delta, "reset_elo": bool(data.get("reset_elo")), "kd": granted_kd, "finish_calibration": bool(data.get("finish_calibration")), "reason": reason})
+    return _json(True, granted={"coins": added_coins, "premium_until": premium_until, "elo_delta": granted_elo_delta, "reset_elo": bool(data.get("reset_elo")), "kd": granted_kd, "final_elo": final_elo, "elo": after["elo"], "level": after["level"]}, user={"id": uid, "nick": after["nick"], "balance_f": after["balance_f"], "premium_until": after["premium_until"], "elo": after["elo"], "level": after["level"]})
 
 
 @bp.route("/api/admin/match/start", methods=["POST"])

@@ -19,7 +19,7 @@ function getTestUser() {
 }
 
 async function api(method, path, body) {
-  const opts = { method: method, headers: {} };
+  const opts = { method: method, headers: {}, cache: 'no-store' };
   const _id = getInitData();
   if (_id) opts.headers['X-Telegram-Init-Data'] = _id;
   if (IS_TEST) {
@@ -110,6 +110,20 @@ function el(tag, cls, html) {
   return e;
 }
 function $(id) { return document.getElementById(id); }
+// Текст с числами ELO: оборачивает фрагменты «1200 ELO» / «ELO +25» в переливающийся градиент
+function appendTextWithElo(parent, text) {
+  text = String(text == null ? '' : text);
+  const re = /(\d+\s*→\s*\d+|→\s*[+-]?\d+|[+-]?\d+\s*ELO|ELO\s*[+-]?\d+)/g;
+  let last = 0, m;
+  while ((m = re.exec(text))) {
+    if (m.index > last) parent.appendChild(document.createTextNode(text.slice(last, m.index)));
+    const s = el('span', 'elo-gradient', '');
+    s.textContent = m[0];
+    parent.appendChild(s);
+    last = m.index + m[0].length;
+  }
+  if (last < text.length) parent.appendChild(document.createTextNode(text.slice(last)));
+}
 
 function haptic() {
   try { if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred('light'); } catch (e) {}
@@ -442,10 +456,10 @@ function updateTopbar() {
     lvSlot.innerHTML = '';
     if (isCalibrated()) {
       const li = el('img',''); li.src = levelIcon(u.level || 1); li.alt = ''; li.style.cssText = 'width:24px;height:24px'; lvSlot.appendChild(li);
-      const tb = $('tb-elo'); tb.textContent = (u.elo || 0) + ' ELO'; tb.style.cssText = '';
+      const tb = $('tb-elo'); tb.textContent = (u.elo || 0) + ' ELO'; tb.style.cssText = ''; tb.classList.add('elo-gradient');
     } else {
       const lk = el('span',''); lk.innerHTML = icon('lock',20); lk.style.cssText = 'display:inline-flex;color:var(--muted)'; lvSlot.appendChild(lk);
-      const tb = $('tb-elo'); tb.textContent = 'КАЛИБР. ' + calibDone() + '/10'; tb.style.cssText = 'font-size:11px;font-weight:800;letter-spacing:.08em;color:var(--muted);max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
+      const tb = $('tb-elo'); tb.textContent = 'КАЛИБР. ' + calibDone() + '/10'; tb.style.cssText = 'font-size:11px;font-weight:800;letter-spacing:.08em;color:var(--muted);max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap'; tb.classList.remove('elo-gradient');
     }
   }
   const avSlot = $('tb-avatar-slot');
@@ -463,25 +477,48 @@ function updateTopbar() {
     }
     // баланс — широкая прозрачная стеклянная пилюля
     if (u.balanceF !== undefined) {
-      const bal = document.getElementById('tb-balance');
-      if (!bal) { const b = el('div',''); b.id = 'tb-balance'; b.style.cssText = 'font-weight:900;font-size:15px;color:var(--amber);display:flex;align-items:center;gap:5px;margin-left:8px;padding:6px 12px;border-radius:999px;background:rgba(30,26,30,.9);border:1px solid rgba(255,255,255,.12)'; b.innerHTML = '<span class="f-coin">F</span><span data-balance-f></span>'; b.querySelector('span[data-balance-f]').textContent = u.balanceF || 0; $('topbar .actions').prepend(b); }
-      else { bal.querySelector('span[data-balance-f]').textContent = u.balanceF || 0; }
+      let bal = document.getElementById('tb-balance');
+      if (!bal) {
+        const b = el('div','tb-bal-pill'); b.id = 'tb-balance';
+        b.innerHTML = '<span class="f-coin">F</span><span class="tb-bal-val" data-balance-f></span>';
+        const actions = document.querySelector('#topbar .actions');
+        if (actions) actions.prepend(b);
+        bal = b;
+      } else if (!bal.classList.contains('tb-bal-pill')) {
+        bal.className = 'tb-bal-pill';
+        bal.style.cssText = '';
+        bal.innerHTML = '<span class="f-coin">F</span><span class="tb-bal-val" data-balance-f></span>';
+      }
+      document.querySelectorAll('[data-balance-f]').forEach(n => { n.textContent = u.balanceF || 0; });
     }
   }
   const badge = $('tb-bell-badge');
-  badge.textContent = state.notifCount;
-  badge.style.display = state.notifCount > 0 ? 'flex' : 'none';
+  if (badge) {
+    badge.textContent = state.notifCount;
+    badge.style.display = state.notifCount > 0 ? 'flex' : 'none';
+  }
+  const bellBtn = $('tb-bell');
+  if (bellBtn) bellBtn.classList.toggle('has-notif', (state.notifCount || 0) > 0);
 }
 
 // Тихое обновление кеша: /api/me без тостов и перерисовки экрана; обновляет только числа (баланс и т.п.)
 let _silentMeTimer = null;
 function scheduleSilentMe() { if (_silentMeTimer) clearTimeout(_silentMeTimer); _silentMeTimer = setTimeout(silentRefreshMe, 900); }
+function meSigOf(body) {
+  return JSON.stringify({ ban: body.active_ban, mute: body.active_mute, cheat: body.active_cheat ? body.active_cheat.id : null, role: body.role, mm: body.my_match, chsp: body.chsp ? body.chsp.active : false, notif: body.notif_count });
+}
+function restrictionSheet(kind, info) {
+  const isBan = kind === 'ban';
+  const until = info.expires_at ? ('до ' + new Date(info.expires_at * 1000).toLocaleString('ru-RU')) : (isBan ? 'навсегда' : 'постоянно');
+  return showSheet({ title: isBan ? 'Вам выдан бан' : 'Вам выдан мут', text: 'Причина: ' + (info.reason || '—') + '\nСрок: ' + until + '\nОбжалование — в поддержке.', confirmLabel: 'Понятно', cancelLabel: null, danger: true, onConfirm: (c2) => { c2(); } });
+}
 async function silentRefreshMe() {
   if (DEMO) return;
   try {
     const { status, body } = await api('GET', '/api/me');
     if (status === 200 && body.ok) {
       const u = body.user;
+      const prevBan = state.activeBan, prevMute = state.activeMute;
       Object.assign(state.user, Object.assign({
         name: u.nick, avatar: u.avatar,
         equipped_deco: u.equipped_deco || '', equipped_frame_color: u.equipped_frame_color || '', equipped_bg: u.equipped_bg || '',
@@ -491,9 +528,28 @@ async function silentRefreshMe() {
       state.searchCount = body.search_count || 0; state.notifCount = body.notif_count || 0;
       state.activeBan = body.active_ban || null; state.activeMute = body.active_mute || null; state.activeCheat = body.active_cheat || null;
       state.chsp = body.chsp || null;
+      state.role = body.role || state.role;
+      state.myMatch = body.my_match || null;
+      state.isDeveloper = body.is_developer === true;
+      state._meSig = meSigOf(body);
+      mergeFromMe(u);
       maybeShowCalibrationDone();
       updateTopbar();
       document.querySelectorAll('[data-balance-f]').forEach(elm => { elm.textContent = state.user.balanceF || 0; });
+      const banStarted = body.active_ban && !prevBan;
+      const muteStarted = body.active_mute && !prevMute;
+      const banEnded = !body.active_ban && !!prevBan;
+      const muteEnded = !body.active_mute && !!prevMute;
+      if (banStarted) restrictionSheet('ban', body.active_ban);
+      else if (muteStarted) restrictionSheet('mute', body.active_mute);
+      if (banStarted || muteStarted || banEnded || muteEnded) {
+        const skipScreens = ['search','matchfound','mapvote','side','match','ticket','complaint','dmchat','chsp','check'];
+        if (!skipScreens.includes(state.currentScreen) && SCREEN_RENDERERS[state.currentScreen]) {
+          const sv = captureViewState();
+          await SCREEN_RENDERERS[state.currentScreen]();
+          restoreViewState(sv);
+        }
+      }
     }
   } catch (e) {}
 }
@@ -507,32 +563,39 @@ function updateSummaryDom() {
     const calibrating = !isCalibrated();
     const done = calibDone();
     const lv = Math.min(10, Math.max(1, su.level || 1));
+    const thr = [0, 500, 700, 900, 1100, 1300, 1500, 1700, 1900, 2100];
+    const elo = su.elo || 0;
+    let pct = 0;
+    if (calibrating) pct = Math.min(100, done * 10);
+    else if (lv >= 10) pct = 100;
+    else {
+      const lo = thr[lv-1] != null ? thr[lv-1] : 0, hi = thr[lv] != null ? thr[lv] : lo + 200;
+      pct = Math.max(0, Math.min(100, Math.round((elo - lo) / Math.max(hi - lo, 1) * 100)));
+    }
     const lvl = document.getElementById('sum-level');
     if (lvl) {
-      if (calibrating) {
-        if (lvl.dataset.mode !== 'lock') {
-          lvl.dataset.mode = 'lock';
-          lvl.innerHTML = '<span class="fx-level-lock">' + icon('lock',26) + '<b>' + done + '/10</b></span>';
+      const mode = calibrating ? 'lock' : 'level';
+      if (lvl.dataset.mode !== mode) {
+        lvl.dataset.mode = mode;
+        lvl.innerHTML = '<div class="fx-level-ring" id="sum-level-ring"><div class="fx-level-ring-core" id="sum-level-core"></div></div>';
+      }
+      const ring = document.getElementById('sum-level-ring');
+      if (ring) ring.style.setProperty('--p', pct + '%');
+      const core = document.getElementById('sum-level-core');
+      if (core) {
+        if (calibrating) {
+          if (core.dataset.k !== 'lock') { core.dataset.k = 'lock'; core.innerHTML = '<span class="fx-level-lock">' + icon('lock',24) + '<b>' + done + '/10</b></span>'; }
+          else { const b = core.querySelector('b'); if (b) b.textContent = done + '/10'; }
         } else {
-          const b = lvl.querySelector('b'); if (b) b.textContent = done + '/10';
+          if (core.dataset.k !== 'level') { core.dataset.k = 'level'; core.innerHTML = '<img class="fx-level-img" id="sum-level-img" alt="">'; }
+          const img = document.getElementById('sum-level-img');
+          if (img) { const want = levelIcon(lv); if (img.getAttribute('src') && img.getAttribute('src') !== want) img.dataset.mismatch = '1'; if (img.getAttribute('src') !== want) img.src = want; }
         }
-      } else {
-        if (lvl.dataset.mode !== 'level') {
-          lvl.dataset.mode = 'level';
-          const img = el('img','fx-level-img'); img.id = 'sum-level-img'; img.alt = '';
-          lvl.innerHTML = ''; lvl.appendChild(img);
-        }
-        const img = document.getElementById('sum-level-img');
-        if (img) { const want = levelIcon(lv); if (img.getAttribute('src') !== want) img.src = want; }
       }
     }
     if (calibrating) set('sum-sub', 'Игр до калибровки: ' + (10 - done));
-    else {
-      const thr = [0, 500, 700, 900, 1100, 1300, 1500, 1700, 1900, 2100];
-      const elo = su.elo || 0;
-      if (lv < 10) { const lo = thr[lv-1] != null ? thr[lv-1] : 0, hi = thr[lv] != null ? thr[lv] : lo + 200; const pct = Math.max(0, Math.min(100, Math.round((elo - lo) / Math.max(hi - lo, 1) * 100))); set('sum-sub', pct + '% до уровня ' + (lv + 1)); }
-      else set('sum-sub', 'Максимальный уровень');
-    }
+    else if (lv < 10) set('sum-sub', pct + '% до уровня ' + (lv + 1));
+    else set('sum-sub', 'Максимальный уровень');
   } catch (e) {}
 }
 function saveUserSnapshot() {
@@ -942,8 +1005,8 @@ function openPeakEloPanel(mount) {
 
       const info = el('div','fx-elo-info');
       const kicker = el('div','fx-elo-kicker'); kicker.textContent = 'Максимум за всё время';
-      const peakText = el('div','fx-elo-peak'); peakText.textContent = String(peakElo);
-      const nowText = el('div','fx-elo-now'); nowText.textContent = 'Сейчас ' + cur + ' ELO';
+      const peakText = el('div','fx-elo-peak elo-gradient'); peakText.textContent = String(peakElo);
+      const nowText = el('div','fx-elo-now'); appendTextWithElo(nowText, 'Сейчас ' + cur + ' ELO');
       info.appendChild(kicker); info.appendChild(peakText); info.appendChild(nowText);
       hero.appendChild(info);
 
@@ -951,7 +1014,7 @@ function openPeakEloPanel(mount) {
       const statusB = el('b');
       const statusS = el('span');
       if (lost > 0) {
-        statusB.textContent = '−' + lost + ' ELO';
+        appendTextWithElo(statusB, '−' + lost + ' ELO');
         statusS.textContent = 'от пика · ' + matchesSincePeak + ' ' + pluralM(matchesSincePeak);
       } else {
         statusB.textContent = 'НА ПИКЕ';
@@ -971,6 +1034,7 @@ function openPeakEloPanel(mount) {
         const v = el('div','run-v');
         const s = el('div','run-s');
         if (run) {
+          v.className = 'run-v elo-gradient';
           v.textContent = signed(run.sum) + ' ELO';
           const p = pts[run.start];
           s.textContent = p.map + ' · ' + run.count + ' ' + pluralM(run.count) + ' · ' + fmtShort(p.date);
@@ -1149,9 +1213,9 @@ function openPeakEloPanel(mount) {
       scaleTrack.appendChild(scaleRest);
       scaleBox.appendChild(scaleTitle); scaleBox.appendChild(scaleTrack);
       const scaleLabels = el('div','fx-scale-labels');
-      const sl1 = el('span',''); sl1.textContent = 'Сейчас ' + cur;
-      const sl2 = el('span',''); sl2.textContent = lost > 0 ? ('Потеряно ' + lost + ' ELO') : 'Без потерь';
-      const sl3 = el('span',''); sl3.textContent = 'Пик ' + peakElo;
+      const sl1 = el('span',''); appendTextWithElo(sl1, 'Сейчас ' + cur);
+      const sl2 = el('span',''); appendTextWithElo(sl2, lost > 0 ? ('Потеряно ' + lost + ' ELO') : 'Без потерь');
+      const sl3 = el('span',''); appendTextWithElo(sl3, 'Пик ' + peakElo);
       scaleLabels.appendChild(sl1); scaleLabels.appendChild(sl2); scaleLabels.appendChild(sl3);
       scaleBox.appendChild(scaleLabels);
       scaleBox.addEventListener('click', function() {
@@ -1167,9 +1231,9 @@ function openPeakEloPanel(mount) {
         const dstr = fl.eloDelta < 0 ? String(fl.eloDelta) : '±0';
         lossBtn.innerHTML = '';
         const line1 = el('div','fx-loss-main');
-        line1.textContent = 'Падение началось ' + fmtFull(fl.date) + ' · ' + fl.map + ' · ' + dstr + ' ELO';
+        appendTextWithElo(line1, 'Падение началось ' + fmtFull(fl.date) + ' · ' + fl.map + ' · ' + dstr + ' ELO');
         const line2 = el('div','fx-loss-sub');
-        line2.textContent = 'С пика потеряно ' + lost + ' ELO за ' + matchesSincePeak + ' ' + pluralM(matchesSincePeak) + '. Нажмите, чтобы открыть этот матч на графике.';
+        appendTextWithElo(line2, 'С пика потеряно ' + lost + ' ELO за ' + matchesSincePeak + ' ' + pluralM(matchesSincePeak) + '. Нажмите, чтобы открыть этот матч на графике.');
         lossBtn.appendChild(line1); lossBtn.appendChild(line2);
         lossBtn.addEventListener('click', function() { selectIndex(firstLossIndex); });
       } else {
@@ -1194,7 +1258,7 @@ function openPeakEloPanel(mount) {
         dMap.textContent = p.map || '—';
         dDate.textContent = p.date ? fmtFull(p.date) : '';
         dDelta.textContent = signed(delta);
-        dDelta.className = 'fx-elo-d-delta ' + (delta > 0 ? 'pos' : (delta < 0 ? 'neg' : 'zero'));
+        dDelta.className = 'fx-elo-d-delta elo-gradient ' + (delta > 0 ? 'pos' : (delta < 0 ? 'neg' : 'zero'));
 
         // тег события
         let tagText = delta > 0 ? 'ПОДЪЁМ' : (delta < 0 ? 'ПАДЕНИЕ' : 'БЕЗ ИЗМЕНЕНИЙ');
@@ -1214,7 +1278,7 @@ function openPeakEloPanel(mount) {
         if (bestFall && idx === bestFall.start) subParts.push('серия ' + bestFall.count + ' ' + pluralM(bestFall.count));
         if (p.kills != null && p.deaths != null) subParts.push('K/D ' + p.kills + '/' + p.deaths);
         if (p.mode) subParts.push(p.mode);
-        dSub.textContent = subParts.join(' · ');
+        dSub.innerHTML = ''; appendTextWithElo(dSub, subParts.join(' · '));
 
         // миниатюра карты
         const mapKey = String(p.map || '').toLowerCase();
@@ -1237,8 +1301,8 @@ function openPeakEloPanel(mount) {
         tTop.textContent = (p.date ? fmtShort(p.date) : '—') + ' · ' + (p.map || '—');
         const tLine = el('div','fx-tip-line');
         const tDelta = el('span','fx-tip-delta ' + (delta >= 0 ? 'pos' : 'neg'));
-        tDelta.textContent = signed(delta) + ' ELO';
-        const tAfter = el('span','fx-tip-after');
+        appendTextWithElo(tDelta, signed(delta) + ' ELO');
+        const tAfter = el('span','fx-tip-after elo-gradient');
         tAfter.textContent = '→ ' + p.afterElo;
         tLine.appendChild(tDelta); tLine.appendChild(tAfter);
         tip.appendChild(tTop); tip.appendChild(tLine);
@@ -1501,7 +1565,7 @@ function showCalibrationResultModal(finalElo, level) {
   sheet.appendChild(spinWrap);
   const resWrap = el('div',''); resWrap.style.cssText = 'display:none;align-items:center;justify-content:center;gap:14px';
   const lvlImg = el('img',''); lvlImg.src = levelIcon(level || 1); lvlImg.style.cssText = 'width:56px;height:56px';
-  const eloNum = el('div',''); eloNum.style.cssText = 'font-weight:900;font-size:30px;color:var(--accent);font-variant-numeric:tabular-nums'; eloNum.textContent = String(finalElo || 0);
+  const eloNum = el('div','elo-gradient'); eloNum.style.cssText = 'font-size:30px;font-variant-numeric:tabular-nums'; eloNum.textContent = String(finalElo || 0);
   const eloLbl = el('div',''); eloLbl.style.cssText = 'font-size:13px;color:var(--muted);font-weight:700'; eloLbl.textContent = 'ELO';
   const eloCol = el('div',''); eloCol.style.cssText = 'display:flex;flex-direction:column;align-items:flex-start'; eloCol.appendChild(eloNum); eloCol.appendChild(eloLbl);
   resWrap.appendChild(lvlImg); resWrap.appendChild(eloCol);
@@ -1553,6 +1617,7 @@ async function loadMe() {
       state.chsp = body.chsp || null;
       state.isDeveloper = body.is_developer === true;
       state.myMatch = body.my_match || null;
+      state._meSig = meSigOf(body);
       try { const cfg2 = await api('GET', '/api/config'); if (cfg2.body && cfg2.body.ok && cfg2.body.config) state._config = cfg2.body.config; } catch(e){}
       try { const cat2 = await api('GET', '/api/profile/catalog'); if (cat2.body && cat2.body.ok && cat2.body.decos) { window.__DECOR_MAP__ = {}; cat2.body.decos.forEach(d => { if (d.file) { window.__DECOR_MAP__[d.id] = d.file; window.__DECOR_MAP__[d.name] = d.file; } }); state._catalog = cat2.body; } } catch(e){}
       if (state.chsp && state.chsp.active && state.currentScreen !== 'chsp' && state.currentScreen !== 'ticket') showScreen('chsp');
@@ -1685,22 +1750,24 @@ SCREEN_RENDERERS.home = function () {
     lvlWrap.id = 'sum-level';
     sum.appendChild(lvlWrap);
     const col = el('div','fx-summary-col');
-    const spark = () => el('span','fx-spark');
-    const mini = (label, val, extra, big, id) => {
+    const mkRow = (label, val, big, id, pre, post, cls) => {
       const r = el('div','fx-summary-row' + (big ? ' big' : ''));
       const a = el('span','sum-label'); a.textContent = label;
       const valWrap = el('span','fx-summary-val-wrap');
-      const b = el('span','fx-summary-val');
+      if (pre) valWrap.appendChild(pre);
+      const b = el('span','fx-summary-val' + (cls ? ' ' + cls : ''));
       if (id) b.id = id;
       b.textContent = val;
       valWrap.appendChild(b);
-      if (extra) valWrap.appendChild(extra);
+      if (post) valWrap.appendChild(post);
       r.appendChild(a); r.appendChild(valWrap);
       return r;
     };
-    col.appendChild(mini('Эло', state.user.elo || 0, spark(), true, 'sum-elo-val'));
-    col.appendChild(mini('В поиске', state.searchCount || 0, spark(), false, 'sum-search-val'));
-    col.appendChild(mini('Онлайн', (state.user.online != null ? state.user.online : 0) + (DEMO ? 12 : 0), spark(), true, 'sum-online-val'));
+    const sumSpin = el('span', 'sum-spin'); sumSpin.setAttribute('aria-hidden', 'true');
+    const sumF = el('span', 'sum-f-blink', 'F'); sumF.setAttribute('aria-hidden', 'true');
+    col.appendChild(mkRow('Эло', state.user.elo || 0, true, 'sum-elo-val', null, null, 'elo-gradient'));
+    col.appendChild(mkRow('В поиске', state.searchCount || 0, true, 'sum-search-val', sumSpin));
+    col.appendChild(mkRow('Онлайн', (state.user.online != null ? state.user.online : 0) + (DEMO ? 12 : 0), true, 'sum-online-val', null, sumF));
     const sub = el('div','fx-summary-sub');
     sub.id = 'sum-sub';
     col.appendChild(sub);
@@ -1749,8 +1816,9 @@ SCREEN_RENDERERS.home = function () {
   playBtn.classList.add('fx-play-big');
   playBtn.addEventListener('click', async () => {
     haptic();
+    const liveLocked = !DEMO && (state.activeBan || state.activeMute) && !isStaff;
     if (!DEMO && state.activeBan) loadMe();
-    if (isLocked) {
+    if (liveLocked) {
       if (state.activeMute && !state.activeBan) {
         const mRow = el('div', 'glass', '');
         mRow.style.cssText = 'padding:16px;font-size:14px;display:flex;flex-direction:column;gap:10px;border-color:rgba(255,179,71,.45)';
@@ -1832,7 +1900,7 @@ SCREEN_RENDERERS.home = function () {
       '<div><div style="font-weight:700;font-size:15px">' + DEMO_MATCH.map + ' · ' + DEMO_MATCH.mode + '</div>' +
       '<div style="font-size:12px;color:var(--muted);margin-top:2px">' + DEMO_MATCH.rounds + ' раундов · ' + DEMO_MATCH.mySide + '</div></div>' +
       '<div style="text-align:right"><div style="font-weight:900;font-size:20px">' + DEMO_MATCH.score + '</div>' +
-      '<div style="font-weight:800;font-size:13px;color:' + (DEMO_MATCH.eloDelta >= 0 ? 'var(--green)' : 'var(--red)') + '">' + (DEMO_MATCH.eloDelta >= 0 ? '+' : '') + DEMO_MATCH.eloDelta + '</div></div></div></div>';
+      '<div style="font-weight:800;font-size:13px"><span class="elo-gradient">' + (DEMO_MATCH.eloDelta >= 0 ? '+' : '') + DEMO_MATCH.eloDelta + ' ELO</span></div></div></div></div>';
     { const slot = lm.querySelector('.lm-map-slot'); if (slot) slot.appendChild(mapImgEl(DEMO_MATCH.map)); }
     root.appendChild(lm);
   } else {
@@ -1850,14 +1918,14 @@ function makeSection(text) {
   const d = el('div', 'section-title', text);
   return d;
 }
-function statTile(iconHtml, label, value) {
+function statTile(iconHtml, label, value, cls) {
   const d = el('div', 'glass fx-stat-tile');
   const ic = el('div', 'tile-icon fx-stat-ico');
   ic.innerHTML = iconHtml;
   const body = el('div', 'fx-stat-body');
   const lb = el('div', 'tile-label');
   lb.textContent = label;
-  const tv = el('div', 'tile-value');
+  const tv = el('div', 'tile-value' + (cls ? ' ' + cls : ''));
   tv.textContent = value;
   body.appendChild(lb); body.appendChild(tv);
   d.appendChild(ic); d.appendChild(body);
@@ -2170,13 +2238,33 @@ SCREEN_RENDERERS.shop = async function () {
   root.innerHTML = '';
   root.appendChild(el('div', 'screen-title', 'Магазин'));
   if (state.user.balanceF !== undefined) {
-    const balRow = el('div', 'glass', '');
-    balRow.style.cssText = 'padding:10px 14px;display:flex;align-items:center;gap:8px;margin-bottom:10px';
-    balRow.innerHTML = '<span class="f-coin">F</span><span style="font-weight:900;font-size:17px;color:var(--amber)">' + (state.user.balanceF || 0) + '</span><span style="font-size:12px;color:var(--muted);flex:1">твой баланс</span>';
-    const openShopBtn = el('button', 'btn glass inline compact', 'ОКНО МАГАЗИНА');
-    openShopBtn.style.cssText = 'flex:0 0 auto;padding:8px 10px;font-size:11px';
-    openShopBtn.addEventListener('click', () => openShopSheet());
-    balRow.appendChild(openShopBtn);
+    const balRow = el('div', 'shop-bal-plaque');
+    const left = el('div', 'shop-bal-left');
+    const nick = el('div', 'shop-bal-nick', '');
+    nick.textContent = state.user.name || 'Игрок';
+    const balLine = el('div', 'shop-bal-line', '');
+    const coin = el('span', 'f-coin shop-bal-coin', 'F');
+    const val = el('span', 'shop-bal-val elo-gradient', '');
+    val.setAttribute('data-balance-f', '');
+    val.textContent = String(state.user.balanceF || 0);
+    const lbl = el('span', 'shop-bal-lbl', 'баланс F');
+    balLine.appendChild(coin); balLine.appendChild(val); balLine.appendChild(lbl);
+    left.appendChild(nick); left.appendChild(balLine);
+    const detBtn = el('button', 'btn glass inline compact shop-bal-more', 'ПОДРОБНОСТИ');
+    detBtn.addEventListener('click', () => {
+      const info = el('div', 'shop-f-info', '');
+      info.innerHTML =
+        '<div class="shop-f-info-row"><b>Что такое F?</b><span>Игровая валюта Flare Faceit: ею оплачиваются разбан, украшения профиля и Flare Premium.</span></div>' +
+        '<div class="shop-f-info-row"><b>Где получить?</b><span>Топ-5–1 рейтинга за сезон получают бесплатные коины. Либо напишите менеджеру и купите нужное количество F.</span></div>';
+      showSheet({
+        title: 'Монеты F',
+        bodyEl: info,
+        cancelLabel: 'ЗАКРЫТЬ',
+        confirmLabel: 'НАПИСАТЬ МЕНЕДЖЕРУ',
+        onConfirm: (close) => { close(); openManagerChat(); }
+      });
+    });
+    balRow.appendChild(left); balRow.appendChild(detBtn);
     root.appendChild(balRow);
   }
   const hasPremium = (state.user.premiumUntil && state.user.premiumUntil > Math.floor(Date.now() / 1000)) || state.role === 'developer';
@@ -2466,7 +2554,7 @@ SCREEN_RENDERERS.profile = async function () {
     eloRow.innerHTML = (viewUser === null && !isCalibrated()
       ? '<span class="fx-profile-lock">' + icon('lock',20) + '</span>'
       : '<img class="fx-profile-lvl" src="' + levelIcon(u.level) + '" alt="">');
-    const eloEl = el('span','fx-profile-elo');
+    const eloEl = el('span','fx-profile-elo elo-gradient');
     eloEl.textContent = String(u.elo || 0);
     const eloLbl = el('span','fx-profile-elo-lbl');
     eloLbl.textContent = 'ELO';
@@ -2524,7 +2612,7 @@ SCREEN_RENDERERS.profile = async function () {
   tiles.appendChild(statTile(icon('bolt',20), 'K/D', kd));
   tiles.appendChild(statTile(icon('trophy',20), '% побед', wins));
   tiles.appendChild(statTile(icon('play',20), 'Матчей', matches));
-  tiles.appendChild(statTile(icon('star',20), 'ELO', eloVal));
+  tiles.appendChild(statTile(icon('star',20), 'ELO', eloVal, 'elo-gradient'));
   root.appendChild(tiles);
 
   // Сводка аккаунта: панели всегда открыты
@@ -3099,7 +3187,7 @@ async function openMatchHistorySheet() {
   wrap.style.cssText = 'position:fixed;inset:0;z-index:300;display:flex;align-items:flex-end;justify-content:center;padding:12px 12px calc(84px + var(--safe-bottom));background:rgba(0,0,0,.55)';
   wrap.addEventListener('click', (e) => { if (e.target === wrap) wrap.remove(); });
   const sheet = el('div','glass','');
-  sheet.style.cssText = 'width:100%;max-width:446px;max-height:70vh;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:8px;border-color:rgba(255,179,71,.35)';
+  sheet.style.cssText = 'width:100%;max-width:446px;max-height:76vh;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:10px;border-color:rgba(255,179,71,.35)';
   const hRow = el('div',''); hRow.style.cssText = 'display:flex;align-items:flex-start;justify-content:space-between;gap:8px';
   const h = el('div',''); h.style.cssText = 'font-weight:800;font-size:17px'; h.textContent = 'История матчей';
   const sheetX = el('button','screen-close-x static-x', icon('close', 18));
@@ -3107,7 +3195,7 @@ async function openMatchHistorySheet() {
   sheetX.addEventListener('click', () => wrap.remove());
   hRow.appendChild(h); hRow.appendChild(sheetX);
   sheet.appendChild(hRow);
-  const box = el('div',''); box.style.cssText = 'display:flex;flex-direction:column;gap:5px';
+  const box = el('div','hist-list','');
   box.appendChild(emptyState(icon('clock',28), 'Загрузка...'));
   sheet.appendChild(box);
   wrap.appendChild(sheet);
@@ -3119,16 +3207,51 @@ async function openMatchHistorySheet() {
     const items = (status === 200 && body.ok) ? (body.items || []) : [];
     if (!items.length) { box.appendChild(emptyState(icon('trophy',28), 'Матчей пока нет')); return; }
     items.forEach(m => {
-      const row = el('div','glass hist-row','');
-      row.style.cssText = 'padding:8px 10px;display:flex;align-items:center;gap:8px';
-      const wonCls = m.won === true ? 'var(--green)' : (m.won === false ? 'var(--red)' : 'var(--muted)');
-      const res = m.won === true ? 'ПОБЕДА' : (m.won === false ? 'ПОРАЖЕНИЕ' : '—');
-      const dElo = m.elo_delta ? (m.elo_delta > 0 ? '+' + m.elo_delta : String(m.elo_delta)) : '±0';
-      const dCls = m.elo_delta > 0 ? 'var(--green)' : (m.elo_delta < 0 ? 'var(--red)' : 'var(--muted)');
-      row.innerHTML = '<div style="flex:1;min-width:0"><div style="font-weight:800;font-size:13px;line-height:1.2;overflow-wrap:anywhere">' + (m.map || 'Без карты') + (m.is_test ? ' <span style="font-size:10px;color:var(--muted)">· Тест</span>' : '') + '</div>' +
-        '<div style="font-size:10px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + (m.mode || '') + (m.finished_at ? ' · ' + new Date(m.finished_at*1000).toLocaleDateString('ru-RU') : '') + '</div></div>' +
-        '<div style="text-align:right;line-height:1.2"><div style="font-weight:800;font-size:10px;letter-spacing:.04em;color:' + wonCls + '">' + res + '</div><div style="font-weight:800;font-size:12px;color:' + dCls + '">' + dElo + ' ELO</div></div>';
-      box.appendChild(row);
+      const card = el('div','glass hist-card','');
+      const media = el('div','hist-map','');
+      const img = el('img','','');
+      const mapStr = String(m.map || '');
+      if (mapStr) img.src = 'assets/maps/' + mapStr.toLowerCase().replace(/\s+/g, '') + '.jpg';
+      img.alt = mapStr || 'Карта'; img.loading = 'lazy'; img.decoding = 'async';
+      img.onerror = () => { img.remove(); media.classList.add('hist-map-fallback'); if (!media.querySelector('.hist-fallback')) { const fb = el('span','hist-fallback'); fb.textContent = mapStr || 'Без карты'; media.insertBefore(fb, media.firstChild); } };
+      media.appendChild(img);
+      const badge = el('span','hist-badge ' + (m.won === true ? 'win' : (m.won === false ? 'lose' : 'neutral')));
+      badge.textContent = m.won === true ? 'ПОБЕДА' : (m.won === false ? 'ПОРАЖЕНИЕ' : 'МАТЧ');
+      media.appendChild(badge);
+      if (m.is_test) media.appendChild(el('span','hist-test','ТЕСТ'));
+      const bodyEl = el('div','hist-body');
+      const head = el('div','hist-head');
+      const mapName = el('div','hist-map-name'); mapName.textContent = mapStr ? mapStr.toUpperCase() : 'БЕЗ КАРТЫ';
+      const matchId = el('div','hist-id'); matchId.textContent = '#' + (m.id != null ? m.id : '—');
+      head.appendChild(mapName); head.appendChild(matchId);
+      bodyEl.appendChild(head);
+      const meta = el('div','hist-meta');
+      const dateTxt = m.finished_at ? new Date(m.finished_at * 1000).toLocaleString('ru-RU', { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' }) : '';
+      meta.textContent = [m.mode || 'Матч', dateTxt].filter(Boolean).join(' · ');
+      bodyEl.appendChild(meta);
+      const stats = el('div','hist-stats');
+      if (m.kills != null || m.deaths != null) {
+        const kd = el('div','hist-kd','');
+        kd.appendChild(document.createTextNode('K/D '));
+        const kdV = el('b','','');
+        kdV.textContent = (m.kills != null ? m.kills : '—') + ' / ' + (m.deaths != null ? m.deaths : '—');
+        kd.appendChild(kdV);
+        stats.appendChild(kd);
+      }
+      const d = m.elo_delta || 0;
+      const eloBox = el('div','hist-elo');
+      if (m.elo_before != null && m.after_elo != null) {
+        const path = el('span','hist-elo-path elo-gradient','');
+        path.textContent = m.elo_before + ' → ' + m.after_elo;
+        eloBox.appendChild(path);
+      }
+      const delta = el('span','hist-delta elo-gradient','');
+      delta.textContent = (d > 0 ? '+' : '') + d + ' ELO';
+      eloBox.appendChild(delta);
+      stats.appendChild(eloBox);
+      bodyEl.appendChild(stats);
+      card.appendChild(media); card.appendChild(bodyEl);
+      box.appendChild(card);
     });
   } catch(e){ box.innerHTML = ''; box.appendChild(emptyState(icon('trophy',28), 'Ошибка соединения')); }
 }
@@ -3507,7 +3630,7 @@ SCREEN_RENDERERS.helper = async function () {
         const info = el('div','func-user-info');
         const nm = el('div','func-user-nick'); nm.textContent = u.nick || '—';
         const meta = el('div','func-user-meta');
-        meta.textContent = 'ID ' + (u.short_id != null ? u.short_id : '—') + ' · TG ' + u.telegram_id + ' · ELO ' + (u.elo || 0) + ' · ' + (u.role || 'player') + (u.is_banned ? ' · БАН' : '') + (u.is_muted ? ' · МУТ' : '');
+        appendTextWithElo(meta, 'ID ' + (u.short_id != null ? u.short_id : '—') + ' · TG ' + u.telegram_id + ' · ELO ' + (u.elo || 0) + ' · ' + (u.role || 'player') + (u.is_banned ? ' · БАН' : '') + (u.is_muted ? ' · МУТ' : ''));
         info.appendChild(nm); info.appendChild(meta);
         top.appendChild(av); top.appendChild(info);
         card.appendChild(top);
@@ -3539,7 +3662,7 @@ SCREEN_RENDERERS.helper = async function () {
             }});
         });
         mkBtn('ЧСП', 'danger', () => {
-          state.chspTarget = u; state.chspReason = ''; state.chspStep = 'form'; state.chspRulesPicked = [];
+          state.chspTarget = u; state.chspReason = ''; state.chspStep = 'form'; state.chspRulesPicked = []; state.chspCustomRule = '';
           state.helperTab = 'chsp'; SCREEN_RENDERERS.helper();
         });
         card.appendChild(row);
@@ -3582,9 +3705,10 @@ SCREEN_RENDERERS.helper = async function () {
       'Игры с читами + продажа/запись в YouTube/TikTok во вред Flare Faceit и Counter-Flame',
       'Сокрытие багов с постоянным использованием или продажей'
     ];
+    const chspRuleText = (i) => i < CHSP_RULES.length ? CHSP_RULES[i] : ((state.chspCustomRule || '').trim() || 'Свой вариант');
     const buildChspText = () => {
       const u = state.chspTarget || {};
-      const picked = (state.chspRulesPicked || []).map(i => String(i + 1) + ') ' + CHSP_RULES[i]);
+      const picked = (state.chspRulesPicked || []).map(i => String(i + 1) + ') ' + chspRuleText(i));
       return 'ЧСП — заявка хелпера\n' +
         'Ник: ' + (u.nick || '—') + '\n' +
         'ID: ' + (u.short_id != null ? u.short_id : '—') + ' (Telegram ID ' + (u.telegram_id || '—') + ')\n' +
@@ -3607,7 +3731,7 @@ SCREEN_RENDERERS.helper = async function () {
           const u = state.chspTarget || {};
           const r = await api('POST','/api/helper/chsp_request', {
             target_id: u.telegram_id, nick: u.nick || '', reason: (state.chspReason || '').trim(),
-            rule: (state.chspRulesPicked || []).map(i => CHSP_RULES[i]).join('; ')
+            rule: (state.chspRulesPicked || []).map(i => chspRuleText(i)).join('; ')
           });
           if (!(r.status === 200 && r.body && r.body.ok)) toastError(r.body);
         } catch(e){}
@@ -3621,7 +3745,7 @@ SCREEN_RENDERERS.helper = async function () {
         catch(e){ toast('Не удалось скопировать'); }
       });
       const resetBtn = el('button','btn glass inline compact','НОВАЯ ЗАЯВКА');
-      resetBtn.addEventListener('click', () => { state.chspTarget = null; state.chspReason = ''; state.chspRulesPicked = []; state.chspStep = 'form'; SCREEN_RENDERERS.helper(); });
+      resetBtn.addEventListener('click', () => { state.chspTarget = null; state.chspReason = ''; state.chspRulesPicked = []; state.chspCustomRule = ''; state.chspStep = 'form'; SCREEN_RENDERERS.helper(); });
       row.appendChild(sendBtn); row.appendChild(copyBtn); row.appendChild(resetBtn);
       chspBox.appendChild(row);
     } else if (step === 'rules') {
@@ -3644,6 +3768,31 @@ SCREEN_RENDERERS.helper = async function () {
         });
         chspBox.appendChild(r);
       });
+      // 5-й пункт: свой вариант с полем ввода
+      {
+        const customIdx = CHSP_RULES.length;
+        const customCard = el('div','glass chsp-rule chsp-rule-custom' + (picked.has(customIdx) ? ' active' : ''));
+        const num = el('span','chsp-rule-num', String(customIdx + 1));
+        const customBody = el('div','chsp-rule-custom-body');
+        const customLbl = el('div','chsp-rule-txt','Свой вариант');
+        const customInp = el('textarea','input','');
+        customInp.placeholder = 'Опишите свой пункт регламента…';
+        customInp.style.cssText = 'width:100%;min-height:54px;resize:none;margin-top:6px;font-size:12.5px;line-height:1.4';
+        customInp.value = state.chspCustomRule || '';
+        customBody.appendChild(customLbl); customBody.appendChild(customInp);
+        customCard.appendChild(num); customCard.appendChild(customBody);
+        const syncCustom = () => {
+          state.chspCustomRule = customInp.value;
+          if (customInp.value.trim()) picked.add(customIdx); else picked.delete(customIdx);
+          state.chspRulesPicked = Array.from(picked).sort((a,b) => a - b);
+          customCard.classList.toggle('active', picked.has(customIdx));
+        };
+        customInp.addEventListener('input', syncCustom);
+        customInp.addEventListener('focus', () => { if (customInp.value.trim()) syncCustom(); });
+        customCard.addEventListener('click', (e) => { if (e.target !== customInp) customInp.focus(); });
+        if (customInp.value.trim()) { picked.add(customIdx); state.chspRulesPicked = Array.from(picked).sort((a,b) => a - b); customCard.classList.add('active'); }
+        chspBox.appendChild(customCard);
+      }
       const row = el('div','admin-row');
       const nextBtn = el('button','btn primary inline compact','СФОРМИРОВАТЬ СПИСОК');
       nextBtn.style.flex = '1';
@@ -3680,7 +3829,7 @@ SCREEN_RENDERERS.helper = async function () {
             const card = el('div','glass admin-card chsp-pick','');
             const info = el('div','func-user-info');
             const nm = el('div','func-user-nick'); nm.textContent = u.nick || '—';
-            const mt = el('div','func-user-meta'); mt.textContent = 'ID ' + (u.short_id != null ? u.short_id : '—') + ' · TG ' + u.telegram_id + ' · ELO ' + (u.elo || 0) + (u.is_banned ? ' · БАН' : '');
+            const mt = el('div','func-user-meta'); appendTextWithElo(mt, 'ID ' + (u.short_id != null ? u.short_id : '—') + ' · TG ' + u.telegram_id + ' · ELO ' + (u.elo || 0) + (u.is_banned ? ' · БАН' : ''));
             info.appendChild(nm); info.appendChild(mt);
             const sel = el('button','btn primary inline compact','ВЫБРАТЬ');
             sel.addEventListener('click', () => { state.chspTarget = u; state.chspStep = 'form'; SCREEN_RENDERERS.helper(); });
@@ -3718,13 +3867,13 @@ SCREEN_RENDERERS.helper = async function () {
         const av = el('div','func-user-av'); av.appendChild(avatarEl(u, 44));
         const info = el('div','func-user-info');
         const nm = el('div','func-user-nick'); nm.textContent = u.nick || '—';
-        const mt = el('div','func-user-meta'); mt.textContent = 'ID ' + (u.short_id != null ? u.short_id : '—') + ' · TG ' + u.telegram_id + ' · ELO ' + (u.elo || 0);
+        const mt = el('div','func-user-meta'); appendTextWithElo(mt, 'ID ' + (u.short_id != null ? u.short_id : '—') + ' · TG ' + u.telegram_id + ' · ELO ' + (u.elo || 0));
         info.appendChild(nm); info.appendChild(mt);
         top.appendChild(av); top.appendChild(info);
         card.appendChild(top);
         const changeBtn = el('button','btn glass inline compact','СМЕНИТЬ ИГРОКА');
         changeBtn.style.alignSelf = 'flex-start';
-        changeBtn.addEventListener('click', () => { state.chspTarget = null; state.chspReason = ''; SCREEN_RENDERERS.helper(); });
+        changeBtn.addEventListener('click', () => { state.chspTarget = null; state.chspReason = ''; state.chspRulesPicked = []; state.chspCustomRule = ''; state.chspStep = 'form'; SCREEN_RENDERERS.helper(); });
         card.appendChild(changeBtn);
         chspBox.appendChild(card);
         const ta = el('textarea','input',''); ta.placeholder = 'Причина ЧСП *'; ta.style.cssText = 'min-height:84px;resize:none';
@@ -3794,7 +3943,7 @@ SCREEN_RENDERERS.helper = async function () {
         else if (nv && nv.winner_team) detail = 'Победитель: команда ' + nv.winner_team;
         else if (nv && nv.rule) detail = 'Регламент: ' + nv.rule;
       } catch(e){}
-      if (detail) { const d = el('div','log-detail'); d.textContent = detail; meta.appendChild(d); }
+      if (detail) { const d = el('div','log-detail'); appendTextWithElo(d, detail); meta.appendChild(d); }
       card.appendChild(meta);
       logsBox.appendChild(card);
     });
@@ -3824,40 +3973,64 @@ SCREEN_RENDERERS.admin = async function () {
     const mkIn = (ph, type) => { const i = el('input',''); i.type = type || 'text'; i.placeholder = ph; i.style.cssText = 'width:100%;box-sizing:border-box;padding:8px 11px;border-radius:10px;border:1px solid var(--glass-border);background:rgba(255,255,255,.04);color:var(--text);font-size:13px;outline:none'; return i; };
     const tgt = mkIn('Ник или Telegram ID');
     const coins = mkIn('Монеты F (например 100)', 'number');
-    const days = mkIn('Премиум, дней (0 = не менять)', 'number');
-    const eloIn = mkIn('ELO: +выдать / −забрать (например -500)', 'number');
+    const days = mkIn('Премиум, дней (пусто = не менять)', 'number');
+    const eloIn = mkIn('ELO: +выдать / −забрать (например 100)', 'number');
+    const kdIn = mkIn('K/D (например 1.25)', 'number');
     const gmsg = el('div',''); gmsg.style.cssText = 'font-size:11px;color:var(--muted)';
     const gbtn = el('button','btn primary inline compact','ВЫДАТЬ');
     const takeBtn = el('button','btn glass inline compact','ЗАБРАТЬ ELO');
     const resetBtn = el('button','btn glass inline compact','ОБНУЛИТЬ ELO');
-    const calBtn = el('button','btn primary inline compact','ПРОЙТИ КАЛИБРОВКУ');
+    const calBtn = el('button','btn primary inline compact','ВЫДАТЬ КАЛИБРОВКУ');
     const kdBtn = el('button','btn glass inline compact','ВЫДАТЬ K/D');
     gbtn.style.cssText += ';align-self:flex-start';
-    const doGrant = (extra) => async () => {
+    const doGrant = (buildExtra) => async () => {
       if (!tgt.value.trim()) { gmsg.textContent = 'Укажи ник или TG ID'; return; }
+      let extra;
+      try { extra = typeof buildExtra === 'function' ? buildExtra() : (buildExtra || {}); } catch (e) { gmsg.textContent = 'Проверьте введённые значения'; return; }
+      if (!extra) return;
       gbtn.disabled = takeBtn.disabled = resetBtn.disabled = calBtn.disabled = kdBtn.disabled = true; gmsg.textContent = '';
       try {
-        const payload = Object.assign({target: tgt.value.trim(), coins: coins.value === '' ? null : parseInt(coins.value,10), premium_days: days.value === '' ? 0 : parseInt(days.value,10), reason: 'Выдача через админ-панель'}, extra);
+        const payload = Object.assign({ target: tgt.value.trim(), reason: 'Выдача через админ-панель' }, extra);
         const r = await api('POST','/api/admin/grant', payload);
         if (r.status === 200 && r.body.ok && r.body.granted) {
           const gu = r.body.user || {};
+          const gr = r.body.granted;
           const parts = [];
-          if (r.body.granted.coins) parts.push('+' + r.body.granted.coins + ' F');
-          if (r.body.granted.premium_until) parts.push('премиум до ' + new Date(r.body.granted.premium_until*1000).toLocaleDateString('ru-RU'));
-          if (r.body.granted.final_elo != null) parts.push('итог калибровки: ' + r.body.granted.final_elo + ' ELO (ур. ' + r.body.granted.level + ')');
+          if (gr.coins) parts.push('+' + gr.coins + ' F');
+          if (gr.premium_until) parts.push('премиум до ' + new Date(gr.premium_until*1000).toLocaleDateString('ru-RU'));
+          if (gr.final_elo != null) parts.push('итог калибровки: ' + gr.final_elo + ' ELO (ур. ' + gr.level + ')');
+          else if (gr.elo_delta) parts.push('ELO ' + (gr.elo_delta > 0 ? '+' : '') + gr.elo_delta + ' → ' + (gr.elo != null ? gr.elo : '—'));
+          if (gr.reset_elo) parts.push('ELO и статистика сброшены');
+          if (gr.kd != null) parts.push('K/D ' + gr.kd);
           toast((gu.nick || 'Игрок') + ': ' + (parts.join(', ') || 'готово'), 'success');
-          gmsg.textContent = 'Готово: ' + (gu.nick || '') + ' · баланс ' + (gu.balance_f || 0) + ' F';
+          gmsg.textContent = 'Готово: ' + (gu.nick || '') + ' · баланс ' + (gu.balance_f || 0) + ' F' + (gu.elo != null ? ' · ELO ' + gu.elo : '');
         } else { const em = (r.body && r.body.error) || 'ошибка'; gmsg.textContent = em === 'user_not_found' ? 'Игрок не найден' : ('Ошибка: ' + em); }
       } catch(e){ gmsg.textContent = 'Ошибка соединения'; }
       gbtn.disabled = takeBtn.disabled = resetBtn.disabled = calBtn.disabled = kdBtn.disabled = false;
     };
-    gbtn.addEventListener('click', doGrant({elo_delta: eloIn.value === '' ? null : parseInt(eloIn.value,10) || null}));
-    takeBtn.addEventListener('click', doGrant({elo_delta: eloIn.value === '' ? -100 : -Math.abs(parseInt(eloIn.value,10) || 100)}));
-    resetBtn.addEventListener('click', doGrant({reset_elo: true}));
-    calBtn.addEventListener('click', doGrant({finish_calibration: true}));
-    kdBtn.addEventListener('click', doGrant({kd: parseFloat(String(eloIn.value).replace(',', '.')) || 1.2}));
+    gbtn.addEventListener('click', doGrant(() => {
+      const p = {};
+      if (coins.value !== '') { const cv = parseInt(coins.value, 10); if (!isNaN(cv)) p.coins = cv; }
+      if (days.value !== '') { const dv = parseInt(days.value, 10); if (!isNaN(dv)) p.premium_days = dv; }
+      if (eloIn.value !== '') { const ev = parseInt(eloIn.value, 10); if (!isNaN(ev) && ev !== 0) p.elo_delta = ev; }
+      if (!p.coins && p.premium_days == null && p.elo_delta == null) { gmsg.textContent = 'Укажите монеты F, дни премиума или ELO'; return null; }
+      return p;
+    }));
+    takeBtn.addEventListener('click', doGrant(() => {
+      const raw = Math.abs(parseInt(eloIn.value, 10));
+      return { elo_delta: -(isNaN(raw) || raw === 0 ? 100 : raw) };
+    }));
+    resetBtn.addEventListener('click', doGrant(() => ({ reset_elo: true })));
+    calBtn.addEventListener('click', doGrant(() => ({ finish_calibration: true })));
+    kdBtn.addEventListener('click', doGrant(() => {
+      const raw = String(kdIn.value).trim().replace(',', '.');
+      if (!raw) { gmsg.textContent = 'Укажите K/D (например 1.25)'; return null; }
+      const kv = parseFloat(raw);
+      if (isNaN(kv) || kv < 0) { gmsg.textContent = 'Некорректный K/D'; return null; }
+      return { kd: kv };
+    }));
     
-    [tgt, coins, days].forEach(x => gc.appendChild(x));
+    [tgt, coins, days, eloIn, kdIn].forEach(x => gc.appendChild(x));
     const row = el('div',''); row.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px';
     [gbtn, takeBtn, resetBtn, calBtn].forEach(b => { b.style.flex = '1 1 calc(50% - 4px)'; b.style.whiteSpace = 'nowrap'; b.style.overflow = 'hidden'; b.style.textOverflow = 'ellipsis'; });
     row.appendChild(gbtn); row.appendChild(takeBtn); row.appendChild(resetBtn); row.appendChild(calBtn); row.appendChild(kdBtn); row.appendChild(gmsg);
@@ -3987,7 +4160,7 @@ SCREEN_RENDERERS.admin = async function () {
       items.forEach(u => {
         const card = el('div', 'glass admin-card', '');
         const nickEl = el('div',''); nickEl.style.cssText = 'font-weight:800;font-size:15px;overflow-wrap:anywhere'; nickEl.textContent = u.nick || '—';
-        const metaEl = el('div',''); metaEl.style.cssText = 'font-size:12px;color:var(--muted)'; metaEl.textContent = 'ID ' + u.short_id + ' · ELO ' + u.elo + ' · ' + u.role;
+        const metaEl = el('div',''); metaEl.style.cssText = 'font-size:12px;color:var(--muted)'; appendTextWithElo(metaEl, 'ID ' + u.short_id + ' · ELO ' + u.elo + ' · ' + u.role);
         card.appendChild(nickEl); card.appendChild(metaEl);
         // ban/mute: причина обязательна, срок выбирает админ; сервер — источник правды по срокам
         const punishRow = el('div', 'admin-row', '');
@@ -4882,7 +5055,7 @@ SCREEN_RENDERERS.notif = async function () {
       const pill = el('span','notif-match-res ' + (win ? 'win' : 'lose')); pill.textContent = win ? 'ВЫИГРАЛИ' : 'ПРОИГРАЛИ';
       top.appendChild(mapEl); top.appendChild(pill);
       const det = el('div','notif-match-detail');
-      det.textContent = [n.body || '', when].filter(Boolean).join(' · ');
+      appendTextWithElo(det, [n.body || '', when].filter(Boolean).join(' · '));
       card.appendChild(top); card.appendChild(det);
     } else {
       if (n.type === 'match_cancelled') card.style.borderLeft = '4px solid var(--red)';
@@ -4930,10 +5103,11 @@ SCREEN_RENDERERS.search = function () {
   const ring = el('div', 'glass search-hero', '');
   ring.id = 'search-ring';
   ring.innerHTML =
+    '<div class="search-orbit" aria-hidden="true"><span></span></div>' +
     '<div class="search-capsule"><div class="search-capsule-core">' +
+      '<div class="search-live-row"><span class="search-live-dot"></span><span class="search-count-label">игроков найдено</span></div>' +
       '<div class="search-count-num"><span id="search-count">' + (DEMO ? '7' : '0') + '</span><span class="denom"> / 10</span></div>' +
-      '<div class="search-count-label">игроков найдено</div>' +
-      '<div class="search-meta"><span id="search-timer">0:00</span><span class="search-meta-dot"></span><span>Ваше эло: <span id="search-elo">' + ((state.user && state.user.elo) || '—') + '</span></span></div>' +
+      '<div class="search-meta"><span id="search-timer">0:00</span><span class="search-meta-dot"></span><span>Ваше эло: <span id="search-elo" class="elo-gradient">' + ((state.user && state.user.elo) || '—') + '</span></span></div>' +
       '<div class="search-progress"><span id="search-progress-fill" style="width:' + (DEMO ? '70' : '0') + '%"></span></div>' +
     '</div></div>' +
     '<div class="search-title">Ищем игроков\u2026</div>' +
@@ -5371,7 +5545,7 @@ function playerCard(p) {
   applyPlayerBg(pc, p.equipped_bg || '');
   const mid = el('div', ''); mid.style.cssText = 'flex:1;min-width:0';
   const nm = el('div', 'name', ''); nm.textContent = p.nick || p.name || '—';
-  const el2 = el('div', 'elo', ''); el2.textContent = (p.elo || 0) + ' ELO';
+  const el2 = el('div', 'elo elo-gradient', ''); el2.textContent = (p.elo || 0) + ' ELO';
   mid.appendChild(nm); mid.appendChild(el2); pc.appendChild(mid);
   makePlayerClickable(pc, p.telegram_id || p.tgId || null);
   return pc;
@@ -5408,7 +5582,7 @@ function teamListEl(players, title, hostId, confirmedIds) {
     const nm = el('div', 'name', ''); nm.textContent = (p.nick || '—') + (isHost ? ' · ХОСТ' : '');
     if (isHost) nm.style.color = 'var(--amber)';
     if (confirmedIds && confirmedIds.some(id => String(id) === String(p.telegram_id))) { const ck = el('span',''); ck.style.cssText = 'color:var(--green);font-weight:900'; ck.textContent = ' ✓'; nm.appendChild(ck); }
-    const el2 = el('div', 'elo', ''); el2.textContent = (p.elo || 0) + ' ELO';
+    const el2 = el('div', 'elo elo-gradient', ''); el2.textContent = (p.elo || 0) + ' ELO';
     mid.appendChild(nm); mid.appendChild(el2); pc.appendChild(mid);
     makePlayerClickable(pc, p.telegram_id || p.tgId || null);
     wrap.appendChild(pc);
@@ -5507,7 +5681,7 @@ SCREEN_RENDERERS.matchfound = async function () {
         if (confP) {
           nm2.textContent = p.nick || '—';
           const ck2 = el('span',''); ck2.style.cssText = 'color:var(--green);font-weight:900'; ck2.textContent = ' ✓'; nm2.appendChild(ck2);
-          const e2 = el('div', 'elo', ''); e2.textContent = (p.elo || 0) + ' ELO';
+          const e2 = el('div', 'elo elo-gradient', ''); e2.textContent = (p.elo || 0) + ' ELO';
           mid2.appendChild(nm2); mid2.appendChild(e2);
           makePlayerClickable(pc, p.telegram_id);
         } else {
@@ -5887,6 +6061,7 @@ SCREEN_RENDERERS.match = async function () {
         } catch(e){ toast('Ошибка соединения'); sendRes.disabled = false; }
       });
       formWrap.appendChild(sendRes);
+      root.appendChild(formWrap);
     }
   }
   if (m.status === 'helper') {
@@ -5943,13 +6118,15 @@ SCREEN_RENDERERS.results = async function () {
   const big = el('div',''); big.style.cssText = 'font-weight:900;font-size:26px;font-style:italic;color:' + (win ? 'var(--green)' : 'var(--red)'); big.textContent = win ? 'ПОБЕДА' : 'ПОРАЖЕНИЕ';
   const sub2 = el('div',''); sub2.style.cssText = 'font-size:13px;color:var(--muted)';
   const myPlayer = (((m.teams_detail || {}).team1 || []).concat((m.teams_detail || {}).team2 || [])).find(p => String(p.telegram_id) === String(state.user.tgId));
-  sub2.textContent = (m.map || 'Карта') + ' · ваше ELO сейчас: ' + (myPlayer ? myPlayer.elo : '—');
+  sub2.textContent = (m.map || 'Карта') + ' · ваше ELO сейчас: ';
+  { const meElo = el('span','elo-gradient', ''); meElo.textContent = String(myPlayer ? myPlayer.elo : '—'); sub2.appendChild(meElo); }
   card.appendChild(big); card.appendChild(sub2);
   const verdict = el('div',''); verdict.style.cssText = 'font-size:13px;color:var(--muted)';
   verdict.textContent = m.helper_id ? ('Хелпер ' + (m.helper_nick || '') + ' вынес вердикт') : 'Вердикт подтверждён ботом';
   card.appendChild(verdict);
   const delta = el('div',''); delta.style.cssText = 'font-weight:900;font-size:18px;font-variant-numeric:tabular-nums;color:' + ((m.my_elo_delta || 0) >= 0 ? 'var(--green)' : 'var(--red)');
-  delta.textContent = 'ELO ' + ((m.my_elo_delta || 0) >= 0 ? '+' : '') + (m.my_elo_delta || 0);
+  delta.appendChild(document.createTextNode('ELO '));
+  { const dv = el('span','elo-gradient',''); dv.textContent = ((m.my_elo_delta || 0) >= 0 ? '+' : '') + (m.my_elo_delta || 0); delta.appendChild(dv); }
   card.appendChild(delta);
   root.appendChild(card);
   const back = el('button', 'btn primary', 'ВЫЙТИ В ГЛАВНОЕ МЕНЮ'); back.style.marginTop = '14px';
@@ -6129,8 +6306,8 @@ SCREEN_RENDERERS.verdict = function () {
   const card = el('div', 'glass', '');
   card.style.cssText = 'padding:32px;text-align:center';
   card.innerHTML = '<div style="font-weight:900;font-size:28px;color:' + color + '">' + title + '</div>' +
-    '<div style="font-weight:900;font-size:40px;color:' + color + ';margin-top:8px">' + delta + '</div>' +
-    '<div style="font-size:12px;color:var(--muted);margin-top:4px">ELO</div>';
+    '<div class="elo-gradient" style="font-size:40px;margin-top:8px">' + delta + '</div>' +
+    '<div style="font-size:12px;color:var(--muted);margin-top:4px" class="elo-gradient">ELO</div>';
   root.appendChild(card);
   const back = el('button', 'btn primary', 'ВЕРНУТЬСЯ В МЕНЮ');
   back.addEventListener('click', () => showScreen('home'));
@@ -6259,7 +6436,7 @@ async function init() {
     try {
       const {body} = await api('GET','/api/me');
       if (!body || !body.ok) return;
-      const sig = JSON.stringify({ ban: body.active_ban, mute: body.active_mute, cheat: body.active_cheat ? body.active_cheat.id : null, role: body.role, mm: body.my_match, chsp: body.chsp ? body.chsp.active : false, notif: body.notif_count });
+      const sig = meSigOf(body);
       const prevBan = state.activeBan, prevMute = state.activeMute, prevRole = state.role;
       state.chsp = body.chsp || null;
       state.isDeveloper = body.is_developer === true;
@@ -6271,14 +6448,15 @@ async function init() {
       state.notifCount = body.notif_count || 0;
       state.searchCount = body.search_count || 0;
       mergeFromMe(body.user || {});
-      if (state._meSig === undefined) { state._meSig = sig; return; }
-      if (sig === state._meSig) return;
+      const sigChanged = sig !== state._meSig;
       state._meSig = sig;
+      const restrictChanged = !!prevBan !== !!state.activeBan || !!prevMute !== !!state.activeMute;
+      if (!sigChanged && !restrictChanged) return;
       if (state.chsp && state.chsp.active && state.currentScreen !== 'chsp' && state.currentScreen !== 'ticket') { showScreen('chsp'); return; }
-      if (body.active_ban && !prevBan) {
-        showSheet({ title: 'Вам выдан бан', text: 'Причина: ' + (body.active_ban.reason || '—') + '\nСрок: ' + (body.active_ban.expires_at ? ('до ' + new Date(body.active_ban.expires_at * 1000).toLocaleString('ru-RU')) : 'навсегда') + '\nОбжалование — в поддержке.', confirmLabel: 'Понятно', cancelLabel: null, danger: true, onConfirm: (c2) => { c2(); } });
-      } else if (body.active_mute && !prevMute) {
-        showSheet({ title: 'Вам выдан мут', text: 'Причина: ' + (body.active_mute.reason || '—') + '\nСрок: ' + (body.active_mute.expires_at ? ('до ' + new Date(body.active_mute.expires_at * 1000).toLocaleString('ru-RU')) : 'постоянно') + '\nОбжалование — в поддержке.', confirmLabel: 'Понятно', cancelLabel: null, danger: true, onConfirm: (c2) => { c2(); } });
+      if (state.activeBan && !prevBan) {
+        restrictionSheet('ban', state.activeBan);
+      } else if (state.activeMute && !prevMute) {
+        restrictionSheet('mute', state.activeMute);
       } else if (body.role && prevRole && body.role !== prevRole) {
         toast('Ваша роль изменена: ' + body.role, 'success');
       }
@@ -6291,13 +6469,13 @@ async function init() {
     } catch(e){}
   }, 3000);
   if (!DEMO) setInterval(async () => {
-    try { const {body} = await api('GET','/api/me'); if (body && body.ok) { state.searchCount = body.search_count||0; state.notifCount = body.notif_count||0; state.activeBan = body.active_ban || null; state.activeMute = body.active_mute || null; state.activeCheat = body.active_cheat || null; updateTopbar(); } } catch(e){}
+    await silentRefreshMe();
     restoreMatchState();
   }, 30000);
 }
 
 // защита от устаревшего кеша: сверяем версию клиента с сервером, при расхождении один раз перезагружаемся
-const CLIENT_VERSION = 'v38';
+const CLIENT_VERSION = 'v39';
 async function versionGate() {
   if (DEMO) return;
   try {
